@@ -46,6 +46,7 @@ import {
   CHEST_TIER_ORDER,
   CHEST_TIERS,
   getChestInventory,
+  getDailyChestRarityForDay,
   getNextDailyStreak,
   VICTORY_CHEST_WINS_TARGET,
 } from '../game/dailyChest';
@@ -374,7 +375,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
 
   const handleConfirmCreate = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = newName.trim().slice(0, 18) || COMBAT_CLASSES[newClassId].name;
+    const cleaned = newName.trim().slice(0, 12) || COMBAT_CLASSES[newClassId].name;
     soundEngine.unlock();
     soundEngine.playQuestClaim();
     onCreateCharacter(cleaned, newClassId);
@@ -748,16 +749,39 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             <div className="mt-3 flex items-center gap-3">
               <Gift className="w-5 h-5 text-[#E8B54A] shrink-0" />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-semibold text-[#F3E9D8]">Coffre du jour</p>
-                <div className="mt-1.5 flex gap-1" aria-label={`Série : jour ${displayStreakDay} sur 7`}>
-                  {[1, 2, 3, 4, 5, 6, 7].map((d) => (
-                    <span
-                      key={d}
-                      className={`h-1.5 flex-1 rounded-full ${
-                        d <= completedDays ? 'bg-[#4ADE80]' : dailyReady && d === displayStreakDay ? 'bg-[#E8B54A]' : 'bg-[#33261D]'
-                      }`}
-                    />
-                  ))}
+                <div className="flex flex-wrap items-baseline justify-between gap-1">
+                  <p className="text-sm font-semibold text-[#F3E9D8]">Défi quotidien · 24h</p>
+                  <span
+                    className="text-[11px] font-bold"
+                    style={{ color: CHEST_TIERS[getDailyChestRarityForDay(displayStreakDay)].glowHex }}
+                  >
+                    J{displayStreakDay} · {CHEST_TIERS[getDailyChestRarityForDay(displayStreakDay)].name}
+                  </span>
+                </div>
+                <div className="mt-1.5 grid grid-cols-7 gap-1" aria-label={`Série : jour ${displayStreakDay} sur 7`}>
+                  {[1, 2, 3, 4, 5, 6, 7].map((d) => {
+                    const dayRarity = getDailyChestRarityForDay(d);
+                    const tierColor = CHEST_TIERS[dayRarity].hex;
+                    const done = d <= completedDays;
+                    const current = dailyReady && d === displayStreakDay;
+                    return (
+                      <div
+                        key={d}
+                        title={`Jour ${d} : ${CHEST_TIERS[dayRarity].name}`}
+                        className="flex flex-col items-center gap-0.5"
+                      >
+                        <span
+                          className="h-2 w-full rounded-full transition-all"
+                          style={{
+                            backgroundColor: done || current ? tierColor : '#33261D',
+                            opacity: done || current ? 1 : 0.45,
+                            boxShadow: current ? `0 0 6px ${tierColor}` : undefined,
+                          }}
+                        />
+                        <span className="font-mono-num text-[9px] font-bold text-[#9A8670]">J{d}</span>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
               {dailyReady ? (
@@ -929,7 +953,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                   value={newName}
                   onChange={(e) => setNewName(e.target.value)}
                   placeholder={`Ex. ${COMBAT_CLASSES[newClassId].name} d’Or`}
-                  maxLength={18}
+                  maxLength={12}
                   className="w-full min-h-[40px] rounded-xl bg-[#FFFDF8] border border-[#2A1C14] px-3 text-sm font-bold text-[#1E130D] focus:outline-none focus:ring-2 focus:ring-[#D94126]"
                 />
               </div>

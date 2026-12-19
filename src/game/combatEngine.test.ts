@@ -86,10 +86,18 @@ import {
   CHEST_TIERS,
   createDefaultDailyChestState,
   getChestShopPrice,
+  getDailyChestRarityForDay,
   openColoredChest,
   openDailyChest,
   openVictoryChest,
+  VICTORY_CHEST_WINS_TARGET,
 } from './dailyChest';
+import {
+  getMaxPetLevelForBrute,
+  getPetLevel,
+  getScaledPetCombatStats,
+  upgradePet,
+} from './pets';
 import {
   consumeFureur,
   createDefaultFureurState,
@@ -289,7 +297,7 @@ test('arena quests unlock, award gold/xp once, and streak gold bonus scales clea
   const firstWinQuest = ARENA_QUESTS[0];
 
   assert.equal(isQuestClaimable(firstWinQuest, brute, progress), false);
-  brute.wins = 1;
+  brute.wins = firstWinQuest.target;
   assert.equal(isQuestClaimable(firstWinQuest, brute, progress), true);
 
   const claimed = claimQuestReward(firstWinQuest.id, brute, progress);
@@ -1575,4 +1583,31 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
   hybridGlad.gold = 500;
   const trainedInt = trainBruteStat(hybridGlad, 'intelligence');
   assert.ok(trainedInt !== null && trainedInt!.stats.intelligence === hybridGlad.stats.intelligence + 1);
+
+  // Coffres 5 victoires, coffres quotidiens croissants sur 7 jours & nouveaux défis équilibrés
+  assert.equal(VICTORY_CHEST_WINS_TARGET, 5);
+  assert.equal(getDailyChestRarityForDay(1), 'commun');
+  assert.equal(getDailyChestRarityForDay(2), 'peu_commun');
+  assert.equal(getDailyChestRarityForDay(4), 'rare');
+  assert.equal(getDailyChestRarityForDay(6), 'epique');
+  assert.equal(getDailyChestRarityForDay(7), 'legendaire');
+  assert.ok(ARENA_QUESTS.length >= 20);
+  assert.ok(ARENA_QUESTS.every((q) => q.rewardGold <= 300));
+
+  // Montée en puissance des compagnons (Niv. 1 -> 10)
+  const tamer = createStarterBrute('Dresseur', 888, 'archer');
+  tamer.level = 15;
+  tamer.gold = 1000;
+  tamer.shards = 50;
+  tamer.pets = ['loup'];
+  assert.equal(getPetLevel(tamer, 'loup'), 1);
+  assert.equal(getMaxPetLevelForBrute(15), 4);
+  const lv1Stats = getScaledPetCombatStats('loup', 1, 15);
+  const up1 = upgradePet(tamer, 'loup');
+  assert.ok(up1 !== null && getPetLevel(up1!, 'loup') === 2);
+  const lv2Stats = getScaledPetCombatStats('loup', 2, 15);
+  assert.ok(lv2Stats.hp > lv1Stats.hp && lv2Stats.maxDmg >= lv1Stats.maxDmg);
+  const lv10Stats = getScaledPetCombatStats('loup', 10, 45);
+  assert.equal(lv10Stats.isAlpha, true);
+  assert.ok(lv10Stats.critBonus > 0 && lv10Stats.damageReduction > 0 && lv10Stats.doubleBiteChance > 0);
 });

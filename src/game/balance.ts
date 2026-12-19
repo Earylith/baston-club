@@ -662,12 +662,15 @@ export function computePowerRating(brute: Brute): number {
     }, 0);
   score += skillScore;
 
-  // Active companion weight (only first companion enters the duel)
+  // Active companion weight (only first companion enters the duel, scaled with pet level 1..10)
   if (brute.pets.length > 0) {
-    const pet = PETS[brute.pets[0]];
+    const petId = brute.pets[0];
+    const pet = PETS[petId];
     if (pet) {
       const petMult = getLevelPetScaleMult(brute.level);
-      score += (pet.hp * 0.55 + ((pet.minDmg + pet.maxDmg) / 2) * 2.8) * petMult;
+      const petLvl = Math.max(1, Math.min(10, brute.petLevels?.[petId] ?? 1));
+      const petPowerMult = 1 + (petLvl - 1) * 0.1;
+      score += (pet.hp * 0.55 + ((pet.minDmg + pet.maxDmg) / 2) * 2.8) * petMult * petPowerMult;
     }
   }
 
@@ -766,6 +769,7 @@ export function exportPvpSnapshot(brute: Brute): PvpBruteSnapshot {
     skills: [...brute.skills],
     equippedSpells: brute.equippedSpells ? [...brute.equippedSpells] : undefined,
     pets: [...brute.pets],
+    petLevels: brute.petLevels ? { ...brute.petLevels } : undefined,
     appearance: { ...brute.appearance },
   };
 }

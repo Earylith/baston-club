@@ -44,6 +44,8 @@ import { Btn, Screen, ScreenHeader } from './kit';
 interface DojoViewProps {
   player: Brute;
   fureur: FureurState;
+  pendingSponsor?: { id: string; name: string; level: number } | null;
+  onDismissPendingSponsor?: () => void;
   onJoinMaster: (masterId: string, masterName: string) => void;
   onClaimMilestone: (padawanId: string, milestone: DojoMilestone) => void;
   onChallenge: (opponent: Brute) => void;
@@ -52,6 +54,8 @@ interface DojoViewProps {
 export const DojoView: React.FC<DojoViewProps> = ({
   player,
   fureur,
+  pendingSponsor = null,
+  onDismissPendingSponsor,
   onJoinMaster,
   onClaimMilestone,
   onChallenge,
@@ -116,11 +120,15 @@ export const DojoView: React.FC<DojoViewProps> = ({
 
   const handleCopyReferral = async () => {
     soundEngine.playClick();
-    void publishBruteSnapshot(player);
+    const published = await publishBruteSnapshot(player);
     try {
       await navigator.clipboard.writeText(referralUrl);
       setCopiedLink(true);
-      setToast('Lien de parrainage copié ! Partagez-le pour recruter des Padawans.');
+      setToast(
+        published
+          ? 'Lien de parrainage copié ! Partagez-le pour recruter des Padawans.'
+          : 'Lien copié ! Pensez à connecter votre compte (bouton Compte) pour que vos amis puissent vous retrouver en ligne.'
+      );
       setTimeout(() => setCopiedLink(false), 2400);
     } catch {
       window.prompt('Copiez votre lien de parrainage Dojo :', referralUrl);
@@ -200,6 +208,44 @@ export const DojoView: React.FC<DojoViewProps> = ({
       {toast && (
         <div className="rounded-xl border border-[#4ADE80]/50 bg-[#14532D]/40 px-3.5 py-2 text-xs sm:text-sm font-bold text-[#86EFAC]">
           {toast}
+        </div>
+      )}
+
+      {pendingSponsor && !player.masterId && player.level <= MAX_LEVEL_TO_JOIN_MASTER && (
+        <div
+          data-testid="dojo-pending-sponsor-card"
+          className="rounded-2xl border-2 border-[#FACC15]/70 bg-gradient-to-r from-[#2D1F12] via-[#3A2714] to-[#2D1F12] p-4 flex flex-wrap items-center justify-between gap-3"
+        >
+          <div className="space-y-0.5 min-w-0 flex-1 basis-[220px]">
+            <p className="font-display text-sm sm:text-base font-extrabold text-[#FEF08A]">
+              🥋 Invitation de Maître {pendingSponsor.name} (Niv. {pendingSponsor.level}) !
+            </p>
+            <p className="text-xs text-[#E6D5BE]">
+              Rejoignez son Dojo pour recevoir immédiatement <strong>+{PADAWAN_WELCOME_BONUS.gold} Or, +{PADAWAN_WELCOME_BONUS.fureur} Fureur et 1 Coffre Rare</strong> !
+            </p>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <Btn
+              kind="gold"
+              size="sm"
+              onClick={() => {
+                soundEngine.playQuestClaim();
+                onJoinMaster(pendingSponsor.id, pendingSponsor.name);
+                onDismissPendingSponsor?.();
+                setToast(
+                  `Vous avez rejoint le Dojo de ${pendingSponsor.name} ! +${PADAWAN_WELCOME_BONUS.gold} Or, +${PADAWAN_WELCOME_BONUS.fureur} Fureur & Coffre Rare reçus !`
+                );
+              }}
+            >
+              <UserPlus className="w-4 h-4" />
+              Rejoindre son Dojo
+            </Btn>
+            {onDismissPendingSponsor && (
+              <Btn kind="ghost" size="sm" onClick={onDismissPendingSponsor}>
+                Ignorer
+              </Btn>
+            )}
+          </div>
         </div>
       )}
 

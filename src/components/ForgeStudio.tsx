@@ -9,6 +9,7 @@ import {
   Gem,
   Hammer,
   Palette,
+  PawPrint,
   RotateCcw,
   Shield,
   ShoppingBag,
@@ -29,6 +30,7 @@ import {
   OUTFIT_PRIMARY_PALETTE,
   OUTFIT_SECONDARY_PALETTE,
   OUTFIT_STYLES,
+  PETS,
   SKIN_PALETTE,
   STARTER_ORIGINS,
   StarterOriginPreset,
@@ -74,6 +76,16 @@ import {
   MAX_MASTERY_RANK,
 } from '../game/weaponMastery';
 import { getStatAffinity } from '../game/statAffinity';
+import {
+  getMaxPetLevelForBrute,
+  getNextPetUnlockLevel,
+  getPetLevel,
+  getPetUpgradeCost,
+  getScaledPetCombatStats,
+  MAX_PET_LEVEL,
+  PET_MILESTONES,
+  upgradePet,
+} from '../game/pets';
 import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { getShowStatHints, setShowStatHints } from '../game/uiPrefs';
 import {
@@ -83,14 +95,14 @@ import {
   GearId,
   WeaponId,
 } from '../game/types';
-import { WeaponIconSvg } from './BrutePortraitSvg';
+import { PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { ForgeCraftingPanel } from './ForgeCraftingPanel';
 import { TalentTreePanel } from './TalentTreePanel';
 import { EquipmentTab } from './EquipmentTab';
 import { Gold, ScreenHeader, Tabs } from './kit';
 import { screenDpr } from '../game/renderQuality';
 
-type AtelierTab = 'equip' | 'talents' | 'renfort' | 'mastery' | 'look' | 'camp';
+type AtelierTab = 'equip' | 'talents' | 'renfort' | 'mastery' | 'pets' | 'look' | 'camp';
 
 interface ForgeStudioProps {
   brute: Brute;
@@ -504,6 +516,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
     },
     { id: 'renfort', label: 'Forge', icon: <Hammer className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'mastery', label: 'Maîtrise', icon: <Award className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'pets', label: 'Compagnons', icon: <PawPrint className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'look', label: 'Apparence', icon: <Palette className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'camp', label: 'Entraînement', icon: <Dumbbell className="w-3.5 h-3.5 shrink-0" /> },
   ];
@@ -673,7 +686,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                       type="text"
                       value={nameInput}
                       onChange={(e) => setNameInput(e.target.value)}
-                      maxLength={18}
+                      maxLength={12}
                       className="flex-1 min-w-0 min-h-[40px] rounded-xl bg-[#FFFDF8] border border-[#2A1C14] px-3 text-sm font-bold text-[#1E130D] focus:outline-none focus:ring-2 focus:ring-[#D94126]"
                     />
                     <button
@@ -948,6 +961,199 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                 onGoShop={onGoShop}
                 onFeedback={setFeedbackToast}
               />
+            </div>
+          )}
+
+          {activeTab === 'pets' && (
+            <div className="space-y-3" data-testid="pet-training-panel">
+              {brute.pets.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-[#3E2C1F] bg-[#211813] p-6 text-center space-y-2.5">
+                  <PawPrint className="w-8 h-8 mx-auto text-[#E8B54A]" />
+                  <h3 className="font-display text-base font-extrabold text-[#F3E9D8]">
+                    Aucun compagnon dompté pour le moment
+                  </h3>
+                  <p className="text-xs text-[#A8957D] max-w-md mx-auto leading-relaxed">
+                    Domptez un Chien de Garde, un Loup des Steppes ou un Ours de Guerre dans la Boutique (ou via les cartes d’Arsenal), puis revenez ici pour les monter jusqu’au Niveau {MAX_PET_LEVEL} !
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      onGoShop();
+                    }}
+                    className="comic-btn min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-[#D94126] hover:bg-[#E84D31] px-4 font-display text-xs font-extrabold text-[#FFF8EE] cursor-pointer"
+                  >
+                    <ShoppingBag className="w-4 h-4" />
+                    Voir les animaux en Boutique
+                  </button>
+                </div>
+              ) : (
+                <>
+                  <div className="rounded-xl border border-[#33261D] bg-[#211813] p-3 text-xs text-[#C8B092] flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Entraînez vos compagnons jusqu’au <strong className="text-[#F3E9D8]">Niv. {MAX_PET_LEVEL}</strong> (plafond actuel au Niv. {brute.level} :{' '}
+                      <strong className="text-[#4ADE80]">Niv. {getMaxPetLevelForBrute(brute.level)}</strong>).
+                    </span>
+                    <span className="text-[11px] text-[#9A8670]">
+                      Paliers passifs aux Niv. 3, 6 et 10
+                    </span>
+                  </div>
+
+                  {brute.pets.map((petId, idx) => {
+                    const pet = PETS[petId];
+                    if (!pet) return null;
+                    const isActive = idx === 0;
+                    const petLvl = getPetLevel(brute, petId);
+                    const cap = getMaxPetLevelForBrute(brute.level);
+                    const isMax = petLvl >= MAX_PET_LEVEL;
+                    const isCapped = !isMax && petLvl >= cap;
+                    const nextUnlock = getNextPetUnlockLevel(petLvl);
+                    const cost = getPetUpgradeCost(petLvl);
+                    const canUpgrade = !isMax && !isCapped && brute.gold >= cost.gold && shards >= cost.shards;
+                    const stats = getScaledPetCombatStats(
+                      petId,
+                      petLvl,
+                      brute.level,
+                      brute.skills.includes('maitre_betes')
+                    );
+
+                    return (
+                      <article
+                        key={petId}
+                        data-testid={`pet-card-${petId}`}
+                        className={`rounded-xl border p-4 space-y-3 ${
+                          isActive ? 'border-[#E8B54A]/70 bg-[#261B14]' : 'border-[#33261D] bg-[#211813]'
+                        }`}
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2.5">
+                          <div className="flex items-center gap-3 min-w-0">
+                            <div className="h-12 w-12 rounded-xl bg-[#16100C] border border-[#3E2C1F] flex items-center justify-center shrink-0">
+                              <PetIconSvg petId={petId} size={34} />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <h3 className="font-display text-base font-extrabold text-[#F3E9D8]">
+                                  {pet.name}
+                                  {stats.isAlpha ? ' Alpha' : ''}
+                                </h3>
+                                <span className="rounded bg-[#16100C] border border-[#E8B54A]/40 px-2 py-0.5 font-mono-num text-[11px] font-extrabold text-[#FEF08A]">
+                                  Niv. {petLvl}/{MAX_PET_LEVEL}
+                                </span>
+                                {isActive && (
+                                  <span className="rounded bg-[#14532D] px-1.5 py-0.5 text-[10px] font-bold text-[#4ADE80]">
+                                    Actif en duel
+                                  </span>
+                                )}
+                              </div>
+                              <p className="text-xs text-[#A8957D] mt-0.5">{pet.description}</p>
+                            </div>
+                          </div>
+
+                          {!isActive && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                soundEngine.playClick();
+                                const reordered = [petId, ...brute.pets.filter((p) => p !== petId)];
+                                onUpdateBrute({ ...brute, pets: reordered });
+                                setFeedbackToast(`${pet.name} combat désormais à vos côtés !`);
+                              }}
+                              className="min-h-[36px] rounded-lg border border-[#3E2C1F] bg-[#18120E] hover:border-[#E8B54A] px-3 text-xs font-bold text-[#FEF08A] cursor-pointer"
+                            >
+                              Activer en duel
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="grid grid-cols-4 gap-1.5 text-center">
+                          <div className="rounded-lg bg-[#16100C] border border-[#2E2219] py-1.5 px-1">
+                            <div className="text-[10px] text-[#9A8670]">PV</div>
+                            <div className="font-mono-num text-xs font-extrabold text-[#F87171]">{stats.hp}</div>
+                          </div>
+                          <div className="rounded-lg bg-[#16100C] border border-[#2E2219] py-1.5 px-1">
+                            <div className="text-[10px] text-[#9A8670]">Dégâts</div>
+                            <div className="font-mono-num text-xs font-extrabold text-[#FB923C]">
+                              {stats.minDmg}–{stats.maxDmg}
+                            </div>
+                          </div>
+                          <div className="rounded-lg bg-[#16100C] border border-[#2E2219] py-1.5 px-1">
+                            <div className="text-[10px] text-[#9A8670]">Agilité</div>
+                            <div className="font-mono-num text-xs font-extrabold text-[#4ADE80]">{stats.agility}</div>
+                          </div>
+                          <div className="rounded-lg bg-[#16100C] border border-[#2E2219] py-1.5 px-1">
+                            <div className="text-[10px] text-[#9A8670]">Rapidité</div>
+                            <div className="font-mono-num text-xs font-extrabold text-[#38BDF8]">{stats.speed}</div>
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
+                          {PET_MILESTONES.map((m) => {
+                            const unlocked = petLvl >= m.level;
+                            return (
+                              <div
+                                key={m.level}
+                                className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                                  unlocked
+                                    ? 'border-[#15803D]/50 bg-[#14532D]/25 text-[#86EFAC]'
+                                    : 'border-[#2E2219] bg-[#16100C] text-[#7A6753]'
+                                }`}
+                              >
+                                <div className="font-bold">
+                                  {unlocked ? '✓ ' : '🔒 '}Niv. {m.level} · {m.name}
+                                </div>
+                                <div className="text-[10px] leading-snug opacity-90">{m.desc}</div>
+                              </div>
+                            );
+                          })}
+                        </div>
+
+                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                          <span className="text-[11px] text-[#A8957D]">
+                            {isMax
+                              ? 'Puissance maximale atteinte !'
+                              : isCapped
+                              ? `Atteignez le Niv. ${nextUnlock} de combattant pour débloquer le Niv. ${petLvl + 1}.`
+                              : `Prochain niveau : +11 % PV, +9 % Dégâts, +1 Agi & +1 Rap.`}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={!canUpgrade}
+                            data-testid={`upgrade-pet-${petId}`}
+                            onClick={() => {
+                              const next = upgradePet(brute, petId);
+                              if (!next) return;
+                              soundEngine.playQuestClaim();
+                              onUpdateBrute(next);
+                              setFeedbackToast(`${pet.name} passe Niveau ${petLvl + 1} !`);
+                            }}
+                            className={`min-h-[40px] px-3.5 rounded-xl border font-display text-xs font-extrabold inline-flex items-center gap-1.5 ${
+                              isMax
+                                ? 'bg-[#18120E] text-[#4ADE80] border-[#15803D]/40 cursor-default'
+                                : canUpgrade
+                                ? 'comic-btn bg-[#D94126] hover:bg-[#E84D31] text-[#FFF8EE] border-transparent cursor-pointer'
+                                : 'bg-[#18120E] text-[#7A6753] border-[#33261D] cursor-not-allowed'
+                            }`}
+                          >
+                            {isMax ? (
+                              <span>Niv. Max (Alpha)</span>
+                            ) : isCapped ? (
+                              <span>Niv. {nextUnlock} requis</span>
+                            ) : (
+                              <>
+                                <ArrowUpCircle className="w-4 h-4" />
+                                <span>
+                                  Monter Niv. {petLvl + 1} · {cost.gold} or
+                                  {cost.shards > 0 ? ` + ${cost.shards} écl.` : ''}
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </>
+              )}
             </div>
           )}
 

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AccountModal } from './components/AccountModal';
 import { ArenaLobby } from './components/ArenaLobby';
 import { AuthModal } from './components/AuthModal';
 import { LevelUpModal, PauseModal, ResultModal } from './components/BattleModals';
@@ -13,6 +14,7 @@ import { FighterProfileModal } from './components/FighterProfileModal';
 import { ForgeStudio } from './components/ForgeStudio';
 import { HistoryView } from './components/HistoryView';
 import { MiniGameRewardPayload, MiniGamesView } from './components/MiniGamesView';
+import { PreBattleModal } from './components/PreBattleModal';
 import { ShopView } from './components/ShopView';
 import { TitleScreen } from './components/TitleScreen';
 import { applyDevLevelParam, clearDevLevelParam } from './game/devTools';
@@ -117,6 +119,7 @@ export default function App() {
   });
 
   const [activeOpponent, setActiveOpponent] = useState<Brute | null>(null);
+  const [pendingBattle, setPendingBattle] = useState<{ opponent: Brute; arenaOverride?: ArenaId } | null>(null);
   const [arenaInitialTab, setArenaInitialTab] = useState<'rivals' | 'ladder' | 'defenses'>('rivals');
   const [battleArenaId, setBattleArenaId] = useState<ArenaId>(() => loadSaveData().selectedArena);
   const [battleSeed, setBattleSeed] = useState<number>(1);
@@ -142,7 +145,10 @@ export default function App() {
   const [sponsorMaster, setSponsorMaster] = useState<{ id: string; name: string; level: number } | null>(null);
   const [authUser, setAuthUser] = useState<AuthUserState | null>(null);
   const [authModalReason, setAuthModalReason] = useState<'level5' | 'manual' | null>(null);
+  const [showAccountModal, setShowAccountModal] = useState(false);
   const [pendingLevelUpAfterAuth, setPendingLevelUpAfterAuth] = useState(false);
+  const handledChallengeRef = useRef<string | null>(null);
+  const handledSponsorRef = useRef<string | null>(null);
 
   // Écoute de l'état de connexion Firebase (Google / Email) + restauration Cloud multi-appareils
   useEffect(() => {
@@ -232,9 +238,9 @@ export default function App() {
     if (save.onboarded === false) return;
     const timer = window.setTimeout(() => {
       void publishBruteSnapshot(save.player);
-    }, 1500);
+    }, 900);
     return () => window.clearTimeout(timer);
-  }, [save.onboarded, save.player]);
+  }, [save.onboarded, save.player, authUser]);
 
   // Résolution automatique des liens de défi direct (?defi=<fighterId>)
   useEffect(() => {
@@ -243,39 +249,38 @@ export default function App() {
       if (screen === 'title') setScreen('onboarding');
       return;
     }
-    let cancelled = false;
+    if (handledChallengeRef.current === pendingChallengeId) return;
+    handledChallengeRef.current = pendingChallengeId;
     const targetId = pendingChallengeId;
-    setPendingChallengeId(null);
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.delete('defi');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
     void fetchFighterById(targetId).then((rec) => {
-      if (cancelled || !rec) return;
+      setPendingChallengeId(null);
+      if (!rec) return;
       const targetBrute = snapshotToBrute(rec);
       if (targetBrute.id === save.player.id) return;
       setDirectChallengeTarget(targetBrute);
       setScreen((prev) => (prev === 'title' ? 'arena' : prev));
     });
-    return () => {
-      cancelled = true;
-    };
   }, [pendingChallengeId, save.onboarded, save.player.id, screen]);
 
   // Résolution des liens de parrainage Dojo (?parrain=<masterId>)
   useEffect(() => {
     if (!pendingSponsorId) return;
-    let cancelled = false;
+    if (handledSponsorRef.current === pendingSponsorId) return;
+    handledSponsorRef.current = pendingSponsorId;
     const masterId = pendingSponsorId;
-    setPendingSponsorId(null);
     if (typeof window !== 'undefined') {
       const url = new URL(window.location.href);
       url.searchParams.delete('parrain');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
     void fetchFighterById(masterId).then((rec) => {
-      if (cancelled || !rec) return;
+      setPendingSponsorId(null);
+      if (!rec) return;
       if (rec.id === save.player.id) return;
       setSponsorMaster({ id: rec.id, name: rec.name, level: rec.level });
       if (save.onboarded === false) {
@@ -284,9 +289,6 @@ export default function App() {
         setScreen('dojo');
       }
     });
-    return () => {
-      cancelled = true;
-    };
   }, [pendingSponsorId, save.onboarded, save.player.id, save.player.level, save.player.masterId]);
 
   // Synchronise automatiquement la progression du Padawan dans le Dojo de son Maître
@@ -416,7 +418,7 @@ export default function App() {
     }));
   }, []);
 
-  const startBattleAgainst = useCallback(
+  const launchBattleNow = useCallback(
     (opponent: Brute, arenaOverride?: ArenaId) => {
       const now = Date.now();
       const nextFureur = consumeFureur(save.fureur, FUREUR_CONFIG.fightCost, now);
@@ -427,14 +429,48 @@ export default function App() {
         const consumed = consumeFureur(prev.fureur, FUREUR_CONFIG.fightCost, now);
         return consumed ? syncActiveSlot({ ...prev, fureur: consumed }) : prev;
       });
+      const randomArenas: ArenaId[] = ['colosseum', 'canyon', 'dojo'];
+      const pickedArena =
+        arenaOverride ?? randomArenas[Math.floor(Math.random() * randomArenas.length)];
       setActiveOpponent(opponent);
-      setBattleArenaId(arenaOverride ?? save.selectedArena);
+      setBattleArenaId(pickedArena);
       setBattleSeed((now % 10000000) + Math.floor(Math.random() * 9999));
       setPaused(false);
       setBattleSummary(null);
       setScreen('battle');
     },
-    [save.fureur, save.selectedArena]
+    [save.fureur]
+  );
+
+  const startBattleAgainst = useCallback(
+    (opponent: Brute, arenaOverride?: ArenaId) => {
+      if (save.fureur.current < FUREUR_CONFIG.fightCost) return;
+      soundEngine.unlock();
+      soundEngine.playClick();
+      setPendingBattle({ opponent, arenaOverride });
+    },
+    [save.fureur.current]
+  );
+
+  const handleConfirmPreBattle = useCallback(
+    (loadout: { favoriteWeapon: string | null; equippedSpells: string[]; petsOrder: Brute['pets'] }) => {
+      if (!pendingBattle) return;
+      const target = pendingBattle;
+      setPendingBattle(null);
+      setSave((prev) =>
+        syncActiveSlot({
+          ...prev,
+          player: {
+            ...prev.player,
+            favoriteWeapon: loadout.favoriteWeapon,
+            equippedSpells: loadout.equippedSpells,
+            pets: loadout.petsOrder,
+          },
+        })
+      );
+      launchBattleNow(target.opponent, target.arenaOverride);
+    },
+    [pendingBattle, launchBattleNow]
   );
 
   const handleQuickFight = useCallback(() => {
@@ -935,8 +971,8 @@ export default function App() {
   const handleRematch = useCallback(() => {
     if (!activeOpponent) return;
     soundEngine.playClick();
-    startBattleAgainst(activeOpponent, battleArenaId);
-  }, [activeOpponent, battleArenaId, startBattleAgainst]);
+    launchBattleNow(activeOpponent, activeOpponent.bossId ? battleArenaId : undefined);
+  }, [activeOpponent, battleArenaId, launchBattleNow]);
 
   const handleBackToArena = useCallback(() => {
     soundEngine.playClick();
@@ -1087,8 +1123,10 @@ export default function App() {
           fureur={save.fureur}
           nowTick={nowTick}
           authUser={authUser}
-          onOpenAuth={() => setAuthModalReason('manual')}
-          onSignOut={handleSignOut}
+          onOpenAuth={() =>
+            hasPermanentAccount(authUser) ? setShowAccountModal(true) : setAuthModalReason('manual')
+          }
+          onSignOut={() => setShowAccountModal(true)}
           activeScreen={screen}
           activeArenaTab={arenaInitialTab}
           muted={save.muted}
@@ -1111,31 +1149,36 @@ export default function App() {
       {/* Bandeau de ressources permanent sur mobile (Or + Éclats + Fureur + Compte) */}
       <header
         data-testid="mobile-resource-bar"
-        className="lg:hidden sticky top-0 z-30 border-b border-[#2C211A] bg-[#140F0B]/95 backdrop-blur-xs px-3 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]"
+        className="lg:hidden sticky top-0 z-30 border-b border-[#2C211A] bg-[#140F0B]/95 backdrop-blur-xs px-2.5 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]"
       >
-        <div className="flex items-center justify-between gap-2 text-xs font-mono-num">
+        <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 text-xs font-mono-num">
           <button
             type="button"
             onClick={() => setScreen('cell')}
-            className="min-w-0 truncate text-left font-display font-bold text-[#F3E9D8] cursor-pointer"
+            className="text-left font-display font-bold text-[#F3E9D8] cursor-pointer whitespace-nowrap"
           >
             {save.player.name}{' '}
             <span className="font-mono-num text-[11px] font-normal text-[#9A8670]">Niv.{save.player.level}</span>
           </button>
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
             <span className="font-semibold text-[#E8B54A]">{save.player.gold} or</span>
             <span className="font-semibold text-[#7DD3FC]">{save.player.shards ?? 0} écl.</span>
             <FureurBadge fureur={save.fureur} now={nowTick} compact className="!px-2 !py-0.5 !text-[11px]" />
             <button
               type="button"
-              onClick={() => (hasPermanentAccount(authUser) ? handleSignOut() : setAuthModalReason('manual'))}
-              className={`rounded-md border px-2 py-0.5 font-sans text-[11px] font-bold cursor-pointer ${
+              data-testid="mobile-account-btn"
+              onClick={() =>
+                hasPermanentAccount(authUser)
+                  ? setShowAccountModal(true)
+                  : setAuthModalReason('manual')
+              }
+              className={`rounded-md border px-2 py-0.5 font-sans text-[11px] font-bold cursor-pointer whitespace-nowrap ${
                 hasPermanentAccount(authUser)
                   ? 'border-[#15803D]/60 bg-[#14532D]/50 text-[#4ADE80]'
                   : 'border-[#E8B54A]/60 bg-[#2A1D14] text-[#FEF08A]'
               }`}
             >
-              {hasPermanentAccount(authUser) ? authUser?.displayName?.slice(0, 8) || 'Compte' : 'Compte'}
+              {hasPermanentAccount(authUser) ? '✓ Compte' : 'Compte'}
             </button>
           </div>
         </div>
@@ -1230,6 +1273,8 @@ export default function App() {
           <DojoView
             player={save.player}
             fureur={save.fureur}
+            pendingSponsor={sponsorMaster}
+            onDismissPendingSponsor={() => setSponsorMaster(null)}
             onJoinMaster={handleJoinMaster}
             onClaimMilestone={handleClaimDojoMilestone}
             onChallenge={startBattleAgainst}
@@ -1334,6 +1379,16 @@ export default function App() {
         />
       )}
 
+      {showAccountModal && authUser && hasPermanentAccount(authUser) && (
+        <AccountModal
+          authUser={authUser}
+          playerName={save.player.name}
+          playerLevel={save.player.level}
+          onSignOut={handleSignOut}
+          onClose={() => setShowAccountModal(false)}
+        />
+      )}
+
       {directChallengeTarget && (
         <FighterProfileModal
           fighter={directChallengeTarget}
@@ -1345,6 +1400,16 @@ export default function App() {
             startBattleAgainst(target);
           }}
           onClose={() => setDirectChallengeTarget(null)}
+        />
+      )}
+
+      {pendingBattle && (
+        <PreBattleModal
+          player={save.player}
+          opponent={pendingBattle.opponent}
+          forcedArenaId={pendingBattle.arenaOverride}
+          onConfirm={handleConfirmPreBattle}
+          onCancel={() => setPendingBattle(null)}
         />
       )}
 

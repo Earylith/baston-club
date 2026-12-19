@@ -30,6 +30,7 @@ const STORAGE_KEY = 'la_brute_arene_save_v4';
 export const BASE_ROSTER_SLOTS = 2;
 export const THIRD_SLOT_UNLOCK_LEVEL = 25;
 export const MAX_ROSTER_SLOTS = 3;
+export const MAX_PSEUDO_LENGTH = 12;
 
 export function getUnlockedRosterSlots(roster: readonly CharacterSlot[]): number {
   const hasLv25 = roster.some((s) => s.brute.level >= THIRD_SLOT_UNLOCK_LEVEL);
@@ -131,7 +132,7 @@ export function createCustomizedSave(
   appearance: BruteAppearance,
   prevPrefs?: Pick<SaveData, 'muted' | 'musicMuted' | 'combatMode' | 'speedMultiplier'>
 ): SaveData {
-  const cleanedName = name.trim().slice(0, 18) || 'Kaelen';
+  const cleanedName = name.trim().slice(0, MAX_PSEUDO_LENGTH) || 'Kaelen';
   const fresh = createDefaultSave(originId, cleanedName, true);
   const customizedBrute: Brute = {
     ...fresh.player,

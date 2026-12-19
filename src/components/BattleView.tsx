@@ -1059,105 +1059,117 @@ export const BattleView: React.FC<BattleViewProps> = ({
           </div>
 
           {manual ? (
-            <div
-              data-testid="manual-command-deck"
-              className={`grid grid-cols-2 gap-1.5 max-h-[36dvh] overflow-y-auto sm:max-h-none sm:overflow-visible transition-opacity duration-150 sm:grid-cols-4 lg:grid-cols-6 ${
-                hud.awaitingManualInput ? 'opacity-100' : 'opacity-60'
-              }`}
-            >
-              {hud.manualActions.map((action) => {
-                const isReady = hud.awaitingManualInput && !action.disabled && !paused;
-                const special = action.kind === 'class_special';
-                const filled = isReady && (special || action.kind === 'attack');
-                const fill = special ? leftClassDef.accentColor : '#D94126';
-                const { Icon, color } = ACTION_META[action.kind] ?? ACTION_META.spell;
-                const spellDef = action.kind === 'spell' && action.skillId ? SKILLS[action.skillId] : undefined;
-                const label = special ? leftClassDef.specialName : spellDef?.name ?? action.label;
-                const sub = action.sublabel;
-                // Coût du sort : pastille à la couleur de la ressource, rouge s'il en manque.
-                const cost = action.kind === 'spell' ? action.cost ?? 0 : 0;
-                const short = cost > 0 && action.affordable === false;
-                const myRes = RESOURCE_META[hud.leftStatus.resourceKind];
-                const costStyle: React.CSSProperties = short
-                  ? { backgroundColor: '#3A1512', color: '#FCA5A5' }
-                  : isReady
-                  ? { backgroundColor: myRes.color, color: hud.leftStatus.resourceKind === 'mana' ? '#FFFFFF' : '#1E130D' }
-                  : { backgroundColor: '#2A1E17', color: '#8B7663' };
-                return (
-                  <button
-                    key={action.id}
-                    type="button"
-                    tabIndex={-1}
-                    disabled={!isReady}
-                    title={spellDef?.description ?? (special ? leftClassDef.specialDesc : undefined)}
-                    onClick={(e) => handleManualAction(action, e)}
-                    className={`flex min-h-[42px] sm:min-h-[50px] min-w-0 flex-col justify-center gap-0.5 rounded-lg border px-2 py-1 sm:py-1.5 text-left transition-[transform,background-color,border-color] duration-100 active:translate-y-px ${
-                      !isReady
-                        ? 'cursor-not-allowed border-[#33261D] bg-[#1F1611] text-[#7A6552]'
-                        : filled
-                        ? 'cursor-pointer border-transparent shadow-[0_2px_0_#120C09]'
-                        : 'cursor-pointer border-[#4A372B] bg-[#2A1E17] text-[#FAF1E2] shadow-[0_2px_0_#120C09] hover:border-[#6B5240] hover:bg-[#33251C]'
-                    }`}
-                    style={filled ? { backgroundColor: fill, color: readableTextOn(fill) } : undefined}
-                  >
-                    <span className="flex w-full items-start gap-1.5 font-display text-[12px] font-extrabold leading-tight sm:text-[13px]">
-                      <Icon
-                        className="mt-px h-3.5 w-3.5 shrink-0"
-                        style={isReady && !filled ? { color } : undefined}
-                      />
-                      <span className="min-w-0 break-words">{label}</span>
-                      {cost > 0 && (
-                        <span
-                          data-testid="spell-cost"
-                          title={`Coûte ${cost} ${myRes.label}`}
-                          className="ml-auto shrink-0 rounded px-1 font-mono-num text-[10px] font-bold leading-[15px]"
-                          style={costStyle}
-                        >
-                          {cost}
-                        </span>
-                      )}
-                      <kbd
-                        className={`hidden shrink-0 font-mono-num text-[10px] font-bold opacity-70 lg:inline ${cost > 0 ? '' : 'ml-auto'}`}
-                      >
-                        {action.hotkey}
-                      </kbd>
-                    </span>
-                    <span
-                      className={`text-[10px] font-semibold leading-tight sm:text-[11px] ${short ? 'text-[#FCA5A5]' : 'opacity-85'}`}
+            <div className="space-y-1.5">
+              <div
+                data-testid="manual-command-deck"
+                className={`grid grid-cols-2 gap-1.5 max-h-[34dvh] overflow-y-auto pb-1.5 sm:max-h-none sm:overflow-visible sm:pb-0 transition-opacity duration-150 sm:grid-cols-4 lg:grid-cols-6 ${
+                  hud.awaitingManualInput ? 'opacity-100' : 'opacity-60'
+                }`}
+              >
+                {hud.manualActions.map((action) => {
+                  const isReady = hud.awaitingManualInput && !action.disabled && !paused;
+                  const special = action.kind === 'class_special';
+                  const filled = isReady && (special || action.kind === 'attack');
+                  const fill = special ? leftClassDef.accentColor : '#D94126';
+                  const { Icon, color } = ACTION_META[action.kind] ?? ACTION_META.spell;
+                  const spellDef = action.kind === 'spell' && action.skillId ? SKILLS[action.skillId] : undefined;
+                  const label = special ? leftClassDef.specialName : spellDef?.name ?? action.label;
+                  const sub = action.sublabel;
+                  // Coût du sort : pastille à la couleur de la ressource, rouge s'il en manque.
+                  const cost = action.kind === 'spell' ? action.cost ?? 0 : 0;
+                  const short = cost > 0 && action.affordable === false;
+                  const myRes = RESOURCE_META[hud.leftStatus.resourceKind];
+                  const costStyle: React.CSSProperties = short
+                    ? { backgroundColor: '#3A1512', color: '#FCA5A5' }
+                    : isReady
+                    ? { backgroundColor: myRes.color, color: hud.leftStatus.resourceKind === 'mana' ? '#FFFFFF' : '#1E130D' }
+                    : { backgroundColor: '#2A1E17', color: '#8B7663' };
+                  return (
+                    <button
+                      key={action.id}
+                      type="button"
+                      tabIndex={-1}
+                      disabled={!isReady}
+                      title={spellDef?.description ?? (special ? leftClassDef.specialDesc : undefined)}
+                      onClick={(e) => handleManualAction(action, e)}
+                      className={`flex min-h-[42px] sm:min-h-[50px] min-w-0 flex-col justify-center gap-0.5 rounded-lg border px-2 py-1 sm:py-1.5 text-left transition-[transform,background-color,border-color] duration-100 active:translate-y-px ${
+                        !isReady
+                          ? 'cursor-not-allowed border-[#33261D] bg-[#1F1611] text-[#7A6552]'
+                          : filled
+                          ? 'cursor-pointer border-transparent shadow-[0_2px_0_#120C09]'
+                          : 'cursor-pointer border-[#4A372B] bg-[#2A1E17] text-[#FAF1E2] shadow-[0_2px_0_#120C09] hover:border-[#6B5240] hover:bg-[#33251C]'
+                      }`}
+                      style={filled ? { backgroundColor: fill, color: readableTextOn(fill) } : undefined}
                     >
-                      {sub}
-                    </span>
-                  </button>
-                );
-              })}
+                      <span className="flex w-full items-start gap-1.5 font-display text-[12px] font-extrabold leading-tight sm:text-[13px]">
+                        <Icon
+                          className="mt-px h-3.5 w-3.5 shrink-0"
+                          style={isReady && !filled ? { color } : undefined}
+                        />
+                        <span className="min-w-0 break-words">{label}</span>
+                        {cost > 0 && (
+                          <span
+                            data-testid="spell-cost"
+                            title={`Coûte ${cost} ${myRes.label}`}
+                            className="ml-auto shrink-0 rounded px-1 font-mono-num text-[10px] font-bold leading-[15px]"
+                            style={costStyle}
+                          >
+                            {cost}
+                          </span>
+                        )}
+                        <kbd
+                          className={`hidden shrink-0 font-mono-num text-[10px] font-bold opacity-70 lg:inline ${cost > 0 ? '' : 'ml-auto'}`}
+                        >
+                          {action.hotkey}
+                        </kbd>
+                      </span>
+                      <span
+                        className={`text-[10px] font-semibold leading-tight sm:text-[11px] ${short ? 'text-[#FCA5A5]' : 'opacity-85'}`}
+                      >
+                        {sub}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
 
-              {availableConsumables.map((item) => {
-                const qty = hud.consumables[item.id] ?? 0;
-                const canUse = hud.awaitingManualInput && !hud.itemUsedThisTurn && !paused;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    tabIndex={-1}
-                    disabled={!canUse}
-                    title={`${CONSUMABLES[item.id].name} : ${CONSUMABLES[item.id].description} (action libre)`}
-                    onClick={(e) => handleUseConsumable(item.id, e)}
-                    className={`flex min-h-[42px] sm:min-h-[50px] min-w-0 flex-col justify-center gap-0.5 rounded-lg border border-dashed px-2 py-1 sm:py-1.5 text-left ${
-                      canUse
-                        ? 'cursor-pointer border-[#6B5240] bg-[#241913] text-[#FAF1E2] hover:bg-[#2F2119]'
-                        : 'cursor-not-allowed border-[#33261D] bg-[#1F1611] text-[#7A6552]'
-                    }`}
-                  >
-                    <span className="flex items-start gap-1.5 font-display text-[12px] font-extrabold leading-tight sm:text-[13px]">
-                      <FlaskConical className="mt-px h-3.5 w-3.5 shrink-0" style={{ color: item.accentColor }} />
-                      <span className="min-w-0 break-words">{CONSUMABLES[item.id].name}</span>
-                    </span>
-                    <span className="text-[10px] font-semibold leading-tight opacity-85 sm:text-[11px]">
-                      ×{qty} · ne coûte pas le tour
-                    </span>
-                  </button>
-                );
-              })}
+              {availableConsumables.length > 0 && (
+                <div
+                  data-testid="manual-consumables-bar"
+                  className="grid grid-cols-3 gap-1.5 pt-0.5 border-t border-[#2E2219]"
+                >
+                  {availableConsumables.map((item) => {
+                    const qty = hud.consumables[item.id] ?? 0;
+                    const canUse = hud.awaitingManualInput && !hud.itemUsedThisTurn && !paused;
+                    const shortLabel =
+                      item.id === 'potion_soin'
+                        ? 'Soin'
+                        : item.id === 'elixir_furie'
+                        ? 'Furie'
+                        : 'Venin';
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        tabIndex={-1}
+                        disabled={!canUse}
+                        title={`${CONSUMABLES[item.id].name} : ${CONSUMABLES[item.id].description} (action libre, ne coûte pas le tour)`}
+                        onClick={(e) => handleUseConsumable(item.id, e)}
+                        className={`flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-dashed px-1.5 py-1 text-[11px] font-bold ${
+                          canUse
+                            ? 'cursor-pointer border-[#6B5240] bg-[#241913] text-[#FAF1E2] hover:bg-[#2F2119]'
+                            : 'cursor-not-allowed border-[#33261D] bg-[#1F1611] text-[#7A6552]'
+                        }`}
+                      >
+                        <FlaskConical className="h-3.5 w-3.5 shrink-0" style={{ color: item.accentColor }} />
+                        <span className="sm:hidden">{shortLabel}</span>
+                        <span className="hidden sm:inline truncate">{CONSUMABLES[item.id].name}</span>
+                        <span className="font-mono-num text-[10px] opacity-80">×{qty}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           ) : (
             <p className="px-1 pb-0.5 text-[11px] leading-snug text-[#C8B092]">

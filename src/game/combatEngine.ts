@@ -27,6 +27,7 @@ import {
   getEquippedActiveSpells,
   getXpForNextLevel,
 } from './bruteGenerator';
+import { getPetLevel, getScaledPetCombatStats } from './pets';
 import { getWeaponMasteryBonuses } from './weaponMastery';
 import { AggregatedSetBonuses, computeAggregatedSetBonuses } from './gearSets';
 import { AggregatedTalentBonuses, computeTalentBonuses } from './talents';
@@ -223,8 +224,10 @@ export class CombatSession {
     const talentBonuses = computeTalentBonuses(brute);
     const petId = brute.pets.length > 0 ? brute.pets[0] : null;
     const petDef = petId ? PETS[petId] : null;
-    const petScale = getLevelPetScaleMult(brute.level);
-    const scaledPetHp = petDef ? Math.round(petDef.hp * petScale * (brute.skills.includes('maitre_betes') ? 1.25 : 1)) : 0;
+    const petCombat = petId
+      ? getScaledPetCombatStats(petId, getPetLevel(brute, petId), brute.level, brute.skills.includes('maitre_betes'))
+      : null;
+    const scaledPetHp = petCombat ? petCombat.hp : 0;
     const startWeapon =
       brute.favoriteWeapon && brute.weapons.includes(brute.favoriteWeapon)
         ? brute.favoriteWeapon
@@ -320,7 +323,7 @@ export class CombatSession {
         Math.min(54, Math.round(Math.pow(effectiveStats.speed, 0.85) * 3.1)) +
         Math.floor(this.rng() * 14) +
         (brute.skills.includes('frappe_eclair') ? 12 : 0),
-      petInitiative: petDef ? 25 + petDef.speed * 2 : 0,
+      petInitiative: petCombat ? 25 + petCombat.speed * 2 : petDef ? 25 + petDef.speed * 2 : 0,
     };
   }
 
@@ -1340,10 +1343,12 @@ export class CombatSession {
       this.right.initiative += Math.max(8, rSpeedRate * rFrostMult);
 
       if (this.left.petId && this.left.petHp > 0) {
-        this.left.petInitiative += 12 + PETS[this.left.petId].speed * 1.15 + this.left.brute.level * 0.2;
+        const lPetSpeed = PETS[this.left.petId].speed + (getPetLevel(this.left.brute, this.left.petId) - 1);
+        this.left.petInitiative += 12 + lPetSpeed * 1.15 + this.left.brute.level * 0.2;
       }
       if (this.right.petId && this.right.petHp > 0) {
-        this.right.petInitiative += 12 + PETS[this.right.petId].speed * 1.15 + this.right.brute.level * 0.2;
+        const rPetSpeed = PETS[this.right.petId].speed + (getPetLevel(this.right.brute, this.right.petId) - 1);
+        this.right.petInitiative += 12 + rPetSpeed * 1.15 + this.right.brute.level * 0.2;
       }
 
       const candidates: { side: Side; isPet: boolean; score: number }[] = [
@@ -2147,27 +2152,41 @@ export class CombatSession {
   private executePetTurn(attacker: FighterCombatState, defender: FighterCombatState): CombatEvent[] {
     const petId = attacker.petId!;
     const pet = PETS[petId];
-    const petScale = getLevelPetScaleMult(attacker.brute.level);
+    const petLevel = getPetLevel(attacker.brute, petId);
+    const petStats = getScaledPetCombatStats(
+      petId,
+      petLevel,
+      attacker.brute.level,
+      this.hasSkill(attacker, 'maitre_betes')
+    );
 
-    const petAgility = pet.agility * petScale + attacker.brute.level * 0.6;
     const dodgeChance = Math.min(
       0.32,
-      Math.max(0.04, 0.1 + Math.tanh(relativeGap(defender.effectiveStats.agility, petAgility) * 2.6) * 0.16)
+      Math.max(0.04, 0.1 + Math.tanh(relativeGap(defender.effectiveStats.agility, petStats.agility) * 2.6) * 0.16)
     );
     const isDodged = this.rng() < dodgeChance;
     let dmg = 0;
     let isCrit = false;
+    let doubleBite = false;
 
     if (!isDodged) {
-      const baseDmg = pet.minDmg + Math.floor(this.rng() * (pet.maxDmg - pet.minDmg + 1));
-      dmg = Math.round(baseDmg * petScale * (this.hasSkill(attacker, 'maitre_betes') ? 1.3 : 1) * this.markMult(defender));
-      if (this.rng() < 0.16) {
-        isCrit = true;
-        dmg = Math.round(dmg * 1.45);
-      }
-      if (defender.guardActive) dmg = Math.max(2, Math.round(dmg * 0.45));
-      if (this.hasSkill(defender, 'peau_renforcee')) {
-        dmg = Math.max(2, Math.round(dmg * 0.85));
+      const rollHit = () => {
+        const baseDmg = petStats.minDmg + Math.floor(this.rng() * (petStats.maxDmg - petStats.minDmg + 1));
+        let h = Math.round(baseDmg * (this.hasSkill(attacker, 'maitre_betes') ? 1.3 : 1) * this.markMult(defender));
+        if (this.rng() < 0.16 + petStats.critBonus) {
+          isCrit = true;
+          h = Math.round(h * 1.45);
+        }
+        if (defender.guardActive) h = Math.max(2, Math.round(h * 0.45));
+        if (this.hasSkill(defender, 'peau_renforcee')) {
+          h = Math.max(2, Math.round(h * 0.85));
+        }
+        return h;
+      };
+      dmg = rollHit();
+      if (petStats.doubleBiteChance > 0 && this.rng() < petStats.doubleBiteChance) {
+        doubleBite = true;
+        dmg += Math.max(2, Math.round(rollHit() * 0.65));
       }
       this.applyDamageToFighter(defender, dmg);
       this.addRage(defender, 10);
@@ -2182,6 +2201,7 @@ export class CombatSession {
       this.playerDodges++;
     }
 
+    const petLabel = petStats.isAlpha ? `${pet.name} Alpha` : petLevel > 1 ? `${pet.name} Niv.${petLevel}` : pet.name;
     const ev = this.pushEvent({
       actor: attacker.side,
       actorIsPet: true,
@@ -2196,10 +2216,10 @@ export class CombatSession {
       isCounter: false,
       isDisarm: false,
       comboIndex: 1,
-      comboTotal: 1,
+      comboTotal: doubleBite ? 2 : 1,
       message: isDodged
-        ? `${defender.brute.name} esquive le bond de ${pet.name} !`
-        : `${pet.name} mord ${defender.brute.name} (-${dmg} PV)${isCrit ? ' CRITIQUE !' : ''}`,
+        ? `${defender.brute.name} esquive le bond de ${petLabel} !`
+        : `${petLabel} ${doubleBite ? 'enchaîne 2 morsures sur' : 'mord'} ${defender.brute.name} (-${dmg} PV)${isCrit ? ' CRITIQUE !' : ''}`,
     });
 
     const emitted = [ev];
@@ -2529,7 +2549,10 @@ export class CombatSession {
       }
 
       if (targetIsPet) {
-        defender.petHp = Math.max(0, defender.petHp - dmg);
+        const defPetDr =
+          defender.petId && getPetLevel(defender.brute, defender.petId) >= 6 ? 0.85 : 1;
+        const petTaken = Math.max(1, Math.round(dmg * defPetDr));
+        defender.petHp = Math.max(0, defender.petHp - petTaken);
       } else {
         this.applyDamageToFighter(defender, dmg);
         // Apply Posture chip damage

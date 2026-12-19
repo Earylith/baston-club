@@ -177,6 +177,7 @@ export function snapshotToBrute(record: OnlineFighterRecord): Brute {
     skills: [...s.skills],
     equippedSpells: s.equippedSpells ? [...s.equippedSpells] : undefined,
     pets: [...s.pets],
+    petLevels: s.petLevels ? { ...s.petLevels } : undefined,
     defeatedBosses: [],
     appearance: { ...s.appearance },
     seed: Math.abs(record.id.split('').reduce((a, c) => ((a << 5) - a + c.charCodeAt(0)) | 0, 17)),
@@ -273,20 +274,79 @@ function buildSeasonalBotRecords(): OnlineFighterRecord[] {
 
 /**
  * Publie le snapshot à jour du combattant sur Firestore (et dans le cache local).
+ * Nettoie tous les champs `undefined` (Firestore rejette `undefined`).
  */
 export async function publishBruteSnapshot(brute: Brute): Promise<boolean> {
-  const localRec = bruteToOnlineRecord(brute, 'local', true);
+  const localRec = JSON.parse(JSON.stringify(bruteToOnlineRecord(brute, 'local', true))) as OnlineFighterRecord;
   upsertLocalPool(localRec);
 
   const fb = await ensureFirestore();
   if (!fb || !fb.uid) return false;
   try {
-    const rec = bruteToOnlineRecord(brute, fb.uid, true);
-    await setDoc(doc(fb.db, 'fighters', rec.id), rec, { merge: true });
+    const clean = JSON.parse(JSON.stringify(bruteToOnlineRecord(brute, fb.uid, true))) as OnlineFighterRecord;
+    await setDoc(doc(fb.db, 'fighters', clean.id), clean, { merge: true });
     return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * Recherche uniquement parmi les VRAIS joueurs enregistrés dans Firestore (aucun bot généré).
+ * Recherche insensible à la casse (correspondance exacte d'abord, puis partielle).
+ */
+export async function searchRealFightersByName(
+  rawQuery: string,
+  excludeFighterId?: string
+): Promise<{ results: OnlineFighterRecord[]; online: boolean }> {
+  const needle = rawQuery.trim().toLowerCase();
+  if (needle.length < 2) return { results: [], online: false };
+
+  const byId = new Map<string, OnlineFighterRecord>();
+  let online = false;
+
+  const fb = await ensureFirestore();
+  if (fb) {
+    online = true;
+    try {
+      const q = query(collection(fb.db, 'fighters'), orderBy('updatedAt', 'desc'), limit(250));
+      const snap = await getDocs(q);
+      snap.forEach((d) => {
+        const data = d.data() as OnlineFighterRecord;
+        if (!data || !data.snapshot || data.isRealPlayer === false) return;
+        const id = data.id || d.id;
+        if (excludeFighterId && id === excludeFighterId) return;
+        if (data.name.toLowerCase().includes(needle)) {
+          byId.set(id, { ...data, id, isRealPlayer: true });
+        }
+      });
+    } catch {
+      online = false;
+    }
+  }
+
+  // Fallback local uniquement si hors-ligne (vrais joueurs seulement)
+  if (!online) {
+    for (const rec of readLocalPool()) {
+      if (!rec.isRealPlayer) continue;
+      if (excludeFighterId && rec.id === excludeFighterId) continue;
+      if (rec.name.toLowerCase().includes(needle)) {
+        byId.set(rec.id, rec);
+      }
+    }
+  }
+
+  const results = Array.from(byId.values()).sort((a, b) => {
+    const aExact = a.name.toLowerCase() === needle ? 1 : 0;
+    const bExact = b.name.toLowerCase() === needle ? 1 : 0;
+    if (aExact !== bExact) return bExact - aExact;
+    const aStart = a.name.toLowerCase().startsWith(needle) ? 1 : 0;
+    const bStart = b.name.toLowerCase().startsWith(needle) ? 1 : 0;
+    if (aStart !== bStart) return bStart - aStart;
+    return b.elo - a.elo;
+  });
+
+  return { results: results.slice(0, 20), online };
 }
 
 /**

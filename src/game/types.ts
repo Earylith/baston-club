@@ -302,6 +302,8 @@ export interface Brute {
   skills: SkillId[];
   equippedSpells?: SkillId[];
   pets: PetId[];
+  /** Niveau d'entraînement de chaque compagnon (1 à 10). */
+  petLevels?: Partial<Record<PetId, number>>;
   defeatedBosses: string[];
   appearance: BruteAppearance;
   seed: number;
@@ -394,6 +396,7 @@ export interface PvpBruteSnapshot {
   skills: SkillId[];
   equippedSpells?: SkillId[];
   pets: PetId[];
+  petLevels?: Partial<Record<PetId, number>>;
   appearance: BruteAppearance;
 }
 

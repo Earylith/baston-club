@@ -171,7 +171,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   type="text"
                   required
                   minLength={2}
-                  maxLength={18}
+                  maxLength={12}
                   value={pseudo}
                   onChange={(e) => setPseudo(e.target.value)}
                   placeholder="Ex: Kaelen, IronFist…"

@@ -4,7 +4,6 @@ import {
   Gamepad2,
   Hammer,
   LogIn,
-  LogOut,
   Music,
   ScrollText,
   Shield,
@@ -372,23 +371,18 @@ export const SideNav: React.FC<SideNavProps> = ({
 
       <div className="px-3 pb-4 pt-3 space-y-1 border-t border-[#2A1F18]">
         {hasPermanentAccount(authUser) ? (
-          <div className="mb-1 flex items-center justify-between gap-2 rounded-lg bg-[#1E1611] border border-[#2C211A] px-2.5 py-2">
+          <button
+            type="button"
+            onClick={onOpenAuth}
+            className="mb-1 w-full flex items-center justify-between gap-2 rounded-lg bg-[#1E1611] hover:bg-[#2A1F18] border border-[#15803D]/50 px-2.5 py-2 cursor-pointer transition-colors"
+            title="Voir mon compte et ma sauvegarde cloud"
+          >
             <span className="inline-flex items-center gap-2 min-w-0 text-xs font-semibold text-[#4ADE80]">
               <UserCheck className="w-4 h-4 shrink-0" />
-              <span className="truncate">{authUser?.displayName || 'Connecté'}</span>
+              <span className="truncate">{authUser?.displayName || 'Mon compte'}</span>
             </span>
-            {onSignOut && (
-              <button
-                type="button"
-                onClick={onSignOut}
-                title="Se déconnecter"
-                aria-label="Se déconnecter"
-                className="p-1 rounded text-[#9A8670] hover:text-[#F87171] cursor-pointer"
-              >
-                <LogOut className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
+            <span className="text-[10px] font-bold text-[#9A8670] shrink-0">Compte</span>
+          </button>
         ) : (
           onOpenAuth && (
             <button

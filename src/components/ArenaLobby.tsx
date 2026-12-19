@@ -43,6 +43,7 @@ import {
   getLadderTier,
   OnlineFighterRecord,
   publishBruteSnapshot,
+  searchRealFightersByName,
   snapshotToBrute,
 } from '../game/pvpService';
 import { BrutePortraitSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
@@ -101,6 +102,9 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [customName, setCustomName] = useState('');
   const [customError, setCustomError] = useState('');
+  const [searchResults, setSearchResults] = useState<OnlineFighterRecord[]>([]);
+  const [searchLoading, setSearchLoading] = useState(false);
+  const [searchDone, setSearchDone] = useState(false);
 
   const playerPower = useMemo(() => computePowerRating(player), [player]);
   const playerElo = player.elo ?? DEFAULT_ELO;
@@ -148,7 +152,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
 
   const handleCopyChallengeLink = async () => {
     soundEngine.playClick();
-    void publishBruteSnapshot(player);
+    await publishBruteSnapshot(player);
     const url = buildChallengeUrl(player.id);
     try {
       await navigator.clipboard.writeText(url);
@@ -242,17 +246,24 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     setRefreshNonce((n) => n + 1);
   };
 
-  const handleCustomChallenge = (e: React.FormEvent) => {
+  const handleCustomChallenge = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleaned = customName.trim();
     if (cleaned.length < 2) {
-      setCustomError('Entrez au moins 2 caractères pour défier un rival.');
+      setCustomError('Entrez au moins 2 caractères pour chercher un vrai joueur.');
       return;
     }
     setCustomError('');
+    setSearchLoading(true);
+    setSearchDone(false);
     soundEngine.playClick();
-    const rival = generateRivalBrute(cleaned, player.level, 0);
-    onChallenge(rival);
+    try {
+      const { results } = await searchRealFightersByName(cleaned, player.id);
+      setSearchResults(results);
+      setSearchDone(true);
+    } finally {
+      setSearchLoading(false);
+    }
   };
 
   const handleChallengeBoss = (boss: BossDef) => {
@@ -286,7 +297,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     onUpdatePlayer({ ...player, favoriteWeapon: weaponId });
   };
 
-  const [view, setView] = useState<'rivals' | 'ladder' | 'defenses' | 'champions' | 'name' | 'prep'>(initialTab);
+  const [view, setView] = useState<'rivals' | 'ladder' | 'defenses' | 'champions' | 'name'>(initialTab);
   useEffect(() => {
     setView(initialTab);
   }, [initialTab]);
@@ -508,25 +519,93 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
   );
 
   const byName = (
-    <form onSubmit={handleCustomChallenge} className="max-w-lg space-y-3">
-      <p className="text-sm text-[#A8957D]">Tapez un nom : il devient un rival de votre niveau, toujours le même pour un même nom.</p>
-      <div className="flex gap-2">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B5A48]" />
-          <input
-            value={customName}
-            onChange={(e) => setCustomName(e.target.value)}
-            placeholder="Spartacus, Ombre, Titan…"
-            maxLength={24}
-            className="w-full h-10 rounded-lg bg-[#18120E] border border-[#33261D] pl-9 pr-3 text-sm text-[#F3E9D8] placeholder:text-[#6B5A48] focus:outline-none focus:border-[#E8B54A]"
-          />
+    <div className="max-w-xl space-y-3" data-testid="arena-search-players">
+      <form onSubmit={handleCustomChallenge} className="space-y-2.5">
+        <p className="text-xs sm:text-sm text-[#A8957D]">
+          Recherchez un <strong className="text-[#FAF1E2]">vrai joueur</strong> inscrit en ligne par son pseudo (aucun bot généré).
+        </p>
+        <div className="flex gap-2">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B5A48]" />
+            <input
+              value={customName}
+              onChange={(e) => setCustomName(e.target.value)}
+              placeholder="Pseudo d’un vrai joueur…"
+              maxLength={18}
+              className="w-full h-10 rounded-lg bg-[#18120E] border border-[#33261D] pl-9 pr-3 text-sm text-[#F3E9D8] placeholder:text-[#6B5A48] focus:outline-none focus:border-[#E8B54A]"
+            />
+          </div>
+          <Btn kind="primary" type="submit" disabled={searchLoading}>
+            {searchLoading ? 'Recherche…' : 'Chercher'}
+          </Btn>
         </div>
-        <Btn kind="primary" type="submit" disabled={!canFight}>
-          Défier
-        </Btn>
-      </div>
-      {customError && <p className="text-xs text-[#F87171]">{customError}</p>}
-    </form>
+        {customError && <p className="text-xs text-[#F87171]">{customError}</p>}
+      </form>
+
+      {searchDone && searchResults.length === 0 && (
+        <div className="rounded-xl border border-dashed border-[#3E2C1F] bg-[#1B130E] p-5 text-center space-y-1">
+          <p className="font-display text-sm font-bold text-[#E6D5BE]">
+            Aucun vrai joueur trouvé pour « {customName.trim()} »
+          </p>
+          <p className="text-xs text-[#9A8670]">
+            Vérifiez l’orthographe ou assurez-vous que le joueur a connecté son compte au moins une fois.
+          </p>
+        </div>
+      )}
+
+      {searchResults.length > 0 && (
+        <div className="space-y-2">
+          {searchResults.map((entry) => {
+            const tier = getLadderTier(entry.elo);
+            const bruteTarget = snapshotToBrute(entry);
+            return (
+              <article
+                key={entry.id}
+                className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 p-2.5 rounded-xl bg-[#211813] border border-[#33261D]"
+              >
+                <BrutePortraitSvg
+                  appearance={entry.snapshot.appearance}
+                  equippedGear={entry.snapshot.equippedGear}
+                  size={40}
+                  className="shrink-0"
+                />
+                <div className="min-w-0 flex-1 basis-[170px]">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-sm font-bold text-[#F3E9D8]">{entry.name}</span>
+                    <span className="rounded bg-[#14532D] px-1.5 py-0.5 text-[10px] font-bold text-[#4ADE80]">
+                      Joueur
+                    </span>
+                    <span className="font-mono-num text-[11px] font-bold" style={{ color: tier.color }}>
+                      {entry.elo} ELO
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#A8957D] font-mono-num">
+                    {getBruteCombatClass({ originId: entry.originId }).name} · niv. {entry.level} · IP {entry.powerRating} · {entry.wins}V/{entry.losses}D
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 ml-auto shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setInspectedProfile({ fighter: bruteTarget });
+                    }}
+                    title="Inspecter le build"
+                    className="h-8 w-8 rounded-lg border border-[#33261D] bg-[#18120E] hover:border-[#E8B54A] text-[#C8B092] hover:text-[#FEF08A] flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
+                  {fightBtn('Défier', () => {
+                    soundEngine.playClick();
+                    onChallenge(bruteTarget);
+                  }, `Défier ${entry.name}`)}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
   );
 
   const ladder = (
@@ -775,21 +854,20 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     </div>
   );
 
-  const tabs: TabDef<'rivals' | 'ladder' | 'defenses' | 'champions' | 'name' | 'prep'>[] = [
+  const tabs: TabDef<'rivals' | 'ladder' | 'defenses' | 'champions' | 'name'>[] = [
     { id: 'rivals', label: desktop ? 'Rivaux du jour' : 'Rivaux' },
     { id: 'ladder', label: 'Classement' },
     { id: 'defenses', label: defenses.length > 0 ? `Défenses (${defenses.length})` : 'Défenses' },
     { id: 'champions', label: `Champions ${defeatedCount}/${BOSSES.length}` },
     { id: 'name', label: 'Par nom' },
   ];
-  if (!desktop) tabs.push({ id: 'prep', label: 'Préparer' });
-  const current = !desktop || view !== 'prep' ? view : 'rivals';
+  const current = view;
 
   return (
     <Screen testId="arena-view">
       <ScreenHeader
         title="Arène"
-        subtitle={`${currentLeague.name}${nextLeague ? ` · ligue suivante au niveau ${nextLeague.minLevel}` : ''} · votre IP ${playerPower}`}
+        subtitle={`${currentLeague.name}${nextLeague ? ` · ligue suivante au niveau ${nextLeague.minLevel}` : ''} · votre IP ${playerPower} · arène aléatoire`}
         right={
           <div className="flex items-center gap-2">
             {fureur && <FureurBadge fureur={fureur} now={nowTick} compact />}
@@ -831,14 +909,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
           {current === 'defenses' && defensesView}
           {current === 'champions' && champions}
           {current === 'name' && byName}
-          {current === 'prep' && prep}
         </div>
-        {desktop && (
-          <aside className="w-[320px] xl:w-[340px] shrink-0 min-h-0 overflow-y-auto rounded-xl bg-[#211813] border border-[#33261D] p-4">
-            <h2 className="font-display text-base font-bold text-[#F3E9D8] mb-3">Préparation du duel</h2>
-            {prep}
-          </aside>
-        )}
       </div>
 
       {inspectedProfile && (

@@ -152,9 +152,9 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
 
   const handleSubmit = (e?: React.FormEvent) => {
     e?.preventDefault();
-    const cleaned = name.trim().slice(0, 18);
+    const cleaned = name.trim().slice(0, 12);
     if (cleaned.length < 2) {
-      setNameError('Choisissez un pseudo d’au moins 2 caractères.');
+      setNameError('Choisissez un pseudo entre 2 et 12 caractères.');
       setTab('class');
       return;
     }
@@ -504,17 +504,20 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
           >
             <label
               htmlFor="creator-pseudo"
-              className="flex items-center gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#E8B54A]"
+              className="flex items-center justify-between gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#E8B54A]"
             >
-              <User className="h-3.5 w-3.5" />
-              1. Votre Pseudo de Combattant
+              <span className="inline-flex items-center gap-1.5">
+                <User className="h-3.5 w-3.5" />
+                1. Votre Pseudo de Combattant
+              </span>
+              <span className="font-mono-num text-[11px] text-[#9A8670]">{name.trim().length}/12</span>
             </label>
             <div className="flex gap-2">
               <input
                 id="creator-pseudo"
                 data-testid="creator-name-input"
                 type="text"
-                maxLength={18}
+                maxLength={12}
                 value={name}
                 onChange={(e) => {
                   setName(e.target.value);

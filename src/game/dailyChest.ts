@@ -28,7 +28,23 @@ import {
   WeaponDef,
 } from './types';
 
-export const VICTORY_CHEST_WINS_TARGET = 3;
+export const VICTORY_CHEST_WINS_TARGET = 5;
+
+/** Progression croissante sur 7 jours consécutifs (toutes les 24h) : Commun -> Légendaire ! */
+export const DAILY_STREAK_RARITIES: readonly Rarity[] = [
+  'commun',
+  'peu_commun',
+  'peu_commun',
+  'rare',
+  'rare',
+  'epique',
+  'legendaire',
+];
+
+export function getDailyChestRarityForDay(dayInCycle: number): Rarity {
+  const idx = Math.max(0, Math.min(6, (((dayInCycle - 1) % 7) + 7) % 7));
+  return DAILY_STREAK_RARITIES[idx];
+}
 
 export interface ChestTierDef {
   rarity: Rarity;
@@ -646,10 +662,10 @@ export function openDailyChest(
   const isMythicDay = cycleDay === 7;
   const seed =
     seedOverride ?? hashString(`${brute.id}_daily_${todayKey}_${state.totalOpened}`);
-  const rng = createRng(seed);
 
-  const rolledRarity = rollChestRarity(rng, nextStreak, brute.level, false);
-  const res = openColoredChest(brute, state, rolledRarity, {
+  // Coffre de plus en plus fort chaque jour consécutif (J1 Fer -> J2-3 Vert -> J4-5 Bleu -> J6 Épique -> J7 Légendaire)
+  const guaranteedRarity = getDailyChestRarityForDay(cycleDay);
+  const res = openColoredChest(brute, state, guaranteedRarity, {
     consumeFromInventory: false,
     seedOverride: seed,
   });
