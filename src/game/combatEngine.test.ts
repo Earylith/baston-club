@@ -102,6 +102,14 @@ import {
 import { pickRicherSave } from './cloudSave';
 import { CLASS_GUIDE, STAT_GUIDE } from './gameGuide';
 import {
+  buildReferralUrl,
+  countClaimableDojoRewards,
+  DOJO_MILESTONES,
+  getDojoRank,
+  getMilestoneClaimKey,
+  parseMasterIdFromInput,
+} from './dojoService';
+import {
   createCharacterInRoster,
   createCustomizedSave,
   createDefaultSave,
@@ -1516,4 +1524,30 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
   assert.ok(buildChallengeUrl('hero_123').includes('?defi=hero_123'));
   assert.equal(CLASS_GUIDE.length, 5);
   assert.equal(STAT_GUIDE.length, 5);
+
+  // Système de Dojo / Parrainage (Maître & Padawan)
+  const refUrl = buildReferralUrl('master_99');
+  assert.ok(refUrl.includes('?parrain=master_99'));
+  assert.equal(parseMasterIdFromInput(refUrl), 'master_99');
+  assert.equal(parseMasterIdFromInput('master_99'), 'master_99');
+  assert.equal(getDojoRank(0).id, 'naissant');
+  assert.equal(getDojoRank(3).id, 'acier');
+  assert.equal(getDojoRank(10).id, 'sanctuaire');
+  assert.equal(DOJO_MILESTONES.length, 4);
+
+  const samplePadawan = {
+    padawanId: 'pad_1',
+    padawanName: 'PadawanTest',
+    padawanClassId: 'archer' as const,
+    padawanLevel: 12,
+    padawanElo: 1120,
+    padawanWins: 18,
+    joinedAt: 1000,
+    updatedAt: 2000,
+  };
+  assert.equal(countClaimableDojoRewards([samplePadawan], []), 3);
+  assert.equal(
+    countClaimableDojoRewards([samplePadawan], [getMilestoneClaimKey('pad_1', 'recrutement')]),
+    2
+  );
 });

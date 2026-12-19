@@ -40,6 +40,7 @@ import { WeaponIconSvg } from './BrutePortraitSvg';
 import { GameGuideModal } from './GameGuideModal';
 
 interface CharacterCreatorProps {
+  sponsorMaster?: { id: string; name: string; level: number } | null;
   onComplete: (name: string, classId: BuildClassId, appearance: BruteAppearance) => void;
   onBackToTitle?: () => void;
   onOpenAuth?: () => void;
@@ -73,6 +74,7 @@ const BUILD_OPTIONS: { id: BruteAppearance['build']; label: string }[] = [
 type CreatorTab = 'class' | 'look';
 
 export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
+  sponsorMaster = null,
   onComplete,
   onBackToTitle,
   onOpenAuth,
@@ -321,6 +323,15 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
       </header>
 
       {/* Main Content */}
+      {sponsorMaster && (
+        <div
+          data-testid="sponsor-welcome-banner"
+          className="border-b border-[#E8B54A]/45 bg-gradient-to-r from-[#2D1F12] via-[#3A2714] to-[#2D1F12] px-4 py-2.5 text-center text-xs sm:text-sm font-bold text-[#FEF08A]"
+        >
+          🥋 Vous rejoignez le Dojo de <span className="underline">{sponsorMaster.name}</span> (Niv. {sponsorMaster.level}) — Bonus de bienvenue :{' '}
+          <span className="text-[#4ADE80]">+120 Or, +3 Fureur &amp; 1 Coffre Rare offerts</span> !
+        </div>
+      )}
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col lg:flex-row gap-4 sm:gap-6 px-4 py-4 sm:px-6 sm:py-6 pb-28 lg:pb-8">
         {/* LEFT COLUMN: Live Hero Preview + Summary */}
         <section className="lg:w-[400px] lg:shrink-0 flex flex-col gap-3">

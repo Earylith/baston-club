@@ -11,6 +11,7 @@ import {
   ShoppingBag,
   Swords,
   UserCheck,
+  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -22,7 +23,7 @@ import { getXpForNextLevel } from '../game/bruteGenerator';
 import { BrutePortraitSvg } from './BrutePortraitSvg';
 import { FureurBadge } from './FureurBadge';
 
-type NavTarget = 'cell' | 'forge' | 'shop' | 'arena' | 'minigames' | 'history';
+type NavTarget = 'cell' | 'forge' | 'shop' | 'arena' | 'dojo' | 'minigames' | 'history';
 
 interface BottomNavProps {
   activeScreen: AppScreen;
@@ -95,6 +96,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     { id: 'shop', label: 'Boutique', Icon: ShoppingBag },
   ];
   const extraTabs: NavTab[] = [
+    { id: 'dojo', label: 'Dojo', hint: 'Maître, Padawans & parrainage', Icon: Users },
     { id: 'minigames', label: 'Taverne', hint: 'Mini-jeux et or', Icon: Gamepad2 },
     { id: 'history', label: 'Journal', hint: 'Vos derniers combats', Icon: ScrollText },
   ];
@@ -271,6 +273,7 @@ export const SideNav: React.FC<SideNavProps> = ({
     { id: 'cell', label: 'Cellule', Icon: Shield, dot: chestReady },
     { id: 'forge', label: 'Atelier', Icon: Hammer },
     { id: 'arena', label: 'Arène', Icon: Swords },
+    { id: 'dojo', label: 'Dojo', Icon: Users },
     { id: 'shop', label: 'Boutique', Icon: ShoppingBag },
     { id: 'minigames', label: 'Taverne', Icon: Gamepad2 },
     { id: 'history', label: 'Journal', Icon: ScrollText },

@@ -264,6 +264,11 @@ export interface Brute {
   name: string;
   originId?: BuildClassId;
   archetype?: string;
+  /** ID du combattant Maître (parrainage Dojo) */
+  masterId?: string;
+  masterName?: string;
+  /** Paliers Dojo déjà réclamés par ce Maître : clés `${padawanId}:${milestoneId}` */
+  claimedDojoRewards?: string[];
   bossId?: string;
   level: number;
   xp: number;
@@ -656,6 +661,7 @@ export type AppScreen =
   | 'forge'
   | 'shop'
   | 'arena'
+  | 'dojo'
   | 'minigames'
   | 'battle'
   | 'history';

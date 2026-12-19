@@ -6,6 +6,7 @@ import { BattleView } from './components/BattleView';
 import { BottomNav, SideNav } from './components/BottomNav';
 import { CharacterCreator } from './components/CharacterCreator';
 import { ChestModal } from './components/ChestModal';
+import { DojoView } from './components/DojoView';
 import { FureurBadge } from './components/FureurBadge';
 import { FighterCell } from './components/FighterCell';
 import { FighterProfileModal } from './components/FighterProfileModal';
@@ -61,6 +62,12 @@ import {
   subscribeAuthState,
 } from './game/authService';
 import { loadCloudSaveData, pickRicherSave, saveCloudSaveData } from './game/cloudSave';
+import {
+  DojoMilestone,
+  getMilestoneClaimKey,
+  PADAWAN_WELCOME_BONUS,
+  registerOrSyncPadawan,
+} from './game/dojoService';
 import { claimQuestReward, computeStreakGoldBonus } from './game/quests';
 import { soundEngine } from './game/soundEngine';
 import {
@@ -126,6 +133,12 @@ export default function App() {
     return raw ? raw.trim().slice(0, 80) : null;
   });
   const [directChallengeTarget, setDirectChallengeTarget] = useState<Brute | null>(null);
+  const [pendingSponsorId, setPendingSponsorId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const raw = new URLSearchParams(window.location.search).get('parrain');
+    return raw ? raw.trim().slice(0, 80) : null;
+  });
+  const [sponsorMaster, setSponsorMaster] = useState<{ id: string; name: string; level: number } | null>(null);
   const [authUser, setAuthUser] = useState<AuthUserState | null>(null);
   const [authModalReason, setAuthModalReason] = useState<'level5' | 'manual' | null>(null);
   const [pendingLevelUpAfterAuth, setPendingLevelUpAfterAuth] = useState(false);
@@ -248,6 +261,41 @@ export default function App() {
       cancelled = true;
     };
   }, [pendingChallengeId, save.onboarded, save.player.id, screen]);
+
+  // Résolution des liens de parrainage Dojo (?parrain=<masterId>)
+  useEffect(() => {
+    if (!pendingSponsorId) return;
+    let cancelled = false;
+    const masterId = pendingSponsorId;
+    setPendingSponsorId(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('parrain');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+    void fetchFighterById(masterId).then((rec) => {
+      if (cancelled || !rec) return;
+      if (rec.id === save.player.id) return;
+      setSponsorMaster({ id: rec.id, name: rec.name, level: rec.level });
+      if (save.onboarded === false) {
+        setScreen('onboarding');
+      } else if (!save.player.masterId && save.player.level <= 5) {
+        setScreen('dojo');
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingSponsorId, save.onboarded, save.player.id, save.player.level, save.player.masterId]);
+
+  // Synchronise automatiquement la progression du Padawan dans le Dojo de son Maître
+  useEffect(() => {
+    if (save.onboarded === false || !save.player.masterId) return;
+    const timer = window.setTimeout(() => {
+      void registerOrSyncPadawan(save.player.masterId!, save.player);
+    }, 1800);
+    return () => window.clearTimeout(timer);
+  }, [save.onboarded, save.player]);
 
   // Outil de test local : le paramètre ?niveau= ne se rejoue pas au rechargement
   useEffect(() => {
@@ -403,17 +451,82 @@ export default function App() {
 
   const handleCompleteOnboarding = useCallback(
     (name: string, classId: BuildClassId, appearance: BruteAppearance) => {
-      const fresh = createCustomizedSave(name, classId, appearance, {
+      let fresh = createCustomizedSave(name, classId, appearance, {
         muted: save.muted,
         musicMuted: save.musicMuted,
         combatMode: save.combatMode,
         speedMultiplier: save.speedMultiplier,
       });
+      if (sponsorMaster && sponsorMaster.id !== fresh.player.id) {
+        const boostedPlayer: Brute = {
+          ...fresh.player,
+          masterId: sponsorMaster.id,
+          masterName: sponsorMaster.name,
+          gold: fresh.player.gold + PADAWAN_WELCOME_BONUS.gold,
+        };
+        const boostedChest = awardColoredChest(fresh.dailyChest, PADAWAN_WELCOME_BONUS.chestRarity, 1);
+        const boostedFureur = grantFureur(fresh.fureur, PADAWAN_WELCOME_BONUS.fureur, Date.now());
+        fresh = syncActiveSlot({
+          ...fresh,
+          player: boostedPlayer,
+          dailyChest: boostedChest,
+          fureur: boostedFureur,
+        });
+        saveGameData(fresh);
+        void registerOrSyncPadawan(sponsorMaster.id, boostedPlayer);
+        setSponsorMaster(null);
+      }
       setSave(fresh);
       setScreen('cell');
     },
-    [save.combatMode, save.musicMuted, save.muted, save.speedMultiplier]
+    [save.combatMode, save.musicMuted, save.muted, save.speedMultiplier, sponsorMaster]
   );
+
+  const handleJoinMaster = useCallback((masterId: string, masterName: string) => {
+    setSave((prev) => {
+      if (prev.player.masterId || masterId === prev.player.id) return prev;
+      const updatedPlayer: Brute = {
+        ...prev.player,
+        masterId,
+        masterName,
+        gold: prev.player.gold + PADAWAN_WELCOME_BONUS.gold,
+      };
+      const updatedChest = awardColoredChest(prev.dailyChest, PADAWAN_WELCOME_BONUS.chestRarity, 1);
+      const updatedFureur = grantFureur(prev.fureur, PADAWAN_WELCOME_BONUS.fureur, Date.now());
+      void registerOrSyncPadawan(masterId, updatedPlayer);
+      return syncActiveSlot({
+        ...prev,
+        player: updatedPlayer,
+        dailyChest: updatedChest,
+        fureur: updatedFureur,
+      });
+    });
+  }, []);
+
+  const handleClaimDojoMilestone = useCallback((padawanId: string, milestone: DojoMilestone) => {
+    const key = getMilestoneClaimKey(padawanId, milestone.id);
+    setSave((prev) => {
+      const existing = prev.player.claimedDojoRewards ?? [];
+      if (existing.includes(key)) return prev;
+      const updatedPlayer: Brute = {
+        ...prev.player,
+        gold: prev.player.gold + milestone.gold,
+        shards: (prev.player.shards ?? 0) + milestone.shards,
+        claimedDojoRewards: [...existing, key],
+      };
+      const updatedFureur =
+        milestone.fureur > 0 ? grantFureur(prev.fureur, milestone.fureur, Date.now()) : prev.fureur;
+      const updatedChest = milestone.chestRarity
+        ? awardColoredChest(prev.dailyChest, milestone.chestRarity, 1)
+        : prev.dailyChest;
+      return syncActiveSlot({
+        ...prev,
+        player: updatedPlayer,
+        fureur: updatedFureur,
+        dailyChest: updatedChest,
+      });
+    });
+  }, []);
 
   const handleBattleComplete = useCallback(
     (rawSummary: CombatSummary) => {
@@ -859,6 +972,7 @@ export default function App() {
     return (
       <>
         <CharacterCreator
+          sponsorMaster={sponsorMaster}
           onComplete={handleCompleteOnboarding}
           onBackToTitle={() => {
             soundEngine.playClick();
@@ -1089,6 +1203,16 @@ export default function App() {
             nowTick={nowTick}
             onSelectArena={handleSelectArena}
             onUpdatePlayer={handleUpdateBrute}
+            onChallenge={startBattleAgainst}
+          />
+        )}
+
+        {screen === 'dojo' && (
+          <DojoView
+            player={save.player}
+            fureur={save.fureur}
+            onJoinMaster={handleJoinMaster}
+            onClaimMilestone={handleClaimDojoMilestone}
             onChallenge={startBattleAgainst}
           />
         )}

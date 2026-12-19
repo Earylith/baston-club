@@ -44,6 +44,24 @@ service cloud.firestore {
           && request.resource.data.attackerLevel <= 75;
         allow update, delete: if false;
       }
+
+      // Dojo : Padawans parrainés par ce Maître
+      match /padawans/{padawanId} {
+        allow read: if true;
+        allow create, update: if request.resource.data.keys().hasAll([
+            'padawanId',
+            'padawanName',
+            'padawanLevel',
+            'joinedAt'
+          ])
+          && request.resource.data.padawanName is string
+          && request.resource.data.padawanName.size() >= 1
+          && request.resource.data.padawanName.size() <= 24
+          && request.resource.data.padawanLevel is int
+          && request.resource.data.padawanLevel >= 1
+          && request.resource.data.padawanLevel <= 75;
+        allow delete: if false;
+      }
     }
 
     // Sauvegarde privée du compte (Google / Email)
