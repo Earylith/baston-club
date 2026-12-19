@@ -100,7 +100,12 @@ import {
   syncFureur,
 } from './fureur';
 import { pickRicherSave } from './cloudSave';
-import { createCustomizedSave, createDefaultSave } from './storage';
+import {
+  createCharacterInRoster,
+  createCustomizedSave,
+  createDefaultSave,
+  getUnlockedRosterSlots,
+} from './storage';
 import {
   applyEloDelta,
   bruteToOnlineRecord,
@@ -1493,4 +1498,15 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
   assert.equal(created.player.originId, 'assassin');
   assert.equal(created.player.appearance.hairStyle, 'mohawk');
   assert.equal(created.player.appearance.primaryColor, '#DC2626');
+
+  // Limite roster : 2 personnages max avant Niv. 25, 3e débloqué à partir du Niv. 25, jamais 4
+  assert.equal(getUnlockedRosterSlots(created.roster), 2);
+  const withTwo = createCharacterInRoster(created, 'Soren', 'arcaniste');
+  assert.ok(withTwo !== null && withTwo!.roster.length === 2);
+  assert.equal(createCharacterInRoster(withTwo!, 'Draven', 'gladiateur'), null, '3rd slot must be locked before Lv 25');
+  withTwo!.roster[0].brute.level = 25;
+  assert.equal(getUnlockedRosterSlots(withTwo!.roster), 3);
+  const withThree = createCharacterInRoster(withTwo!, 'Draven', 'gladiateur');
+  assert.ok(withThree !== null && withThree!.roster.length === 3);
+  assert.equal(createCharacterInRoster(withThree!, 'Torg', 'berserker'), null, 'Roster max is 3 characters');
 });

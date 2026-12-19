@@ -27,7 +27,14 @@ const KIT_REFUND = 0.6;
 
 // v4: Multi-character roster + 6 WoW gear slots + 5-color chest inventory + Mini-games
 const STORAGE_KEY = 'la_brute_arene_save_v4';
-export const MAX_ROSTER_SLOTS = 5;
+export const BASE_ROSTER_SLOTS = 2;
+export const THIRD_SLOT_UNLOCK_LEVEL = 25;
+export const MAX_ROSTER_SLOTS = 3;
+
+export function getUnlockedRosterSlots(roster: readonly CharacterSlot[]): number {
+  const hasLv25 = roster.some((s) => s.brute.level >= THIRD_SLOT_UNLOCK_LEVEL);
+  return hasLv25 ? MAX_ROSTER_SLOTS : BASE_ROSTER_SLOTS;
+}
 
 export interface CharacterSlot {
   id: string;
@@ -191,7 +198,7 @@ export function createCharacterInRoster(
   originId: BuildClassId
 ): SaveData | null {
   const synced = syncActiveSlot(data);
-  if (synced.roster.length >= MAX_ROSTER_SLOTS) return null;
+  if (synced.roster.length >= getUnlockedRosterSlots(synced.roster)) return null;
   const uniqueSeed = Math.floor(Date.now() % 2147483647) ^ (synced.roster.length * 9973);
   const newSlot = createCharacterSlot(originId, name, uniqueSeed);
   return {

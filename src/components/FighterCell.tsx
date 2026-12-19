@@ -56,7 +56,12 @@ import {
 } from '../game/quests';
 import { soundEngine } from '../game/soundEngine';
 import { computeStageGroundLayout } from '../game/stageLayout';
-import { CharacterSlot, MAX_ROSTER_SLOTS } from '../game/storage';
+import {
+  CharacterSlot,
+  getUnlockedRosterSlots,
+  MAX_ROSTER_SLOTS,
+  THIRD_SLOT_UNLOCK_LEVEL,
+} from '../game/storage';
 import {
   Brute,
   BuildClassId,
@@ -419,7 +424,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             </span>
             <span className="text-sm font-semibold text-[#F3E9D8]">Mes brutes</span>
             <span className="text-xs text-[#6B5A48] font-mono-num">
-              {roster.length}/{MAX_ROSTER_SLOTS}
+              {roster.length}/{getUnlockedRosterSlots(roster)}
             </span>
           </button>
           {rosterOpen && (
@@ -471,7 +476,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                   </div>
                 );
               })}
-              {roster.length < MAX_ROSTER_SLOTS && (
+              {roster.length < getUnlockedRosterSlots(roster) ? (
                 <button
                   type="button"
                   data-testid="add-character-btn"
@@ -488,7 +493,15 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                   <Plus className="w-4 h-4" />
                   Nouvelle brute
                 </button>
-              )}
+              ) : roster.length < MAX_ROSTER_SLOTS ? (
+                <div
+                  data-testid="locked-third-slot"
+                  className="mt-1 w-full rounded-lg border border-dashed border-[#3B2B1E] bg-[#18110D] px-2.5 py-2 text-center text-[11px] font-semibold text-[#9A8670]"
+                >
+                  🔒 3e personnage débloqué au <span className="text-[#E8B54A]">Niv. {THIRD_SLOT_UNLOCK_LEVEL}</span>{' '}
+                  <span className="font-mono-num">(max actuel : Niv. {Math.max(1, ...roster.map((s) => s.brute.level))})</span>
+                </div>
+              ) : null}
             </div>
           )}
         </div>
@@ -805,7 +818,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#1E130D]">
-                    Recruter une Nouvelle Brute ({roster.length}/{MAX_ROSTER_SLOTS})
+                    Recruter une Nouvelle Brute ({roster.length}/{getUnlockedRosterSlots(roster)})
                   </h2>
                   <p className="text-xs text-[#5E4736] mt-0.5">
                     Gardez toutes vos classes dans votre camp et basculez d’une Brute à l’autre librement !
