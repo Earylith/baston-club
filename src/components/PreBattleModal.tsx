@@ -4,6 +4,7 @@ import { computePowerRating, getBruteCombatClass } from '../game/balance';
 import { getEquippedActiveSpells, MAX_EQUIPPED_SPELLS } from '../game/bruteGenerator';
 import { ARENAS, PETS, SKILLS, WEAPONS } from '../game/catalog';
 import { soundEngine } from '../game/soundEngine';
+import { describeSpell, getSpellSpec, RESOURCE_META, resourceKindOf } from '../game/spells';
 import { ArenaId, Brute, PetId, SkillId, WeaponId } from '../game/types';
 import { BrutePortraitSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { SpellGlyph } from './kit';
@@ -39,6 +40,10 @@ export const PreBattleModal: React.FC<PreBattleModalProps> = ({
     () => player.skills.filter((sId) => SKILLS[sId]?.kind === 'active'),
     [player.skills]
   );
+  const playerClass = useMemo(() => getBruteCombatClass(player), [player]);
+  const playerResKind = resourceKindOf(playerClass.id);
+  const playerResMeta = RESOURCE_META[playerResKind];
+  const chargeNames: [string, string] = [playerClass.resourceShort, playerClass.resourceName];
   const oppClass = useMemo(() => getBruteCombatClass(opponent), [opponent]);
   const oppIp = useMemo(() => computePowerRating(opponent), [opponent]);
 
@@ -186,31 +191,69 @@ export const PreBattleModal: React.FC<PreBattleModalProps> = ({
                 Aucun sort actif possédé pour le moment.
               </p>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+              <div className="grid grid-cols-1 gap-2">
                 {ownedActiveSpells.map((sId) => {
                   const s = SKILLS[sId];
                   if (!s) return null;
                   const on = selectedSpells.includes(sId);
+                  const spec = getSpellSpec(sId);
+                  const fullDetail = spec ? describeSpell(spec, chargeNames) : s.description;
                   return (
                     <button
                       key={sId}
                       type="button"
                       aria-pressed={on}
                       onClick={() => toggleSpell(sId)}
-                      className={`flex items-center gap-2.5 rounded-xl border px-3 py-2 text-left transition-colors cursor-pointer ${
+                      className={`flex items-start gap-2.5 rounded-xl border px-3 py-2.5 text-left transition-colors cursor-pointer ${
                         on
                           ? 'border-[#C084FC] bg-[#281835] text-[#FAF1E2]'
-                          : 'border-[#33261D] bg-[#16100C] text-[#A8957D] hover:border-[#5C4533]'
+                          : 'border-[#33261D] bg-[#16100C] text-[#C8B092] hover:border-[#5C4533]'
                       }`}
                     >
-                      <SpellGlyph skill={s} />
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs font-bold leading-tight">{s.name}</div>
-                        <div className="text-[10px] text-[#A8957D] leading-snug mt-0.5">
-                          {s.description}
-                        </div>
+                      <div className="mt-0.5 shrink-0">
+                        <SpellGlyph skill={s} />
                       </div>
-                      {on && <Check className="w-4 h-4 text-[#C084FC] shrink-0" />}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="font-display text-xs sm:text-sm font-extrabold text-[#FAF1E2] leading-tight">
+                            {s.name}
+                          </span>
+                          {spec && (
+                            <span
+                              className="rounded px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold"
+                              style={{
+                                backgroundColor: `${playerResMeta.color}22`,
+                                color: playerResMeta.color,
+                                border: `1px solid ${playerResMeta.color}55`,
+                              }}
+                            >
+                              {spec.cost > 0 ? `${spec.cost} ${playerResMeta.short}` : 'Gratuit'}
+                            </span>
+                          )}
+                          {spec?.cooldown && (
+                            <span className="rounded bg-[#241A14] border border-[#3E2C1F] px-1.5 py-0.5 font-mono-num text-[10px] font-bold text-[#E8B54A]">
+                              Recharge {spec.cooldown} t
+                            </span>
+                          )}
+                          {spec?.once && (
+                            <span className="rounded bg-[#241A14] border border-[#3E2C1F] px-1.5 py-0.5 text-[10px] font-bold text-[#FCA5A5]">
+                              1×/duel
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-[#E6D5BE] leading-snug">
+                          {fullDetail}
+                        </p>
+                      </div>
+                      <div
+                        className={`mt-0.5 h-5 w-5 rounded-md border flex items-center justify-center shrink-0 ${
+                          on
+                            ? 'border-[#C084FC] bg-[#C084FC] text-[#18120E]'
+                            : 'border-[#4A3828] bg-[#140F0B]'
+                        }`}
+                      >
+                        {on && <Check className="w-3.5 h-3.5" />}
+                      </div>
                     </button>
                   );
                 })}
