@@ -128,9 +128,9 @@ export function getTrainingCost(
   _classId?: BuildClassId
 ): number {
   if (stat === 'hp') {
-    return Math.round(35 + Math.max(0, currentVal - 75) * 1.4);
+    return Math.round((55 + Math.max(0, currentVal - 75) * 2.0) / 5) * 5;
   }
-  return Math.round(40 + Math.max(0, currentVal - 4) * 14);
+  return Math.round((60 + Math.max(0, currentVal - 4) * 20) / 5) * 5;
 }
 
 export function trainBruteStat(brute: Brute, stat: keyof BruteStats): Brute | null {

@@ -323,11 +323,11 @@ test('arena quests unlock, award gold/xp once, and streak gold bonus scales clea
   // Double-claiming must return null
   assert.equal(claimQuestReward(firstWinQuest.id, claimed!.brute, claimed!.progress), null);
 
-  // Streak bonus: 0% for streak 1, +15% for 2, +30% for 3, capped at +75%
+  // Streak bonus: 0% for streak 1, +10% for 2, +20% for 3, capped at +50%
   assert.equal(computeStreakGoldBonus(100, 1), 0);
-  assert.equal(computeStreakGoldBonus(100, 2), 15);
-  assert.equal(computeStreakGoldBonus(100, 3), 30);
-  assert.equal(computeStreakGoldBonus(100, 10), 75);
+  assert.equal(computeStreakGoldBonus(100, 2), 10);
+  assert.equal(computeStreakGoldBonus(100, 3), 20);
+  assert.equal(computeStreakGoldBonus(100, 10), 50);
 });
 
 test('feint exposes rival for guaranteed critical hit and boosts evade + rage', () => {
@@ -1295,9 +1295,9 @@ test('les gains suivent l’écart de niveau : moins contre plus faible, rien à
   assert.equal(getLevelGapRewardMult(10, 15), 2);
   assert.equal(getLevelGapRewardMult(10, 30), 2);
 
-  // À niveau égal : le gain de base (4 + 0,7 × niveau en XP, 26 + 3,4 × niveau en or).
+  // À niveau égal : le gain de base (4 + 0,7 × niveau en XP, 22 + 2,1 × niveau en or).
   const same = computeFightRewards(10, 10, true);
-  assert.deepEqual([same.xp, same.gold], [11, 60]);
+  assert.deepEqual([same.xp, same.gold], [11, 43]);
   // Le bonus fixe de série est plafonné à 5 victoires.
   assert.equal(computeFightRewards(10, 10, true, 50).gold, computeFightRewards(10, 10, true, 5).gold);
   const below = computeFightRewards(10, 9, true);
@@ -1623,7 +1623,7 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
   assert.equal(pityOpen!.upgradedFrom, 'rare');
   assert.equal(pityOpen!.chestRarity, 'epique');
   assert.ok(ARENA_QUESTS.length >= 70);
-  assert.ok(ARENA_QUESTS.every((q) => q.rewardGold <= 300));
+  assert.ok(ARENA_QUESTS.every((q) => q.rewardGold <= 200));
   assert.ok(ARENA_QUESTS.some((q) => q.metric === 'level' && q.target === 75));
 
   // Défis exclusifs par classe (5 par classe) + récompenses d'Éclats + isolation par classe

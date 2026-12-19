@@ -197,12 +197,27 @@ const WEAPON_HOME: Record<WeaponId, [BuildClassId, number]> = {
   lame_givre: ['assassin', 22],
 };
 
+const ITEM_PRICE_MULT: Record<Rarity, number> = {
+  commun: 1.55,
+  peu_commun: 1.75,
+  rare: 1.9,
+  epique: 2.05,
+  legendaire: 2.1,
+};
+
+function calibrateItemPrice(rawPrice: number, rarity: Rarity): number {
+  return Math.max(85, Math.round((rawPrice * ITEM_PRICE_MULT[rarity]) / 5) * 5);
+}
+
 /** Armes de base et armes ajoutées, chacune rendue à sa classe. Le couteau reste à tous. */
 export function buildWeapons(base: Record<WeaponId, WeaponDef>): Record<WeaponId, WeaponDef> {
   const out: Record<WeaponId, WeaponDef> = {};
   for (const w of [...Object.values(base), ...Object.values(NEW_WEAPONS)]) {
     const home = WEAPON_HOME[w.id];
-    out[w.id] = home ? { ...w, allowedClasses: [home[0]], minLevel: home[1] } : w;
+    const scaledPrice = calibrateItemPrice(w.price, w.rarity);
+    out[w.id] = home
+      ? { ...w, allowedClasses: [home[0]], minLevel: home[1], price: scaledPrice }
+      : { ...w, price: scaledPrice };
   }
   return out;
 }
@@ -341,7 +356,7 @@ export function rarityForSkillLevel(level: number): Rarity {
   if (level >= 4) return 'peu_commun';
   return 'commun';
 }
-const SKILL_PRICE: Record<Rarity, number> = { commun: 80, peu_commun: 130, rare: 190, epique: 260, legendaire: 340 };
+const SKILL_PRICE: Record<Rarity, number> = { commun: 130, peu_commun: 240, rare: 440, epique: 780, legendaire: 1350 };
 
 /** Tous les sorts et passifs du jeu, rangés par classe. */
 export function buildSkills(): Record<SkillId, SkillDef> {
@@ -512,13 +527,13 @@ interface TierSpec {
   price: number;
 }
 export const GEAR_TIERS: TierSpec[] = [
-  { tier: 1, band: [2, 5], rarity: 'peu_commun', hp: 22, points: 3, sec: 0.07, price: 115 },
-  { tier: 2, band: [6, 10], rarity: 'rare', hp: 30, points: 5, sec: 0.09, price: 185 },
-  { tier: 3, band: [11, 17], rarity: 'rare', hp: 38, points: 7, sec: 0.11, price: 260 },
-  { tier: 4, band: [18, 27], rarity: 'epique', hp: 48, points: 9, sec: 0.13, price: 360 },
-  { tier: 5, band: [28, 39], rarity: 'epique', hp: 60, points: 12, sec: 0.15, price: 480 },
-  { tier: 6, band: [40, 55], rarity: 'legendaire', hp: 78, points: 16, sec: 0.17, price: 720 },
-  { tier: 7, band: [56, 75], rarity: 'legendaire', hp: 100, points: 22, sec: 0.2, price: 1050 },
+  { tier: 1, band: [2, 5], rarity: 'peu_commun', hp: 22, points: 3, sec: 0.07, price: 195 },
+  { tier: 2, band: [6, 10], rarity: 'rare', hp: 30, points: 5, sec: 0.09, price: 345 },
+  { tier: 3, band: [11, 17], rarity: 'rare', hp: 38, points: 7, sec: 0.11, price: 495 },
+  { tier: 4, band: [18, 27], rarity: 'epique', hp: 48, points: 9, sec: 0.13, price: 740 },
+  { tier: 5, band: [28, 39], rarity: 'epique', hp: 60, points: 12, sec: 0.15, price: 1020 },
+  { tier: 6, band: [40, 55], rarity: 'legendaire', hp: 78, points: 16, sec: 0.17, price: 1520 },
+  { tier: 7, band: [56, 75], rarity: 'legendaire', hp: 100, points: 22, sec: 0.2, price: 2220 },
 ];
 /** Niveau d'ouverture d'un rang selon l'emplacement : les pièces arrivent une à une, pas toutes au même niveau. */
 const TIER_LEVELS: Record<GearSlot, number[]> = {
@@ -784,7 +799,7 @@ export function buildGear(base: Record<GearId, GearDef>): Record<GearId, GearDef
       if (g.spellBoost) g.spellBoost = Math.max(0.04, round2(g.spellBoost * 0.5));
     }
     if (g.slot === 'shield' && !g.offhand) g.offhand = 'shield';
-    out[g.id] = g;
+    out[g.id] = { ...g, price: calibrateItemPrice(g.price, g.rarity) };
   }
   for (const classId of CLASS_IDS) {
     for (const slot of SLOTS) {

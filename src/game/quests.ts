@@ -6,7 +6,12 @@ import { getMasteryRank } from './weaponMastery';
 
 const BASE_ELO_FALLBACK = 1000;
 
-export const ARENA_QUESTS: QuestDef[] = [
+/** Retourne le montant d'or d'un défi après calibrage économique anti-inflation (plafonné à 200 or). */
+function tuneQuestGold(raw: number): number {
+  return Math.max(30, Math.min(200, Math.round((raw * 0.65) / 5) * 5));
+}
+
+export const ARENA_QUESTS: QuestDef[] = ([
   // =========================================================================
   // DÉBUT D'AVENTURE (Niv. 1–12) — récompenses calibrées sans inflation d'or
   // =========================================================================
@@ -914,7 +919,7 @@ export const ARENA_QUESTS: QuestDef[] = [
     rewardShards: 35,
     metric: 'level',
   },
-];
+] as QuestDef[]).map((q) => ({ ...q, rewardGold: tuneQuestGold(q.rewardGold) }));
 
 /** Retourne les défis applicables au combattant actif (généraux + défis exclusifs à sa classe). */
 export function getQuestsForBrute(brute: Brute): QuestDef[] {
@@ -993,6 +998,6 @@ export function claimQuestReward(
 
 export function computeStreakGoldBonus(baseGold: number, nextStreak: number): number {
   if (nextStreak <= 1) return 0;
-  const pct = Math.min(0.75, (nextStreak - 1) * 0.15);
+  const pct = Math.min(0.5, (nextStreak - 1) * 0.1);
   return Math.round(baseGold * pct);
 }

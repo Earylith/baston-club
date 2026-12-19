@@ -727,17 +727,17 @@ export function computeFightRewards(
   if (mult <= 0) return { xp: 0, gold: 0, mult: 0 };
   const lv = playerLevel;
   const lateXpBoost = Math.pow(Math.max(0, lv - 12), 1.32) * 0.16;
-  const cappedStreakBonus = Math.min(5, Math.max(0, streak)) * 4;
+  const cappedStreakBonus = Math.min(5, Math.max(0, streak)) * 3;
   if (won) {
     return {
       xp: Math.max(1, Math.round((4 + Math.floor(lv * 0.7 + lateXpBoost)) * mult)),
-      gold: Math.round((26 + lv * 3.4 + cappedStreakBonus) * mult),
+      gold: Math.round((22 + lv * 2.1 + cappedStreakBonus) * mult),
       mult,
     };
   }
   return {
     xp: Math.max(1, Math.round(Math.max(2, Math.floor(1 + lv * 0.25 + lateXpBoost * 0.3)) * mult)),
-    gold: Math.round((12 + lv * 1.3) * mult),
+    gold: Math.round((9 + lv * 0.8) * mult),
     mult,
   };
 }

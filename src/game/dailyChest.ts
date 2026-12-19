@@ -89,7 +89,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     rarity: 'commun',
     name: 'Coffre de Fer',
     shortName: 'Commun',
-    price: 90,
+    price: 140,
     cards: 3,
     hex: '#A8A29E',
     glowHex: '#D6D3D1',
@@ -102,7 +102,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     rarity: 'peu_commun',
     name: 'Coffre d’Émeraude',
     shortName: 'Vert',
-    price: 160,
+    price: 260,
     cards: 3,
     hex: '#22C55E',
     glowHex: '#4ADE80',
@@ -115,7 +115,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     rarity: 'rare',
     name: 'Coffre d’Azur',
     shortName: 'Bleu',
-    price: 270,
+    price: 440,
     cards: 3,
     hex: '#38BDF8',
     glowHex: '#7DD3FC',
@@ -128,7 +128,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     rarity: 'epique',
     name: 'Coffre d’Améthyste',
     shortName: 'Violet',
-    price: 440,
+    price: 740,
     cards: 4,
     hex: '#C084FC',
     glowHex: '#E879F9',
@@ -141,7 +141,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     rarity: 'legendaire',
     name: 'Coffre Solaire',
     shortName: 'Légendaire',
-    price: 720,
+    price: 1200,
     cards: 4,
     hex: '#FACC15',
     glowHex: '#FEF08A',
@@ -458,7 +458,7 @@ function rollLootCard(
     };
   }
 
-  const rawJackpot = 90 + brute.level * 5;
+  const rawJackpot = 60 + brute.level * 3;
   const jackpotGold = maxJackpotGold !== undefined ? Math.min(rawJackpot, maxJackpotGold) : rawJackpot;
   return {
     updatedBrute: {
@@ -551,15 +551,15 @@ export function openColoredChest(
   } else {
     const rarityMult =
       finalRarity === 'legendaire'
-        ? 2.0
+        ? 1.85
         : finalRarity === 'epique'
-        ? 1.55
+        ? 1.45
         : finalRarity === 'rare'
-        ? 1.25
+        ? 1.2
         : finalRarity === 'peu_commun'
-        ? 1.05
-        : 0.85;
-    const goldGain = Math.round((35 + brute.level * 3.5) * rarityMult);
+        ? 1.0
+        : 0.8;
+    const goldGain = Math.round((20 + brute.level * 1.9) * rarityMult);
     const statKeys: (keyof BruteStats)[] = ['hp', 'strength', 'agility', 'speed', 'intelligence'];
     const statKey = statKeys[Math.floor(rng() * statKeys.length)];
     const statInfo = STAT_META[statKey];

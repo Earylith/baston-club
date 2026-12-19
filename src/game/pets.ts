@@ -33,7 +33,7 @@ export function getNextPetUnlockLevel(currentPetLevel: number): number {
 /** Coût d'entraînement d'un compagnon (Or + Éclats d'Acier dès le palier 3). */
 export function getPetUpgradeCost(currentPetLevel: number): { gold: number; shards: number } {
   const lvl = Math.max(1, Math.min(MAX_PET_LEVEL - 1, currentPetLevel));
-  const gold = Math.round((75 + lvl * 55) / 5) * 5;
+  const gold = Math.round((120 + lvl * 85) / 5) * 5;
   const shards = lvl >= 3 ? (lvl - 2) * 5 : 0;
   return { gold, shards };
 }

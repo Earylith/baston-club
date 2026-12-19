@@ -170,7 +170,7 @@ export function getNextDrillUnlockLevel(currentRank: number): number {
 }
 
 export function getMasteryDrillCost(currentRank: number): number {
-  return Math.round(50 + Math.pow(Math.max(0, currentRank - 1), 1.45) * 45);
+  return Math.round((85 + Math.pow(Math.max(0, currentRank - 1), 1.5) * 75) / 5) * 5;
 }
 
 /** Entraînement payant : avance la jauge d'un tiers de rang environ, plafonné par le niveau du personnage. */
