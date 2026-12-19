@@ -300,10 +300,10 @@ export const DojoView: React.FC<DojoViewProps> = ({
                   </div>
                 )}
                 <div className="min-w-0">
-                  <div className="font-display text-sm sm:text-base font-extrabold text-[#FAF1E2] truncate">
+                  <div className="font-display text-sm sm:text-base font-extrabold text-[#FAF1E2] leading-tight">
                     Maître {masterRecord?.name ?? player.masterName ?? 'Inconnu'}
                   </div>
-                  <p className="text-xs text-[#A8957D] font-mono-num truncate">
+                  <p className="text-xs text-[#A8957D] font-mono-num leading-snug mt-0.5">
                     {masterRecord
                       ? `${getBruteCombatClass({ originId: masterRecord.originId }).name} · Niv. ${masterRecord.level} · ${masterRecord.elo} ELO`
                       : 'Votre progression débloque automatiquement ses récompenses de Dojo !'}
@@ -484,7 +484,7 @@ export const DojoView: React.FC<DojoViewProps> = ({
                                   <Gift className="w-3.5 h-3.5 text-[#FACC15]" />
                                 ) : null}
                               </div>
-                              <div className="text-[10px] font-semibold mt-0.5 truncate">
+                              <div className="text-[10px] font-semibold mt-0.5 leading-tight">
                                 {claimed
                                   ? 'Réclamé'
                                   : unlocked

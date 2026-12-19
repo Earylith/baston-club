@@ -47,14 +47,14 @@ export const ScreenHeader: React.FC<{ title: string; subtitle?: React.ReactNode;
   subtitle,
   right,
 }) => (
-  <header className="flex items-center justify-between gap-3 shrink-0">
-    <div className="min-w-0">
-      <h1 className="font-display text-xl lg:text-2xl font-extrabold tracking-tight text-[#F3E9D8] leading-tight truncate">
+  <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
+    <div className="min-w-0 flex-1 basis-[180px]">
+      <h1 className="font-display text-xl lg:text-2xl font-extrabold tracking-tight text-[#F3E9D8] leading-tight">
         {title}
       </h1>
-      {subtitle && <p className="text-xs lg:text-sm text-[#A8957D] truncate">{subtitle}</p>}
+      {subtitle && <p className="text-xs lg:text-sm text-[#A8957D] leading-snug mt-0.5">{subtitle}</p>}
     </div>
-    {right && <div className="flex items-center gap-2 shrink-0">{right}</div>}
+    {right && <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">{right}</div>}
   </header>
 );
 

@@ -380,14 +380,15 @@ export const FighterCell: React.FC<FighterCellProps> = ({
     setShowCreateModal(false);
   };
 
-  const statList: { k: string; label: string; v: number; c: string; hint?: string }[] = [
-    { k: 'hp', label: 'PV', v: effectiveStats.hp, c: '#E05A44', hint: STAT_GUIDE_BY_KEY.hp.summary },
-    { k: 'str', label: 'Force', v: effectiveStats.strength, c: '#E8A33A', hint: STAT_GUIDE_BY_KEY.strength.summary },
-    { k: 'agi', label: 'Agilité', v: effectiveStats.agility, c: '#4CB672', hint: STAT_GUIDE_BY_KEY.agility.summary },
-    { k: 'spd', label: 'Rapidité', v: effectiveStats.speed, c: '#4A9AD8', hint: STAT_GUIDE_BY_KEY.speed.summary },
+  const statList: { k: string; label: string; short: string; v: number; c: string; hint?: string }[] = [
+    { k: 'hp', label: 'PV', short: 'PV', v: effectiveStats.hp, c: '#E05A44', hint: STAT_GUIDE_BY_KEY.hp.summary },
+    { k: 'str', label: 'Force', short: 'FOR', v: effectiveStats.strength, c: '#E8A33A', hint: STAT_GUIDE_BY_KEY.strength.summary },
+    { k: 'agi', label: 'Agilité', short: 'AGI', v: effectiveStats.agility, c: '#4CB672', hint: STAT_GUIDE_BY_KEY.agility.summary },
+    { k: 'spd', label: 'Rapidité', short: 'VIT', v: effectiveStats.speed, c: '#4A9AD8', hint: STAT_GUIDE_BY_KEY.speed.summary },
     {
       k: 'int',
       label: 'Intelligence',
+      short: 'INT',
       v: effectiveStats.intelligence ?? 0,
       c: '#9B7BF0',
       hint: STAT_GUIDE_BY_KEY.intelligence.summary,
@@ -417,14 +418,14 @@ export const FighterCell: React.FC<FighterCellProps> = ({
       className="w-full max-w-[1280px] mx-auto px-3 sm:px-5 lg:px-6 pt-3 lg:pt-5 pb-20 lg:pb-5 lg:h-dvh flex flex-col gap-3 lg:gap-4"
     >
       {/* En-tête : la brute active, et le sélecteur de brutes */}
-      <header className="flex items-center justify-between gap-3 shrink-0">
-        <div className="min-w-0">
-          <h1 className="font-display text-xl lg:text-2xl font-extrabold tracking-tight text-[#F3E9D8] truncate">{brute.name}</h1>
-          <p className="text-xs lg:text-sm text-[#A8957D] truncate">
+      <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
+        <div className="min-w-0 flex-1 basis-[170px]">
+          <h1 className="font-display text-xl lg:text-2xl font-extrabold tracking-tight text-[#F3E9D8] leading-tight">{brute.name}</h1>
+          <p className="text-xs lg:text-sm text-[#A8957D] leading-snug">
             <span style={{ color: combatClass.auraColor }}>{combatClass.name}</span> · niveau {brute.level} · {league.name}
           </p>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             type="button"
             onClick={handleShareChallenge}
@@ -622,7 +623,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             >
               Caractéristiques
             </PanelTitle>
-            <div className="mt-3 grid grid-cols-5 gap-2">
+            <div className="mt-3 grid grid-cols-5 gap-1.5 sm:gap-2">
               {statList.map((s) => {
                 const picked = selectedStatKey === s.k;
                 return (
@@ -631,14 +632,15 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                     type="button"
                     aria-pressed={picked}
                     onClick={() => setSelectedStatKey(picked ? null : s.k)}
-                    className={`rounded-lg px-2 py-2 text-center transition-colors cursor-pointer border ${
+                    className={`rounded-lg px-1 sm:px-2 py-2 text-center transition-colors cursor-pointer border ${
                       picked ? 'bg-[#2A1F18] border-[#E8B54A]/70' : 'bg-[#18120E] border-transparent hover:border-[#3D2E24]'
                     }`}
                   >
-                    <p className="font-mono-num text-base font-bold" style={{ color: s.c }}>
+                    <p className="font-mono-num text-sm sm:text-base font-bold" style={{ color: s.c }}>
                       {s.v}
                     </p>
-                    <p className="text-[11px] text-[#A8957D] truncate">{s.label}</p>
+                    <p className="text-[10px] sm:text-[11px] font-semibold text-[#A8957D] sm:hidden">{s.short}</p>
+                    <p className="hidden sm:block text-[11px] text-[#A8957D]">{s.label}</p>
                   </button>
                 );
               })}
@@ -807,14 +809,14 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                     <div key={q.id} className="flex items-center gap-3">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-2">
-                          <p className="text-sm font-semibold text-[#F3E9D8] truncate" title={q.description}>
+                          <p className="text-sm font-semibold text-[#F3E9D8] leading-snug" title={q.description}>
                             {q.title}
                           </p>
                           <span className="text-xs font-mono-num text-[#A8957D] shrink-0">
                             {cur}/{q.target}
                           </span>
                         </div>
-                        <p className="text-xs text-[#6B5A48] truncate">{q.description}</p>
+                        <p className="text-xs text-[#9A8670] leading-snug mt-0.5">{q.description}</p>
                         <div className="mt-1.5 h-1 rounded-full bg-[#33261D] overflow-hidden">
                           <div
                             className="h-full rounded-full"

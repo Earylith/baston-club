@@ -762,13 +762,13 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                 <span className="block text-xs font-extrabold text-[#4A3525] mb-1.5">
                   Coiffure & Casque
                 </span>
-                <div className="grid grid-cols-5 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                   {HAIR_STYLES.map((h) => (
                     <button
                       key={h.id}
                       type="button"
                       onClick={() => updateAppearance({ hairStyle: h.id })}
-                      className={`min-h-[38px] px-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer truncate ${
+                      className={`min-h-[38px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
                         brute.appearance.hairStyle === h.id
                           ? 'bg-[#241A15] text-[#FAF1E2] border-[#241A15]'
                           : 'bg-[#FAF1E2] text-[#241811] border-[#2A1C14]/25 hover:border-[#2A1C14]'
@@ -805,13 +805,13 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                   <span className="block text-xs font-extrabold text-[#4A3525] mb-1.5">
                     Accessoire
                   </span>
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                     {ACCESSORY_STYLES.map((a) => (
                       <button
                         key={a.id}
                         type="button"
                         onClick={() => updateAppearance({ accessory: a.id })}
-                        className={`min-h-[38px] px-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer truncate ${
+                        className={`min-h-[38px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
                           brute.appearance.accessory === a.id
                             ? 'bg-[#241A15] text-[#FAF1E2] border-[#241A15]'
                             : 'bg-[#FAF1E2] text-[#241811] border-[#2A1C14]/25'
@@ -988,10 +988,11 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                   const cost = getTrainingCost(item.key, item.base, combatClass.id);
                   const canAfford = brute.gold >= cost && remainingTraining > 0;
                   return (
-                    <div key={item.key} className={`flex items-center gap-3 px-3 py-2.5 ${idx % 2 ? 'bg-[#1C1511]' : ''}`}>
-                      <span className="w-1 self-stretch rounded-full" style={{ backgroundColor: item.color }} />
-                      <div className="flex-1 min-w-0">
+                    <div key={item.key} className={`flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 px-3 py-2.5 ${idx % 2 ? 'bg-[#1C1511]' : ''}`}>
+                      <span className="hidden sm:block w-1 self-stretch rounded-full" style={{ backgroundColor: item.color }} />
+                      <div className="flex-1 min-w-0 basis-[190px]">
                         <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="inline-block sm:hidden w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
                           <span className="text-[13px] font-semibold text-[#F3E9D8]">{item.label}</span>
                           <span
                             className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[#140F0B] border border-[#2E2219]"
@@ -1012,24 +1013,26 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                           </div>
                         )}
                       </div>
-                      <span className="font-mono-num text-lg font-semibold w-12 text-right shrink-0" style={{ color: item.color }}>{item.eff}</span>
-                      <button
-                        type="button"
-                        disabled={!canAfford}
-                        onClick={() => handleTrainStat(item.key, item.label)}
-                        data-testid={`train-${item.key}`}
-                        className={`h-9 min-w-[112px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-between gap-2 shrink-0 ${
-                          canAfford
-                            ? 'comic-btn bg-[#2A1F18] border-[#4A3828] text-[#F3E9D8] hover:bg-[#33261D] cursor-pointer'
-                            : 'bg-transparent border-[#2A1F18] text-[#6E5A47] cursor-not-allowed'
-                        }`}
-                      >
-                        <span className={canAfford ? 'text-[#4CC38A]' : ''}>{remainingTraining > 0 ? item.gain : 'Plafond'}</span>
-                        <span className={`inline-flex items-center gap-1 font-mono-num ${canAfford ? 'text-[#E8B54A]' : ''}`}>
-                          <Coins className="w-3.5 h-3.5" />
-                          {cost}
-                        </span>
-                      </button>
+                      <div className="flex items-center gap-2.5 ml-auto shrink-0">
+                        <span className="font-mono-num text-lg font-semibold min-w-[2.5rem] text-right" style={{ color: item.color }}>{item.eff}</span>
+                        <button
+                          type="button"
+                          disabled={!canAfford}
+                          onClick={() => handleTrainStat(item.key, item.label)}
+                          data-testid={`train-${item.key}`}
+                          className={`h-9 min-w-[112px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-between gap-2 shrink-0 ${
+                            canAfford
+                              ? 'comic-btn bg-[#2A1F18] border-[#4A3828] text-[#F3E9D8] hover:bg-[#33261D] cursor-pointer'
+                              : 'bg-transparent border-[#2A1F18] text-[#6E5A47] cursor-not-allowed'
+                          }`}
+                        >
+                          <span className={canAfford ? 'text-[#4CC38A]' : ''}>{remainingTraining > 0 ? item.gain : 'Plafond'}</span>
+                          <span className={`inline-flex items-center gap-1 font-mono-num ${canAfford ? 'text-[#E8B54A]' : ''}`}>
+                            <Coins className="w-3.5 h-3.5" />
+                            {cost}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   );
                 })}

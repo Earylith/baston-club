@@ -69,11 +69,11 @@ function winPreview(player: Brute, opponentLevel: number) {
 /** La ligne des gains : rien, ou XP et or, avec l’écart en pourcentage quand il y en a un. */
 const RewardLine: React.FC<{ xp: number; gold: number; mult: number }> = ({ xp, gold, mult }) => {
   if (mult <= 0) {
-    return <p className="text-[11px] text-[#6B5A48] truncate">Trop faible pour vous : ne rapporte plus rien</p>;
+    return <p className="text-[11px] text-[#6B5A48] leading-snug">Trop faible pour vous : ne rapporte plus rien</p>;
   }
   const pct = Math.round((mult - 1) * 100);
   return (
-    <p className="text-[11px] text-[#A8957D] font-mono-num truncate">
+    <p className="text-[11px] text-[#A8957D] font-mono-num leading-snug">
       Victoire : <span className="text-[#E8B54A]">+{xp} XP · +{gold} or</span>
       {pct !== 0 && (
         <span className={pct > 0 ? 'text-[#4ADE80]' : 'text-[#F2876A]'}>
@@ -435,7 +435,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                   {m.label}
                 </span>
               </div>
-              <p className="text-xs text-[#A8957D] truncate font-mono-num">
+              <p className="text-xs text-[#A8957D] leading-snug font-mono-num">
                 {getBruteCombatClass(rival).name} · niv. {rival.level} · IP {rp} · {rivalElo} ELO
               </p>
               <RewardLine xp={gain.xp} gold={gain.gold} mult={gain.mult} />
@@ -478,22 +478,22 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
           >
             <BrutePortraitSvg appearance={bossBrute.appearance} equippedGear={bossBrute.equippedGear} size={48} className="shrink-0" />
             <div className="min-w-0 flex-1">
-              <div className="flex items-baseline gap-2 min-w-0">
-                <h3 className="text-sm sm:text-base font-semibold text-[#F3E9D8] truncate">{boss.name}</h3>
+              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
+                <h3 className="text-sm sm:text-base font-semibold text-[#F3E9D8] leading-snug">{boss.name}</h3>
                 {isNext && <span className="text-[10px] font-bold uppercase tracking-wide text-[#E8B54A] shrink-0">Prochain</span>}
                 {defeated && <span className="text-[11px] font-semibold text-[#4ADE80] shrink-0">Vaincu</span>}
               </div>
-              <p className="text-xs text-[#A8957D] truncate">
+              <p className="text-xs text-[#A8957D] leading-snug">
                 niv. {boss.level} · IP {power} · <span style={{ color: MATCH_HEX[matchup.label] }}>{matchup.label}</span>
               </p>
               {defeated ? (
                 <RewardLine {...winPreview(player, boss.level)} />
               ) : (
-                <p className="text-[11px] text-[#A8957D] font-mono-num truncate">
+                <p className="text-[11px] text-[#A8957D] font-mono-num leading-snug">
                   Première victoire : <span className="text-[#E8B54A]">+{boss.rewardXp} XP · +{boss.rewardGold} or</span>
                 </p>
               )}
-              {loot && !defeated && <p className="text-[11px] text-[#E8B54A]/80 truncate">Butin : {loot}</p>}
+              {loot && !defeated && <p className="text-[11px] text-[#E8B54A]/80 leading-snug">Butin : {loot}</p>}
             </div>
             {fightBtn(defeated ? 'Rejouer' : 'Défier', () => handleChallengeBoss(boss), `Défier le boss ${boss.name}`, isNext ? 'gold' : 'primary')}
           </article>
@@ -558,7 +558,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
             return (
               <article
                 key={entry.id}
-                className={`flex items-center gap-2.5 sm:gap-3 p-2.5 rounded-xl border ${
+                className={`flex flex-wrap sm:flex-nowrap items-center gap-2 sm:gap-3 p-2.5 rounded-xl border ${
                   isSelf
                     ? 'bg-[#2C1F16] border-[#E8B54A]/70'
                     : 'bg-[#211813] border-[#33261D]'
@@ -580,18 +580,18 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                       isSelf,
                     });
                   }}
-                  className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 text-left cursor-pointer group"
+                  className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 basis-[180px] text-left cursor-pointer group"
                   title={`Inspecter le build de ${entry.name}`}
                 >
                   <BrutePortraitSvg
                     appearance={entry.snapshot.appearance}
                     equippedGear={entry.snapshot.equippedGear}
-                    size={40}
+                    size={38}
                     className="shrink-0"
                   />
                   <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      <h3 className="text-sm font-semibold text-[#F3E9D8] group-hover:text-[#FEF08A] transition-colors truncate">
+                    <div className="flex flex-wrap items-center gap-1.5 min-w-0">
+                      <h3 className="text-sm font-semibold text-[#F3E9D8] group-hover:text-[#FEF08A] transition-colors leading-snug">
                         {entry.name}
                       </h3>
                       {isSelf ? (
@@ -608,38 +608,40 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-[#A8957D] font-mono-num truncate">
+                    <p className="text-[11px] text-[#A8957D] font-mono-num leading-snug">
                       {getBruteCombatClass({ originId: entry.originId }).name} · niv. {entry.level} · IP {entry.powerRating} · {entry.wins}V/{entry.losses}D
                     </p>
                   </div>
                 </button>
-                <div className="text-right shrink-0">
-                  <p className="font-mono-num text-sm font-extrabold" style={{ color: tier.color }}>
-                    {entry.elo}
-                  </p>
-                  <p className="text-[10px] font-semibold text-[#9A8670]">{tier.label}</p>
+                <div className="flex items-center gap-2 ml-auto shrink-0">
+                  <div className="text-right">
+                    <p className="font-mono-num text-sm font-extrabold" style={{ color: tier.color }}>
+                      {entry.elo}
+                    </p>
+                    <p className="text-[10px] font-semibold text-[#9A8670]">{tier.label}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setInspectedProfile({
+                        fighter: isSelf ? player : snapshotToBrute(entry),
+                        rank,
+                        isSelf,
+                      });
+                    }}
+                    aria-label={`Voir le profil de ${entry.name}`}
+                    title="Inspecter le build"
+                    className="h-8 w-8 rounded-lg border border-[#33261D] bg-[#18120E] hover:border-[#E8B54A] text-[#C8B092] hover:text-[#FEF08A] flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
+                  {!isSelf &&
+                    fightBtn('Défier', () => {
+                      soundEngine.playClick();
+                      onChallenge(snapshotToBrute(entry));
+                    }, `Défier ${entry.name} au classement`)}
                 </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundEngine.playClick();
-                    setInspectedProfile({
-                      fighter: isSelf ? player : snapshotToBrute(entry),
-                      rank,
-                      isSelf,
-                    });
-                  }}
-                  aria-label={`Voir le profil de ${entry.name}`}
-                  title="Inspecter le build"
-                  className="h-8 w-8 rounded-lg border border-[#33261D] bg-[#18120E] hover:border-[#E8B54A] text-[#C8B092] hover:text-[#FEF08A] flex items-center justify-center shrink-0 cursor-pointer"
-                >
-                  <Eye className="w-3.5 h-3.5" />
-                </button>
-                {!isSelf &&
-                  fightBtn('Défier', () => {
-                    soundEngine.playClick();
-                    onChallenge(snapshotToBrute(entry));
-                  }, `Défier ${entry.name} au classement`)}
               </article>
             );
           })}
@@ -696,24 +698,24 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
             return (
               <article
                 key={d.id}
-                className="flex items-center gap-3 p-2.5 sm:p-3 rounded-xl bg-[#211813] border border-[#33261D]"
+                className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 p-2.5 sm:p-3 rounded-xl bg-[#211813] border border-[#33261D]"
               >
                 {d.attackerRecord ? (
                   <BrutePortraitSvg
                     appearance={d.attackerRecord.snapshot.appearance}
                     equippedGear={d.attackerRecord.snapshot.equippedGear}
-                    size={44}
+                    size={40}
                     className="shrink-0"
                   />
                 ) : (
-                  <div className="w-11 h-11 rounded-lg bg-[#18120E] border border-[#33261D] flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-lg bg-[#18120E] border border-[#33261D] flex items-center justify-center shrink-0">
                     <User className="w-5 h-5 text-[#9A8670]" />
                   </div>
                 )}
 
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-[170px]">
                   <div className="flex flex-wrap items-center gap-1.5">
-                    <span className="text-sm font-bold text-[#F3E9D8] truncate">{d.attackerName}</span>
+                    <span className="text-sm font-bold text-[#F3E9D8] leading-snug">{d.attackerName}</span>
                     <span
                       className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
                         d.defenderWon
@@ -731,33 +733,35 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                       {d.eloDeltaDefender >= 0 ? `+${d.eloDeltaDefender}` : d.eloDeltaDefender} ELO
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#A8957D] font-mono-num truncate">
+                  <p className="text-[11px] text-[#A8957D] font-mono-num leading-snug mt-0.5">
                     {cls.name} · niv. {d.attackerLevel} · {d.attackerElo} ELO · {formatAgo(d.timestamp)}
                   </p>
                 </div>
 
-                {d.attackerRecord && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setInspectedProfile({ fighter: snapshotToBrute(d.attackerRecord!) });
-                    }}
-                    title="Inspecter l'attaquant"
-                    className="h-8 w-8 rounded-lg border border-[#33261D] bg-[#18120E] hover:border-[#E8B54A] text-[#C8B092] hover:text-[#FEF08A] flex items-center justify-center shrink-0 cursor-pointer"
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                  </button>
-                )}
+                <div className="flex items-center gap-2 ml-auto shrink-0">
+                  {d.attackerRecord && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setInspectedProfile({ fighter: snapshotToBrute(d.attackerRecord!) });
+                      }}
+                      title="Inspecter l'attaquant"
+                      className="h-8 w-8 rounded-lg border border-[#33261D] bg-[#18120E] hover:border-[#E8B54A] text-[#C8B092] hover:text-[#FEF08A] flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                    </button>
+                  )}
 
-                {fightBtn(
-                  revengeBusyId === d.id ? '…' : 'Revanche',
-                  () => {
-                    void handleRevenge(d);
-                  },
-                  `Prendre sa revanche contre ${d.attackerName}`,
-                  d.defenderWon ? 'primary' : 'gold'
-                )}
+                  {fightBtn(
+                    revengeBusyId === d.id ? '…' : 'Revanche',
+                    () => {
+                      void handleRevenge(d);
+                    },
+                    `Prendre sa revanche contre ${d.attackerName}`,
+                    d.defenderWon ? 'primary' : 'gold'
+                  )}
+                </div>
               </article>
             );
           })}

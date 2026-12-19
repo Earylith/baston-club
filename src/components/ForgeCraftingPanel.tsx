@@ -171,7 +171,7 @@ export const ForgeCraftingPanel: React.FC<ForgeCraftingPanelProps> = ({ brute, o
                     <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: gem.color }} />
                     <span className="flex-1 min-w-0">
                       <span className="block text-xs font-semibold text-[#F3E9D8]">{gem.name}</span>
-                      <span className="block text-[11px] text-[#A8957D] truncate">{gem.label}</span>
+                      <span className="block text-[11px] text-[#A8957D] leading-snug">{gem.label}</span>
                     </span>
                     <span className={`font-mono-num text-[11px] shrink-0 ${already ? 'text-[#4CC38A]' : 'text-[#38BDF8]'}`}>
                       {already ? 'Sertie' : `${gem.shardCost} éclats`}
@@ -212,7 +212,7 @@ export const ForgeCraftingPanel: React.FC<ForgeCraftingPanelProps> = ({ brute, o
                     <span className="w-2 h-2 rotate-45 shrink-0" style={{ backgroundColor: ench.color }} />
                     <span className="flex-1 min-w-0">
                       <span className="block text-xs font-semibold text-[#F3E9D8]">{ench.name}</span>
-                      <span className="block text-[11px] text-[#A8957D] truncate">{ench.label}</span>
+                      <span className="block text-[11px] text-[#A8957D] leading-snug">{ench.label}</span>
                     </span>
                     <span className={`font-mono-num text-[11px] shrink-0 text-right ${already ? 'text-[#4CC38A]' : 'text-[#E8B54A]'}`}>
                       {already ? 'Gravée' : `${ench.shardCost} éclats · ${ench.goldCost} or`}

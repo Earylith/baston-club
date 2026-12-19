@@ -663,13 +663,13 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                 <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">
                   Coiffure &amp; Casque
                 </span>
-                <div className="grid grid-cols-5 gap-1.5">
+                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
                   {HAIR_STYLES.map((h) => (
                     <button
                       key={h.id}
                       type="button"
                       onClick={() => updateAppearance({ hairStyle: h.id })}
-                      className={`min-h-[38px] px-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer truncate ${
+                      className={`min-h-[38px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
                         appearance.hairStyle === h.id
                           ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
                           : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D] hover:border-[#5C4533]'
@@ -685,13 +685,13 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">Barbe</span>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {BEARD_STYLES.map((b) => (
                       <button
                         key={b.id}
                         type="button"
                         onClick={() => updateAppearance({ beardStyle: b.id })}
-                        className={`min-h-[36px] px-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer truncate ${
+                        className={`min-h-[36px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
                           (appearance.beardStyle ?? 'none') === b.id
                             ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
                             : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D]'
@@ -707,13 +707,13 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                   <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">
                     Peinture de guerre
                   </span>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {WAR_PAINT_STYLES.map((w) => (
                       <button
                         key={w.id}
                         type="button"
                         onClick={() => updateAppearance({ warPaint: w.id })}
-                        className={`min-h-[36px] px-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer truncate ${
+                        className={`min-h-[36px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
                           (appearance.warPaint ?? 'none') === w.id
                             ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
                             : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D]'
@@ -730,13 +730,13 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">Tenue</span>
-                  <div className="grid grid-cols-3 gap-1.5">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
                     {OUTFIT_STYLES.map((o) => (
                       <button
                         key={o.id}
                         type="button"
                         onClick={() => updateAppearance({ outfitStyle: o.id })}
-                        className={`min-h-[36px] px-1.5 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer truncate ${
+                        className={`min-h-[36px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
                           appearance.outfitStyle === o.id
                             ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
                             : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D]'
@@ -752,13 +752,13 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                   <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">
                     Accessoire
                   </span>
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                     {ACCESSORY_STYLES.map((a) => (
                       <button
                         key={a.id}
                         type="button"
                         onClick={() => updateAppearance({ accessory: a.id })}
-                        className={`min-h-[36px] px-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer truncate ${
+                        className={`min-h-[36px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
                           appearance.accessory === a.id
                             ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
                             : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D]'
