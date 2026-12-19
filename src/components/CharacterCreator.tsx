@@ -6,6 +6,7 @@ import {
   Dices,
   LogIn,
   Palette,
+  Shirt,
   Sparkles,
   Swords,
   User,
@@ -73,6 +74,7 @@ const BUILD_OPTIONS: { id: BruteAppearance['build']; label: string }[] = [
 ];
 
 type CreatorTab = 'class' | 'look';
+type LookSubTab = 'face' | 'style' | 'colors';
 
 export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
   sponsorMaster = null,
@@ -85,6 +87,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
   const [nameError, setNameError] = useState('');
   const [classId, setClassId] = useState<BuildClassId>('gladiateur');
   const [tab, setTab] = useState<CreatorTab>('class');
+  const [lookSubTab, setLookSubTab] = useState<LookSubTab>('face');
   const [selectedStatTip, setSelectedStatTip] = useState<keyof BruteStats | null>(null);
   const [guideTab, setGuideTab] = useState<'classes' | 'stats' | null>(null);
   const [appearance, setAppearance] = useState<BruteAppearance>(() => {
@@ -93,6 +96,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
   });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const nameInputRef = useRef<HTMLInputElement | null>(null);
   const swingTimerRef = useRef(0);
 
   const previewBrute: Brute = useMemo(() => {
@@ -139,25 +143,28 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
 
   const handleRandomLook = () => {
     soundEngine.unlock();
-    soundEngine.playQuestClaim();
-    setAppearance(randomAppearance(Math.floor(Math.random() * 999999)));
+    soundEngine.playWhoosh(false);
+    const seed = Math.floor(Math.random() * 999999) + 1;
+    setAppearance(randomAppearance(seed));
     swingTimerRef.current = 0.5;
   };
 
   const handleRandomName = () => {
     soundEngine.unlock();
     soundEngine.playClick();
-    const pick = RANDOM_NAMES[Math.floor(Math.random() * RANDOM_NAMES.length)];
+    const others = RANDOM_NAMES.filter((n) => n.toLowerCase() !== name.trim().toLowerCase());
+    const pick = others[Math.floor(Math.random() * others.length)] ?? 'Kaelen';
     setName(pick);
     setNameError('');
   };
 
   const handleSubmit = (e?: React.FormEvent) => {
-    e?.preventDefault();
+    if (e) e.preventDefault();
     const cleaned = name.trim().slice(0, 12);
     if (cleaned.length < 2) {
-      setNameError('Choisissez un pseudo entre 2 et 12 caractères.');
-      setTab('class');
+      setNameError('Choisissez un pseudo (2 à 12 caractères) avant d’entrer.');
+      nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => nameInputRef.current?.focus(), 220);
       return;
     }
     soundEngine.unlock();
@@ -183,12 +190,12 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
     let last = performance.now();
     let t = 0;
     let cachedW = 360;
-    let cachedH = 260;
+    let cachedH = 220;
 
     const resize = () => {
       const rect = canvas.getBoundingClientRect();
       cachedW = Math.max(1, Math.round(rect.width || 360));
-      cachedH = Math.max(1, Math.round(rect.height || 260));
+      cachedH = Math.max(1, Math.round(rect.height || 220));
       const dpr = screenDpr();
       canvas.width = Math.floor(cachedW * dpr);
       canvas.height = Math.floor(cachedH * dpr);
@@ -212,7 +219,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
         canvasW: w,
         canvasH: h,
         imgGroundRatio: CELL_COURTYARD_GROUND_RATIO,
-        targetGroundRatio: 0.86,
+        targetGroundRatio: 0.85,
         zoom: 1.04,
       });
 
@@ -226,13 +233,13 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
 
       const vig = ctx.createRadialGradient(w * 0.5, h * 0.55, w * 0.12, w * 0.5, h * 0.55, w * 0.72);
       vig.addColorStop(0, 'rgba(0,0,0,0)');
-      vig.addColorStop(1, 'rgba(18,12,8,0.55)');
+      vig.addColorStop(1, 'rgba(18,12,8,0.58)');
       ctx.fillStyle = vig;
       ctx.fillRect(0, 0, w, h);
 
       const cur = bruteRef.current;
       const groundY = layout.screenGroundY;
-      const stageScale = Math.min(w / 300, h / 205) * 0.96;
+      const stageScale = Math.min(w / 280, h / 188) * 0.94;
       const swingProgress = swingTimerRef.current > 0 ? 1 - swingTimerRef.current / 0.5 : 0;
       const swingArc = swingTimerRef.current > 0 ? Math.sin(swingProgress * Math.PI) : 0;
       const armSwing =
@@ -243,7 +250,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
 
       const pose: FighterPose = {
         x: w * 0.5,
-        y: swingArc * 16,
+        y: swingArc * 15,
         facing: 1,
         scaleX: 1 + swingArc * 0.08,
         scaleY: 1 - swingArc * 0.05,
@@ -281,30 +288,129 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
     };
   }, []);
 
+  /** Bloc Stats + Kit de départ (affiché sous l'aperçu sur Desktop, et dans l'onglet Classe sur Mobile). */
+  const statsAndKitCard = (
+    <div className="rounded-2xl border border-[#33261D] bg-[#211813] p-3.5 sm:p-4 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-[11px] font-bold text-[#9A8670]">
+          Touchez une stat pour son effet
+        </span>
+        <button
+          type="button"
+          onClick={() => {
+            soundEngine.playClick();
+            setGuideTab('classes');
+          }}
+          className="inline-flex items-center gap-1 rounded-lg border border-[#3E2C1F] bg-[#18110D] hover:border-[#E8B54A] px-2 py-1 text-[11px] font-bold text-[#FEF08A] cursor-pointer shrink-0"
+        >
+          <BookOpen className="w-3.5 h-3.5" />
+          Guide
+        </button>
+      </div>
+      <div className="grid grid-cols-5 gap-1.5 text-center">
+        {(
+          [
+            { key: 'hp', label: 'PV', val: previewBrute.stats.hp, color: '#F87171' },
+            { key: 'strength', label: 'FOR', val: previewBrute.stats.strength, color: '#FB923C' },
+            { key: 'agility', label: 'AGI', val: previewBrute.stats.agility, color: '#4ADE80' },
+            { key: 'speed', label: 'VIT', val: previewBrute.stats.speed, color: '#38BDF8' },
+            { key: 'intelligence', label: 'INT', val: previewBrute.stats.intelligence, color: '#C084FC' },
+          ] as const
+        ).map((s) => {
+          const isKeyStat = selectedGuide.keyStats.includes(s.key);
+          const isOpen = selectedStatTip === s.key;
+          return (
+            <button
+              key={s.key}
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setSelectedStatTip((prev) => (prev === s.key ? null : s.key));
+              }}
+              className={`rounded-xl border py-1.5 px-1 transition-colors cursor-pointer ${
+                isOpen
+                  ? 'bg-[#2C1F16] border-[#FACC15]'
+                  : isKeyStat
+                  ? 'bg-[#1D1510] border-[#E8B54A]/45'
+                  : 'bg-[#18110D] border-[#2E2219]'
+              }`}
+            >
+              <div className="text-[10px] font-bold text-[#9A8670]">
+                {s.label}
+                {isKeyStat ? ' ★' : ''}
+              </div>
+              <div className="font-mono-num text-sm font-extrabold" style={{ color: s.color }}>
+                {s.val}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {selectedStatTip && (
+        <div className="rounded-xl border border-[#E8B54A]/40 bg-[#18110D] p-2.5 text-xs space-y-1">
+          <div className="font-bold" style={{ color: STAT_GUIDE_BY_KEY[selectedStatTip].color }}>
+            {STAT_GUIDE_BY_KEY[selectedStatTip].label}
+          </div>
+          <p className="text-[11px] text-[#E6D5BE] leading-snug">
+            {STAT_GUIDE_BY_KEY[selectedStatTip].summary}
+          </p>
+          <p className="text-[10px] text-[#E8B54A]">
+            {STAT_GUIDE_BY_KEY[selectedStatTip].bestFor}
+          </p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-2 text-xs">
+        <div className="flex items-center gap-2.5 rounded-xl bg-[#18110D] border border-[#2E2219] p-2.5">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#2A1D14] border border-[#3E2C1F]">
+            <WeaponIconSvg weaponId={selectedOrigin.weapon} size={24} />
+          </div>
+          <div className="min-w-0">
+            <div className="font-bold text-[#FAF1E2] leading-snug">
+              Arme : {starterWeapon?.name}
+            </div>
+            <div className="text-[11px] text-[#9A8670] leading-snug">
+              Sort : {starterSkill?.name} · Passif : {starterPassive?.name}
+            </div>
+          </div>
+        </div>
+        <div className="rounded-xl bg-[#18110D] border border-[#2E2219] p-2.5 space-y-1 text-[11px] text-[#C8B092] leading-snug">
+          <p>
+            <strong className="text-[#FAF1E2]">Ressource :</strong> {selectedGuide.resourceName} — {selectedGuide.howToCharge}
+          </p>
+          <p>
+            <strong className="text-[#FEF08A]">Ultime :</strong> {selectedGuide.ultimateName} — {selectedGuide.ultimateDetail}
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
     <div
       data-testid="character-creator"
       className="min-h-dvh w-full bg-[#18120E] text-[#FAF1E2] flex flex-col"
     >
-      {/* Top Header */}
-      <header className="sticky top-0 z-30 border-b border-[#33261D] bg-[#140F0B]/95 backdrop-blur-md px-4 py-2.5 sm:px-6">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+      {/* Compact Sticky Top Header */}
+      <header className="sticky top-0 z-30 border-b border-[#33261D] bg-[#140F0B]/95 backdrop-blur-md px-3 py-2 sm:px-6 sm:py-2.5">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
             {onBackToTitle && (
               <button
                 type="button"
                 onClick={onBackToTitle}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#3B2B1E] bg-[#241A14] text-[#D8C5AE] hover:text-[#FAF1E2] cursor-pointer"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-[#3B2B1E] bg-[#241A14] text-[#D8C5AE] hover:text-[#FAF1E2] cursor-pointer"
                 aria-label="Retour à l'accueil"
               >
                 <ArrowLeft className="h-4 w-4" />
               </button>
             )}
-            <div>
-              <h1 className="font-display text-base sm:text-xl font-extrabold tracking-tight text-[#FAF1E2] leading-tight">
+            <div className="min-w-0">
+              <h1 className="font-display text-base sm:text-xl font-extrabold tracking-tight text-[#FAF1E2] leading-tight truncate">
                 Créez votre Combattant
               </h1>
-              <p className="text-[11px] sm:text-xs text-[#9A8670]">
+              <p className="hidden sm:block text-xs text-[#9A8670]">
                 Choisissez votre pseudo, votre classe et votre apparence avant d’entrer dans l’Arène
               </p>
             </div>
@@ -314,7 +420,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
             <button
               type="button"
               onClick={onOpenAuth}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E8B54A]/45 bg-[#2A1D14] hover:bg-[#3A281C] px-3 py-2 text-xs font-bold text-[#FEF08A] cursor-pointer shrink-0"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#E8B54A]/45 bg-[#2A1D14] hover:bg-[#3A281C] px-2.5 sm:px-3 py-1.5 sm:py-2 text-xs font-bold text-[#FEF08A] cursor-pointer shrink-0"
             >
               <LogIn className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Déjà un compte ? Se connecter</span>
@@ -324,27 +430,29 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
         </div>
       </header>
 
-      {/* Main Content */}
+      {/* Banners (Sponsor / Direct Challenge) */}
       {sponsorMaster && (
         <div
           data-testid="sponsor-welcome-banner"
-          className="border-b border-[#E8B54A]/45 bg-gradient-to-r from-[#2D1F12] via-[#3A2714] to-[#2D1F12] px-4 py-2.5 text-center text-xs sm:text-sm font-bold text-[#FEF08A]"
+          className="border-b border-[#E8B54A]/45 bg-gradient-to-r from-[#2D1F12] via-[#3A2714] to-[#2D1F12] px-3 py-2 text-center text-xs sm:text-sm font-bold text-[#FEF08A]"
         >
-          🥋 Vous rejoignez le Dojo de <span className="underline">{sponsorMaster.name}</span> (Niv. {sponsorMaster.level}) — Bonus de bienvenue :{' '}
-          <span className="text-[#4ADE80]">+120 Or, +3 Fureur &amp; 1 Coffre Rare offerts</span> !
+          🥋 Dojo de <span className="underline">{sponsorMaster.name}</span> (Niv. {sponsorMaster.level}) — Bonus :{' '}
+          <span className="text-[#4ADE80]">+120 Or, +3 Fureur &amp; 1 Coffre Rare</span> !
         </div>
       )}
       {pendingChallenge && (
         <div
           data-testid="challenge-welcome-banner"
-          className="border-b border-[#D94126]/60 bg-gradient-to-r from-[#3A1410] via-[#521A14] to-[#3A1410] px-4 py-2.5 text-center text-xs sm:text-sm font-bold text-[#FFF1E6]"
+          className="border-b border-[#D94126]/60 bg-gradient-to-r from-[#3A1410] via-[#521A14] to-[#3A1410] px-3 py-2 text-center text-xs sm:text-sm font-bold text-[#FFF1E6]"
         >
-          ⚔️ Défi direct reçu de <span className="underline text-[#FACC15]">{pendingChallenge.name}</span> (Niv. {pendingChallenge.level}) ! Créez votre combattant ou connectez-vous pour l’affronter.
+          ⚔️ Défi direct de <span className="underline text-[#FACC15]">{pendingChallenge.name}</span> (Niv. {pendingChallenge.level}) ! Créez votre combattant ou connectez-vous.
         </div>
       )}
-      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col lg:flex-row gap-4 sm:gap-6 px-4 py-4 sm:px-6 sm:py-6 pb-28 lg:pb-8">
-        {/* LEFT COLUMN: Live Hero Preview + Summary */}
-        <section className="lg:w-[400px] lg:shrink-0 flex flex-col gap-3">
+
+      {/* Main Content */}
+      <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col lg:flex-row gap-3 sm:gap-5 lg:gap-6 px-3 sm:px-6 pt-2.5 sm:pt-5 pb-24 lg:pb-8">
+        {/* LEFT COLUMN (Desktop) / STICKY LIVE STAGE (Mobile so hero is ALWAYS visible while customizing!) */}
+        <section className="sticky top-[53px] z-20 -mx-3 px-3 py-1.5 bg-[#18120E]/95 backdrop-blur-sm lg:static lg:mx-0 lg:px-0 lg:py-0 lg:bg-transparent lg:backdrop-blur-none lg:w-[400px] lg:shrink-0 flex flex-col gap-3">
           <div className="relative overflow-hidden rounded-2xl border-2 border-[#3A2B1F] bg-[#1F1611] shadow-xl">
             <canvas
               ref={canvasRef}
@@ -353,10 +461,12 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                 soundEngine.playClick();
                 swingTimerRef.current = 0.5;
               }}
-              className="block h-[230px] sm:h-[280px] lg:h-[320px] w-full cursor-pointer"
-              title="Cliquez pour tester une attaque"
+              className="block h-[168px] sm:h-[215px] lg:h-[320px] w-full cursor-pointer"
+              title="Touchez pour tester une attaque"
             />
-            <div className="absolute top-3 left-3 flex items-center gap-1.5 rounded-full border border-[#1E130D] bg-[#140F0B]/85 px-3 py-1 text-xs font-bold text-[#FAF1E2]">
+
+            {/* Floating class pill */}
+            <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 rounded-full border border-[#1E130D] bg-[#140F0B]/88 px-2.5 py-1 text-[11px] sm:text-xs font-bold text-[#FAF1E2]">
               <span
                 className="inline-block h-2.5 w-2.5 rounded-full"
                 style={{ backgroundColor: selectedClass.accentColor }}
@@ -364,21 +474,23 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
               {selectedClass.name}
             </div>
 
+            {/* Randomize Look button */}
             <button
               type="button"
               onClick={handleRandomLook}
-              className="absolute top-3 right-3 inline-flex items-center gap-1.5 rounded-xl border border-[#3B2B1E] bg-[#140F0B]/85 hover:bg-[#2A1D14] px-2.5 py-1.5 text-xs font-bold text-[#FEF08A] cursor-pointer"
+              className="absolute top-2.5 right-2.5 inline-flex items-center gap-1 rounded-xl border border-[#3B2B1E] bg-[#140F0B]/88 hover:bg-[#2A1D14] px-2.5 py-1 text-[11px] sm:text-xs font-bold text-[#FEF08A] cursor-pointer"
             >
               <Dices className="h-3.5 w-3.5" />
-              Look aléatoire
+              <span>Aléatoire</span>
             </button>
 
-            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#140F0B] via-[#140F0B]/75 to-transparent px-4 pt-8 pb-3 flex items-end justify-between gap-2">
+            {/* Bottom hero nameplate + Swing preview */}
+            <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#140F0B] via-[#140F0B]/70 to-transparent px-3 sm:px-4 pt-6 pb-2 sm:pb-3 flex items-end justify-between gap-2">
               <div className="min-w-0">
-                <p className="font-display text-xl sm:text-2xl font-extrabold text-[#FAF1E2] truncate">
+                <p className="font-display text-lg sm:text-2xl font-extrabold text-[#FAF1E2] truncate leading-tight">
                   {name.trim() || 'Votre Héros'}
                 </p>
-                <p className="text-xs text-[#C8B092] truncate">
+                <p className="text-[11px] sm:text-xs text-[#C8B092] truncate">
                   {selectedOrigin.role} · Niv. 1
                 </p>
               </div>
@@ -389,109 +501,15 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                   soundEngine.playClick();
                   swingTimerRef.current = 0.5;
                 }}
-                className="shrink-0 rounded-lg border border-[#3B2B1E] bg-[#241A14] hover:bg-[#33241A] px-2.5 py-1.5 text-[11px] font-bold text-[#E6D5BE] cursor-pointer"
+                className="shrink-0 rounded-lg border border-[#3B2B1E] bg-[#241A14]/95 hover:bg-[#33241A] px-2.5 py-1 text-[11px] font-bold text-[#E6D5BE] cursor-pointer"
               >
-                Tester l’arme
+                Frapper
               </button>
             </div>
           </div>
 
-          {/* Starter Kit & Stats Preview */}
-          <div className="rounded-2xl border border-[#33261D] bg-[#211813] p-4 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] font-bold text-[#9A8670]">
-                Touchez une stat pour comprendre son effet
-              </span>
-              <button
-                type="button"
-                onClick={() => {
-                  soundEngine.playClick();
-                  setGuideTab('classes');
-                }}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#3E2C1F] bg-[#18110D] hover:border-[#E8B54A] px-2 py-1 text-[11px] font-bold text-[#FEF08A] cursor-pointer"
-              >
-                <BookOpen className="w-3.5 h-3.5" />
-                Guide complet
-              </button>
-            </div>
-            <div className="grid grid-cols-5 gap-1.5 text-center">
-              {(
-                [
-                  { key: 'hp', label: 'PV', val: previewBrute.stats.hp, color: '#F87171' },
-                  { key: 'strength', label: 'FOR', val: previewBrute.stats.strength, color: '#FB923C' },
-                  { key: 'agility', label: 'AGI', val: previewBrute.stats.agility, color: '#4ADE80' },
-                  { key: 'speed', label: 'VIT', val: previewBrute.stats.speed, color: '#38BDF8' },
-                  { key: 'intelligence', label: 'INT', val: previewBrute.stats.intelligence, color: '#C084FC' },
-                ] as const
-              ).map((s) => {
-                const isKeyStat = selectedGuide.keyStats.includes(s.key);
-                const isOpen = selectedStatTip === s.key;
-                return (
-                  <button
-                    key={s.key}
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      setSelectedStatTip((prev) => (prev === s.key ? null : s.key));
-                    }}
-                    className={`rounded-xl border py-2 px-1 transition-colors cursor-pointer ${
-                      isOpen
-                        ? 'bg-[#2C1F16] border-[#FACC15]'
-                        : isKeyStat
-                        ? 'bg-[#1D1510] border-[#E8B54A]/45'
-                        : 'bg-[#18110D] border-[#2E2219]'
-                    }`}
-                  >
-                    <div className="text-[10px] font-bold text-[#9A8670]">
-                      {s.label}
-                      {isKeyStat ? ' ★' : ''}
-                    </div>
-                    <div className="font-mono-num text-sm font-extrabold" style={{ color: s.color }}>
-                      {s.val}
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {selectedStatTip && (
-              <div className="rounded-xl border border-[#E8B54A]/40 bg-[#18110D] p-2.5 text-xs space-y-1">
-                <div className="font-bold" style={{ color: STAT_GUIDE_BY_KEY[selectedStatTip].color }}>
-                  {STAT_GUIDE_BY_KEY[selectedStatTip].label}
-                </div>
-                <p className="text-[11px] text-[#E6D5BE] leading-snug">
-                  {STAT_GUIDE_BY_KEY[selectedStatTip].summary}
-                </p>
-                <p className="text-[10px] text-[#E8B54A]">
-                  {STAT_GUIDE_BY_KEY[selectedStatTip].bestFor}
-                </p>
-              </div>
-            )}
-
-            <div className="grid grid-cols-1 gap-2 text-xs">
-              <div className="flex items-center gap-2.5 rounded-xl bg-[#18110D] border border-[#2E2219] p-2.5">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#2A1D14] border border-[#3E2C1F]">
-                  <WeaponIconSvg weaponId={selectedOrigin.weapon} size={24} />
-                </div>
-                <div className="min-w-0">
-                  <div className="font-bold text-[#FAF1E2] truncate">
-                    Arme : {starterWeapon?.name}
-                  </div>
-                  <div className="text-[11px] text-[#9A8670] truncate">
-                    Sort : {starterSkill?.name} · Passif : {starterPassive?.name}
-                  </div>
-                </div>
-              </div>
-              <div className="rounded-xl bg-[#18110D] border border-[#2E2219] p-2.5 space-y-1 text-[11px] text-[#C8B092] leading-snug">
-                <p>
-                  <strong className="text-[#FAF1E2]">Ressource :</strong> {selectedGuide.resourceName} — {selectedGuide.howToCharge}
-                </p>
-                <p>
-                  <strong className="text-[#FEF08A]">Ultime :</strong> {selectedGuide.ultimateName} — {selectedGuide.ultimateDetail}
-                </p>
-              </div>
-            </div>
-          </div>
+          {/* Desktop-only Starter Kit & Stats Preview */}
+          <div className="hidden lg:block">{statsAndKitCard}</div>
 
           {/* Desktop CTA */}
           <button
@@ -506,24 +524,25 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
         </section>
 
         {/* RIGHT COLUMN: Pseudo + Class + Look Customization */}
-        <section className="flex-1 min-w-0 flex flex-col gap-4">
-          {/* Pseudo Input Card (always visible at top) */}
+        <section className="flex-1 min-w-0 flex flex-col gap-3 sm:gap-4">
+          {/* Compact Pseudo Card (no autoFocus so mobile keyboard doesn't block preview on load) */}
           <form
             onSubmit={handleSubmit}
-            className="rounded-2xl border border-[#33261D] bg-[#211813] p-4 space-y-2"
+            className="rounded-2xl border border-[#33261D] bg-[#211813] p-3 sm:p-4 space-y-2"
           >
             <label
               htmlFor="creator-pseudo"
-              className="flex items-center justify-between gap-1.5 text-xs font-extrabold uppercase tracking-wider text-[#E8B54A]"
+              className="flex items-center justify-between gap-1.5 text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-[#E8B54A]"
             >
               <span className="inline-flex items-center gap-1.5">
                 <User className="h-3.5 w-3.5" />
-                1. Votre Pseudo de Combattant
+                Pseudo du Combattant
               </span>
               <span className="font-mono-num text-[11px] text-[#9A8670]">{name.trim().length}/12</span>
             </label>
             <div className="flex gap-2">
               <input
+                ref={nameInputRef}
                 id="creator-pseudo"
                 data-testid="creator-name-input"
                 type="text"
@@ -533,41 +552,49 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                   setName(e.target.value);
                   if (nameError) setNameError('');
                 }}
-                placeholder="Ex : Kaelen, Freya, Brutus..."
-                autoFocus
-                className="flex-1 min-h-[46px] rounded-xl border-2 border-[#3E2D20] focus:border-[#E8B54A] bg-[#140F0B] px-3.5 font-display text-base font-bold text-[#FAF1E2] placeholder:text-[#6E5A47] outline-none"
+                placeholder="Ex : Kaelen, Freya, Brutus…"
+                className="flex-1 min-h-[44px] rounded-xl border-2 border-[#3E2D20] focus:border-[#E8B54A] bg-[#140F0B] px-3 font-display text-base font-bold text-[#FAF1E2] placeholder:text-[#6E5A47] outline-none"
               />
               <button
                 type="button"
                 onClick={handleRandomName}
-                className="min-h-[46px] shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-[#3E2D20] bg-[#2A1D14] hover:bg-[#38271B] px-3.5 text-xs font-bold text-[#E6D5BE] cursor-pointer"
+                className="min-h-[44px] shrink-0 inline-flex items-center gap-1.5 rounded-xl border border-[#3E2D20] bg-[#2A1D14] hover:bg-[#38271B] px-3 text-xs font-bold text-[#FEF08A] cursor-pointer"
                 title="Générer un pseudo aléatoire"
               >
                 <Dices className="h-4 w-4 text-[#FACC15]" />
-                <span className="hidden sm:inline">Aléatoire</span>
+                <span>Aléatoire</span>
               </button>
             </div>
             {nameError && (
-              <p className="text-xs font-bold text-[#F87171]">{nameError}</p>
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#F87171]">
+                <span>{nameError}</span>
+                <button
+                  type="button"
+                  onClick={handleRandomName}
+                  className="underline text-[#FEF08A] cursor-pointer"
+                >
+                  Tirer un nom
+                </button>
+              </div>
             )}
           </form>
 
-          {/* Tabs: Classe vs Look */}
-          <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[#140F0B] p-1.5 border border-[#33261D]">
+          {/* Main Tabs: Classe vs Look */}
+          <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-[#140F0B] p-1 border border-[#33261D]">
             <button
               type="button"
               onClick={() => {
                 soundEngine.playClick();
                 setTab('class');
               }}
-              className={`min-h-[44px] rounded-xl font-display text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              className={`min-h-[42px] rounded-xl font-display text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 tab === 'class'
                   ? 'bg-[#D94126] text-[#FFF8EE] shadow'
                   : 'text-[#C8B092] hover:text-[#FAF1E2]'
               }`}
             >
               <Sparkles className="h-4 w-4" />
-              2. Choisir la Classe
+              1. Classe
             </button>
             <button
               type="button"
@@ -575,62 +602,125 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                 soundEngine.playClick();
                 setTab('look');
               }}
-              className={`min-h-[44px] rounded-xl font-display text-sm font-extrabold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer ${
+              className={`min-h-[42px] rounded-xl font-display text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
                 tab === 'look'
                   ? 'bg-[#D94126] text-[#FFF8EE] shadow'
                   : 'text-[#C8B092] hover:text-[#FAF1E2]'
               }`}
             >
               <Palette className="h-4 w-4" />
-              3. Créer le Look
+              2. Apparence
             </button>
           </div>
 
           {/* TAB 1: CLASS PICKER */}
           {tab === 'class' && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" data-testid="creator-class-grid">
-              {STARTER_ORIGINS.map((origin) => {
-                const cls = COMBAT_CLASSES[origin.id];
-                const active = classId === origin.id;
-                const w = WEAPONS[origin.weapon];
-                return (
-                  <button
-                    key={origin.id}
-                    type="button"
-                    onClick={() => handleSelectClass(origin.id)}
-                    className={`text-left rounded-2xl border-2 p-3.5 transition-all cursor-pointer ${
-                      active
-                        ? 'border-[#FACC15] bg-[#2D1F15] shadow-[0_0_0_2px_rgba(250,204,21,0.22)]'
-                        : 'border-[#33261D] bg-[#211813] hover:border-[#5C4533]'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2 mb-1.5">
-                      <div className="flex items-center gap-2">
-                        <span
-                          className="inline-block h-3 w-3 rounded-full shrink-0"
-                          style={{ backgroundColor: cls.accentColor }}
-                        />
-                        <span className="font-display text-base font-extrabold text-[#FAF1E2]">
-                          {cls.name}
-                        </span>
+            <div className="space-y-3" data-testid="creator-class-grid">
+              {/* Mobile Compact 5-Class Selector Pills (instant tap while watching sticky hero!) */}
+              <div className="grid grid-cols-5 gap-1.5 sm:hidden">
+                {STARTER_ORIGINS.map((origin) => {
+                  const cls = COMBAT_CLASSES[origin.id];
+                  const active = classId === origin.id;
+                  return (
+                    <button
+                      key={origin.id}
+                      type="button"
+                      onClick={() => handleSelectClass(origin.id)}
+                      className={`flex flex-col items-center justify-center gap-1 rounded-xl border-2 py-2 px-1 transition-all cursor-pointer ${
+                        active
+                          ? 'border-[#FACC15] bg-[#2D1F15] shadow-[0_0_12px_rgba(250,204,21,0.2)]'
+                          : 'border-[#33261D] bg-[#211813]'
+                      }`}
+                    >
+                      <div
+                        className="flex h-8 w-8 items-center justify-center rounded-lg border"
+                        style={{
+                          backgroundColor: '#140F0B',
+                          borderColor: active ? cls.accentColor : '#33261D',
+                        }}
+                      >
+                        <WeaponIconSvg weaponId={origin.weapon} size={20} />
                       </div>
-                      {active && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-[#FACC15]/20 border border-[#FACC15]/60 px-2 py-0.5 text-[10px] font-extrabold text-[#FEF08A]">
-                          <Check className="h-3 w-3" /> Choisi
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs font-bold text-[#E8B54A] mb-1">{origin.role}</p>
-                    <p className="text-xs text-[#C8B092] leading-snug mb-2">
-                      {origin.description}
-                    </p>
-                    <div className="flex items-center justify-between text-[11px] text-[#9A8670] pt-1.5 border-t border-[#33261D]">
-                      <span>Arme : {w?.name}</span>
-                      <span className="font-bold text-[#FAF1E2]">{cls.specialName}</span>
-                    </div>
-                  </button>
-                );
-              })}
+                      <span
+                        className="text-[10px] font-extrabold leading-tight text-center truncate w-full"
+                        style={{ color: active ? '#FEF08A' : '#C8B092' }}
+                      >
+                        {cls.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Mobile Active Class Detail Card */}
+              <div className="sm:hidden rounded-2xl border-2 border-[#E8B54A]/60 bg-[#251A13] p-3.5 space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="inline-block h-3 w-3 rounded-full shrink-0"
+                      style={{ backgroundColor: selectedClass.accentColor }}
+                    />
+                    <span className="font-display text-base font-extrabold text-[#FAF1E2]">
+                      {selectedClass.name}
+                    </span>
+                  </div>
+                  <span className="rounded-full bg-[#140F0B] border border-[#3E2C1F] px-2 py-0.5 text-[10px] font-bold text-[#E8B54A]">
+                    {selectedOrigin.role}
+                  </span>
+                </div>
+                <p className="text-xs text-[#D6C2A5] leading-snug">
+                  {selectedOrigin.description}
+                </p>
+              </div>
+
+              {/* Desktop/Tablet 2-Column Class Grid */}
+              <div className="hidden sm:grid sm:grid-cols-2 gap-3">
+                {STARTER_ORIGINS.map((origin) => {
+                  const cls = COMBAT_CLASSES[origin.id];
+                  const active = classId === origin.id;
+                  const w = WEAPONS[origin.weapon];
+                  return (
+                    <button
+                      key={origin.id}
+                      type="button"
+                      onClick={() => handleSelectClass(origin.id)}
+                      className={`text-left rounded-2xl border-2 p-3.5 transition-all cursor-pointer ${
+                        active
+                          ? 'border-[#FACC15] bg-[#2D1F15] shadow-[0_0_0_2px_rgba(250,204,21,0.22)]'
+                          : 'border-[#33261D] bg-[#211813] hover:border-[#5C4533]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 mb-1.5">
+                        <div className="flex items-center gap-2">
+                          <span
+                            className="inline-block h-3 w-3 rounded-full shrink-0"
+                            style={{ backgroundColor: cls.accentColor }}
+                          />
+                          <span className="font-display text-base font-extrabold text-[#FAF1E2]">
+                            {cls.name}
+                          </span>
+                        </div>
+                        {active && (
+                          <span className="inline-flex items-center gap-1 rounded-full bg-[#FACC15]/20 border border-[#FACC15]/60 px-2 py-0.5 text-[10px] font-extrabold text-[#FEF08A]">
+                            <Check className="h-3 w-3" /> Choisi
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs font-bold text-[#E8B54A] mb-1">{origin.role}</p>
+                      <p className="text-xs text-[#C8B092] leading-snug mb-2">
+                        {origin.description}
+                      </p>
+                      <div className="flex items-center justify-between text-[11px] text-[#9A8670] pt-1.5 border-t border-[#33261D]">
+                        <span>Arme : {w?.name}</span>
+                        <span className="font-bold text-[#FAF1E2]">{cls.specialName}</span>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Mobile/Tablet Stats + Starter Kit (moved inside Class tab so preview stays compact!) */}
+              <div className="lg:hidden">{statsAndKitCard}</div>
 
               <button
                 type="button"
@@ -638,76 +728,132 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                   soundEngine.playClick();
                   setTab('look');
                 }}
-                className="sm:col-span-2 rounded-2xl border border-dashed border-[#5C4533] bg-[#1B130E] hover:bg-[#261B14] p-3 text-center text-xs font-bold text-[#FEF08A] cursor-pointer"
+                className="w-full rounded-2xl border border-dashed border-[#5C4533] bg-[#1B130E] hover:bg-[#261B14] p-3 text-center text-xs font-bold text-[#FEF08A] cursor-pointer"
               >
-                Personnaliser le visage, la coiffure et les couleurs →
+                Personnaliser le visage, la tenue et les couleurs →
               </button>
             </div>
           )}
 
-          {/* TAB 2: LOOK CUSTOMIZER */}
+          {/* TAB 2: LOOK CUSTOMIZER (Sub-tabbed on mobile so zero scrolling is needed under the sticky hero!) */}
           {tab === 'look' && (
-            <div className="rounded-2xl border border-[#33261D] bg-[#211813] p-4 space-y-4">
-              {/* Morphologie */}
-              <div>
-                <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">
-                  Morphologie
-                </span>
-                <div className="grid grid-cols-3 gap-2">
-                  {BUILD_OPTIONS.map((b) => (
+            <div className="rounded-2xl border border-[#33261D] bg-[#211813] p-3.5 sm:p-4 space-y-4">
+              {/* Mobile Look Sub-Tabs */}
+              <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-[#140F0B] p-1 border border-[#2E2219] lg:hidden">
+                {(
+                  [
+                    { id: 'face' as const, label: 'Visage', Icon: User },
+                    { id: 'style' as const, label: 'Tenue', Icon: Shirt },
+                    { id: 'colors' as const, label: 'Couleurs', Icon: Palette },
+                  ]
+                ).map(({ id, label, Icon }) => {
+                  const active = lookSubTab === id;
+                  return (
                     <button
-                      key={b.id}
+                      key={id}
                       type="button"
-                      onClick={() => updateAppearance({ build: b.id })}
-                      className={`min-h-[40px] rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-                        appearance.build === b.id
-                          ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
-                          : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D] hover:border-[#5C4533]'
+                      onClick={() => {
+                        soundEngine.playClick();
+                        setLookSubTab(id);
+                      }}
+                      className={`min-h-[36px] rounded-lg text-xs font-extrabold inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#E8B54A] text-[#1A120D]'
+                          : 'text-[#B8A58E] hover:text-[#FAF1E2]'
                       }`}
                     >
-                      {b.label}
+                      <Icon className="h-3.5 w-3.5" />
+                      {label}
                     </button>
-                  ))}
-                </div>
+                  );
+                })}
               </div>
 
-              {/* Coiffure & Casque */}
-              <div>
-                <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">
-                  Coiffure &amp; Casque
-                </span>
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                  {HAIR_STYLES.map((h) => (
-                    <button
-                      key={h.id}
-                      type="button"
-                      onClick={() => updateAppearance({ hairStyle: h.id })}
-                      className={`min-h-[38px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
-                        appearance.hairStyle === h.id
-                          ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
-                          : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D] hover:border-[#5C4533]'
-                      }`}
-                    >
-                      {h.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Barbe & Peinture de guerre */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* SUB-SECTION 1: VISAGE (Coiffure, Barbe, Peinture) */}
+              <div className={`space-y-3.5 ${lookSubTab === 'face' ? 'block' : 'hidden lg:block'}`}>
                 <div>
-                  <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">Barbe</span>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                    {BEARD_STYLES.map((b) => (
+                  <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">
+                    Coiffure &amp; Casque
+                  </span>
+                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
+                    {HAIR_STYLES.map((h) => (
+                      <button
+                        key={h.id}
+                        type="button"
+                        onClick={() => updateAppearance({ hairStyle: h.id })}
+                        className={`min-h-[38px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
+                          appearance.hairStyle === h.id
+                            ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
+                            : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D] hover:border-[#5C4533]'
+                        }`}
+                      >
+                        {h.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">Barbe</span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {BEARD_STYLES.map((b) => (
+                        <button
+                          key={b.id}
+                          type="button"
+                          onClick={() => updateAppearance({ beardStyle: b.id })}
+                          className={`min-h-[36px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
+                            (appearance.beardStyle ?? 'none') === b.id
+                              ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
+                              : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D]'
+                          }`}
+                        >
+                          {b.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">
+                      Peinture de guerre
+                    </span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {WAR_PAINT_STYLES.map((w) => (
+                        <button
+                          key={w.id}
+                          type="button"
+                          onClick={() => updateAppearance({ warPaint: w.id })}
+                          className={`min-h-[36px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
+                            (appearance.warPaint ?? 'none') === w.id
+                              ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
+                              : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D]'
+                          }`}
+                        >
+                          {w.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* SUB-SECTION 2: TENUE & STYLE (Morphologie, Tenue, Accessoire) */}
+              <div className={`space-y-3.5 ${lookSubTab === 'style' ? 'block' : 'hidden lg:block'}`}>
+                <div>
+                  <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">
+                    Morphologie
+                  </span>
+                  <div className="grid grid-cols-3 gap-2">
+                    {BUILD_OPTIONS.map((b) => (
                       <button
                         key={b.id}
                         type="button"
-                        onClick={() => updateAppearance({ beardStyle: b.id })}
-                        className={`min-h-[36px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
-                          (appearance.beardStyle ?? 'none') === b.id
+                        onClick={() => updateAppearance({ build: b.id })}
+                        className={`min-h-[40px] rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                          appearance.build === b.id
                             ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
-                            : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D]'
+                            : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D] hover:border-[#5C4533]'
                         }`}
                       >
                         {b.label}
@@ -716,76 +862,53 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">
-                    Peinture de guerre
-                  </span>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                    {WAR_PAINT_STYLES.map((w) => (
-                      <button
-                        key={w.id}
-                        type="button"
-                        onClick={() => updateAppearance({ warPaint: w.id })}
-                        className={`min-h-[36px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
-                          (appearance.warPaint ?? 'none') === w.id
-                            ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
-                            : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D]'
-                        }`}
-                      >
-                        {w.label}
-                      </button>
-                    ))}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">Tenue</span>
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {OUTFIT_STYLES.map((o) => (
+                        <button
+                          key={o.id}
+                          type="button"
+                          onClick={() => updateAppearance({ outfitStyle: o.id })}
+                          className={`min-h-[38px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
+                            appearance.outfitStyle === o.id
+                              ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
+                              : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D]'
+                          }`}
+                        >
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div>
+                    <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">
+                      Accessoire
+                    </span>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+                      {ACCESSORY_STYLES.map((a) => (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() => updateAppearance({ accessory: a.id })}
+                          className={`min-h-[38px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
+                            appearance.accessory === a.id
+                              ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
+                              : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D]'
+                          }`}
+                        >
+                          {a.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Tenue & Accessoire */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">Tenue</span>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-                    {OUTFIT_STYLES.map((o) => (
-                      <button
-                        key={o.id}
-                        type="button"
-                        onClick={() => updateAppearance({ outfitStyle: o.id })}
-                        className={`min-h-[36px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
-                          appearance.outfitStyle === o.id
-                            ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
-                            : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D]'
-                        }`}
-                      >
-                        {o.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                <div>
-                  <span className="block text-xs font-extrabold text-[#E8B54A] mb-1.5">
-                    Accessoire
-                  </span>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                    {ACCESSORY_STYLES.map((a) => (
-                      <button
-                        key={a.id}
-                        type="button"
-                        onClick={() => updateAppearance({ accessory: a.id })}
-                        className={`min-h-[36px] px-2 py-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer leading-tight ${
-                          appearance.accessory === a.id
-                            ? 'bg-[#D94126] text-[#FFF8EE] border-[#FACC15]'
-                            : 'bg-[#18110D] text-[#D8C5AE] border-[#33261D]'
-                        }`}
-                      >
-                        {a.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              </div>
-
-              {/* Palettes Couleurs */}
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
+              {/* SUB-SECTION 3: COULEURS (Pastilles tactiles agrandies) */}
+              <div className={`grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5 pt-0.5 ${lookSubTab === 'colors' ? 'grid' : 'hidden lg:grid'}`}>
                 <ColorSwatchRow
                   label="Peau"
                   colors={SKIN_PALETTE}
@@ -822,17 +945,39 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
         </section>
       </main>
 
-      {/* Mobile Sticky Bottom CTA */}
-      <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-[#33261D] bg-[#140F0B]/95 backdrop-blur-md p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <button
-          type="button"
-          onClick={() => handleSubmit()}
-          data-testid="creator-submit-mobile"
-          className="comic-btn w-full min-h-[50px] flex items-center justify-center gap-2 rounded-2xl bg-[#D94126] hover:bg-[#E84D31] px-5 font-display text-base font-extrabold text-[#FFF8EE] cursor-pointer"
-        >
-          <Swords className="h-5 w-5" />
-          ENTRER DANS L’ARÈNE
-        </button>
+      {/* Mobile Sticky Bottom CTA with 1-thumb Tab Shortcut */}
+      <div className="lg:hidden fixed inset-x-0 bottom-0 z-30 border-t border-[#33261D] bg-[#140F0B]/95 backdrop-blur-md px-3 py-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))]">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setTab((t) => (t === 'class' ? 'look' : 'class'));
+            }}
+            className="min-h-[48px] shrink-0 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#3E2D20] bg-[#241A14] px-3.5 text-xs font-extrabold text-[#FEF08A] cursor-pointer"
+          >
+            {tab === 'class' ? (
+              <>
+                <Palette className="h-4 w-4" />
+                <span>Look</span>
+              </>
+            ) : (
+              <>
+                <Sparkles className="h-4 w-4" />
+                <span>Classe</span>
+              </>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSubmit()}
+            data-testid="creator-submit-mobile"
+            className="comic-btn flex-1 min-h-[48px] flex items-center justify-center gap-2 rounded-xl bg-[#D94126] hover:bg-[#E84D31] px-4 font-display text-sm sm:text-base font-extrabold text-[#FFF8EE] cursor-pointer"
+          >
+            <Swords className="h-5 w-5" />
+            ENTRER DANS L’ARÈNE
+          </button>
+        </div>
       </div>
 
       {guideTab && (
@@ -860,8 +1005,8 @@ const ColorSwatchRow: React.FC<ColorSwatchRowProps> = ({
   onSelect,
 }) => (
   <div>
-    <span className="block text-[11px] font-bold text-[#C8B092] mb-1.5">{label}</span>
-    <div className="flex flex-wrap gap-1.5">
+    <span className="block text-xs font-bold text-[#C8B092] mb-1.5">{label}</span>
+    <div className="flex flex-wrap gap-2">
       {colors.map((c) => {
         const active = selected.toLowerCase() === c.toLowerCase();
         return (
@@ -870,11 +1015,14 @@ const ColorSwatchRow: React.FC<ColorSwatchRowProps> = ({
             type="button"
             onClick={() => onSelect(c)}
             aria-label={`${label} ${c}`}
-            className={`h-7 w-7 rounded-full border-2 transition-transform cursor-pointer ${
-              active ? 'border-[#FACC15] scale-110 ring-2 ring-[#FACC15]/40' : 'border-[#18110D]'
+            aria-pressed={active}
+            className={`h-9 w-9 sm:h-8 sm:w-8 rounded-full border-2 flex items-center justify-center transition-transform cursor-pointer ${
+              active ? 'border-[#FACC15] scale-110 ring-2 ring-[#FACC15]/45' : 'border-[#18110D]'
             }`}
             style={{ backgroundColor: c }}
-          />
+          >
+            {active && <Check className="h-4 w-4 text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]" />}
+          </button>
         );
       })}
     </div>
