@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  Crown,
   Ellipsis,
   Hammer,
   LogIn,
@@ -22,7 +23,7 @@ import { getXpForNextLevel } from '../game/bruteGenerator';
 import { BrutePortraitSvg } from './BrutePortraitSvg';
 import { FureurBadge } from './FureurBadge';
 
-type NavTarget = 'cell' | 'forge' | 'shop' | 'arena' | 'ladder' | 'dojo' | 'history';
+type NavTarget = 'cell' | 'forge' | 'shop' | 'arena' | 'ladder' | 'dojo' | 'history' | 'admin';
 
 interface BottomNavProps {
   activeScreen: AppScreen;
@@ -30,6 +31,7 @@ interface BottomNavProps {
   muted: boolean;
   musicMuted: boolean;
   chestReady?: boolean;
+  isAdmin?: boolean;
   onNavigate: (screen: NavTarget) => void;
   onToggleMute: () => void;
   onToggleMusic: () => void;
@@ -55,6 +57,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   muted,
   musicMuted,
   chestReady = false,
+  isAdmin = false,
   onNavigate,
   onToggleMute,
   onToggleMusic,
@@ -100,6 +103,9 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     { id: 'ladder', label: 'Ladder', hint: 'Classement ELO Top 50', Icon: Trophy },
     { id: 'dojo', label: 'Dojo', hint: 'Maître, Padawans & parrainage', Icon: Users },
     { id: 'history', label: 'Journal', hint: 'Vos derniers combats', Icon: ScrollText },
+    ...(isAdmin
+      ? [{ id: 'admin' as const, label: 'Centre de contrôle', hint: 'Mode Dieu · Admin', Icon: Crown }]
+      : []),
   ];
   const isTabActive = (id: NavTarget) =>
     id === 'ladder'
@@ -268,6 +274,7 @@ export const SideNav: React.FC<SideNavProps> = ({
   muted,
   musicMuted,
   chestReady = false,
+  isAdmin = false,
   onNavigate,
   onToggleMute,
   onToggleMusic,
@@ -285,6 +292,7 @@ export const SideNav: React.FC<SideNavProps> = ({
     { id: 'dojo', label: 'Dojo', Icon: Users },
     { id: 'shop', label: 'Boutique', Icon: ShoppingBag },
     { id: 'history', label: 'Journal', Icon: ScrollText },
+    ...(isAdmin ? [{ id: 'admin' as const, label: 'Centre de contrôle', Icon: Crown }] : []),
   ];
   const go = (id: NavTarget) => {
     soundEngine.unlock();

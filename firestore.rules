@@ -2,14 +2,21 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Administrateur unique (Mode Dieu — Centre de contrôle)
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.token.email == 'valentin.joanne33@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
     // Profils PvP asynchrones des joueurs (snapshots de combat + ELO / Ladder)
     match /fighters/{fighterId} {
       // Lecture publique : même les joueurs invités (Niv. 1-5 sans compte) peuvent affronter de vrais joueurs !
       allow read: if true;
 
-      // Création / mise à jour uniquement par le propriétaire authentifié du combattant,
-      // avec bornes de sécurité sur le niveau, l'ELO et la taille des champs.
-      allow create, update: if request.auth != null
+      // Création / mise à jour par le propriétaire authentifié du combattant (ou l'admin)
+      allow create, update: if isAdmin() || (
+        request.auth != null
         && request.resource.data.ownerUid == request.auth.uid
         && (!exists(/databases/$(database)/documents/fighters/$(fighterId))
             || resource.data.ownerUid == request.auth.uid)
@@ -21,15 +28,18 @@ service cloud.firestore {
         && request.resource.data.elo <= 4500
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 1
-        && request.resource.data.name.size() <= 24;
+        && request.resource.data.name.size() <= 24
+      );
 
-      allow delete: if request.auth != null
-        && resource.data.ownerUid == request.auth.uid;
+      allow delete: if isAdmin() || (
+        request.auth != null && resource.data.ownerUid == request.auth.uid
+      );
 
       // Journal des défenses PvP asynchrones (attaques reçues hors-ligne)
       match /defenses/{defenseId} {
         allow read: if true;
-        allow create: if request.resource.data.keys().hasAll([
+        allow create: if isAdmin() || (
+          request.resource.data.keys().hasAll([
             'attackerId',
             'attackerName',
             'attackerLevel',
@@ -41,14 +51,16 @@ service cloud.firestore {
           && request.resource.data.attackerName.size() <= 24
           && request.resource.data.attackerLevel is int
           && request.resource.data.attackerLevel >= 1
-          && request.resource.data.attackerLevel <= 75;
-        allow update, delete: if false;
+          && request.resource.data.attackerLevel <= 75
+        );
+        allow update, delete: if isAdmin();
       }
 
       // Dojo : Padawans parrainés par ce Maître
       match /padawans/{padawanId} {
         allow read: if true;
-        allow create, update: if request.resource.data.keys().hasAll([
+        allow create, update: if isAdmin() || (
+          request.resource.data.keys().hasAll([
             'padawanId',
             'padawanName',
             'padawanLevel',
@@ -59,14 +71,47 @@ service cloud.firestore {
           && request.resource.data.padawanName.size() <= 24
           && request.resource.data.padawanLevel is int
           && request.resource.data.padawanLevel >= 1
-          && request.resource.data.padawanLevel <= 75;
-        allow delete: if false;
+          && request.resource.data.padawanLevel <= 75
+        );
+        allow delete: if isAdmin();
       }
     }
 
-    // Sauvegarde privée du compte (Google / Email)
+    // Flux global des combats (écriture par le client en fin de duel, lecture/suppression réservées à l'admin)
+    match /battles/{battleId} {
+      allow read, delete: if isAdmin();
+      allow create: if request.resource.data.keys().hasAll([
+          'attackerName',
+          'opponentName',
+          'attackerLevel',
+          'opponentLevel',
+          'won',
+          'timestamp'
+        ])
+        && request.resource.data.attackerName is string
+        && request.resource.data.attackerName.size() >= 1
+        && request.resource.data.attackerName.size() <= 24
+        && request.resource.data.opponentName is string
+        && request.resource.data.opponentName.size() >= 1
+        && request.resource.data.opponentName.size() <= 32
+        && request.resource.data.attackerLevel is int
+        && request.resource.data.attackerLevel >= 1
+        && request.resource.data.attackerLevel <= 75
+        && request.resource.data.opponentLevel is int
+        && request.resource.data.opponentLevel >= 1
+        && request.resource.data.opponentLevel <= 85;
+      allow update: if isAdmin();
+    }
+
+    // Configuration globale en direct (annonces, événements XP/Or) : lecture publique, édition admin uniquement
+    match /adminConfig/{docId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // Sauvegarde privée du compte (Google / Email) — accessible par le propriétaire et par l'admin
     match /users/{uid} {
-      allow read, write: if request.auth != null && request.auth.uid == uid;
+      allow read, write: if isAdmin() || (request.auth != null && request.auth.uid == uid);
     }
   }
 }

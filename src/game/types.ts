@@ -693,4 +693,5 @@ export type AppScreen =
   | 'dojo'
   | 'minigames'
   | 'battle'
-  | 'history';
+  | 'history'
+  | 'admin';

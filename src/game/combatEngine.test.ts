@@ -144,6 +144,10 @@ import {
   snapshotToBrute,
 } from './pvpService';
 import {
+  ADMIN_EMAIL,
+  isAdminUser,
+} from './adminService';
+import {
   GUEST_MAX_LEVEL,
   hasPermanentAccount,
   requiresAccountForNextLevel,
@@ -1674,6 +1678,26 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
   assert.equal(parseChallengeIdFromInput(chUrl), 'brute_abc123');
   assert.equal(parseChallengeIdFromInput('brute_abc123'), 'brute_abc123');
   assert.equal(parseChallengeIdFromInput('Kaelen'), null);
+
+  // Sécurité Admin Mode Dieu : seul valentin.joanne33@gmail.com (non anonyme) est autorisé
+  assert.equal(ADMIN_EMAIL, 'valentin.joanne33@gmail.com');
+  assert.equal(isAdminUser(null), false);
+  assert.equal(
+    isAdminUser({ uid: 'u1', email: 'valentin.joanne33@gmail.com', displayName: 'Val', isAnonymous: false, provider: 'google' }),
+    true
+  );
+  assert.equal(
+    isAdminUser({ uid: 'u2', email: 'VALENTIN.JOANNE33@GMAIL.COM', displayName: 'Val', isAnonymous: false, provider: 'google' }),
+    true
+  );
+  assert.equal(
+    isAdminUser({ uid: 'u3', email: 'valentin.joanne33@gmail.com', displayName: 'Guest', isAnonymous: true, provider: 'guest' }),
+    false
+  );
+  assert.equal(
+    isAdminUser({ uid: 'u4', email: 'autre@gmail.com', displayName: 'Autre', isAnonymous: false, provider: 'google' }),
+    false
+  );
 
   // Verrou anti-farm revanche : max 2 victoires contre le même adversaire, débloqué seulement quand les DEUX évoluent
   let heroAF = createStarterBrute('AntiFarmHero', 303, 'gladiateur');

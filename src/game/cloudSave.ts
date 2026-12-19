@@ -1,5 +1,5 @@
 import { doc, getDoc, getFirestore, setDoc } from 'firebase/firestore';
-import { getSharedFirebaseApp } from './authService';
+import { AuthUserState, getSharedFirebaseApp } from './authService';
 import { SaveData, syncActiveSlot } from './storage';
 
 function saveProgressScore(data: SaveData): number {
@@ -37,20 +37,33 @@ export async function loadCloudSaveData(uid: string): Promise<SaveData | null> {
   }
 }
 
-export async function saveCloudSaveData(uid: string, data: SaveData): Promise<boolean> {
+export async function saveCloudSaveData(
+  uid: string,
+  data: SaveData,
+  userMeta?: Pick<AuthUserState, 'email' | 'displayName' | 'provider'> | null
+): Promise<boolean> {
   const app = getSharedFirebaseApp();
   if (!app || !uid) return false;
   try {
     const db = getFirestore(app);
     const clean = JSON.parse(JSON.stringify(syncActiveSlot(data))) as SaveData;
-    await setDoc(
-      doc(db, 'users', uid),
-      {
-        save: clean,
-        updatedAt: Date.now(),
-      },
-      { merge: true }
-    );
+    const now = Date.now();
+    const maxLevel = clean.roster.reduce((m, s) => Math.max(m, s.brute.level), clean.player.level);
+    const totalWins = clean.roster.reduce((sum, s) => sum + s.brute.wins, 0);
+    const payload: Record<string, unknown> = {
+      save: clean,
+      updatedAt: now,
+      rosterCount: clean.roster.length,
+      activeName: clean.player.name,
+      maxLevel,
+      totalWins,
+    };
+    if (userMeta) {
+      if (userMeta.email) payload.email = userMeta.email;
+      if (userMeta.displayName) payload.displayName = userMeta.displayName;
+      if (userMeta.provider) payload.provider = userMeta.provider;
+    }
+    await setDoc(doc(db, 'users', uid), payload, { merge: true });
     return true;
   } catch {
     return false;

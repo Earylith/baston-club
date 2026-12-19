@@ -7,6 +7,7 @@ import { BattleView } from './components/BattleView';
 import { BottomNav, SideNav } from './components/BottomNav';
 import { CharacterCreator } from './components/CharacterCreator';
 import { ChestModal } from './components/ChestModal';
+import { ControlCenterView } from './components/ControlCenterView';
 import { DojoView } from './components/DojoView';
 import { FureurBadge } from './components/FureurBadge';
 import { FighterCell } from './components/FighterCell';
@@ -63,6 +64,13 @@ import {
   subscribeAuthState,
 } from './game/authService';
 import { loadCloudSaveData, pickRicherSave, saveCloudSaveData } from './game/cloudSave';
+import {
+  AdminGlobalConfig,
+  DEFAULT_ADMIN_CONFIG,
+  fetchAdminGlobalConfig,
+  isAdminUser,
+  logGlobalBattle,
+} from './game/adminService';
 import {
   DojoMilestone,
   getMilestoneClaimKey,
@@ -155,8 +163,16 @@ export default function App() {
   const [authModalReason, setAuthModalReason] = useState<'level5' | 'manual' | null>(null);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [pendingLevelUpAfterAuth, setPendingLevelUpAfterAuth] = useState(false);
+  const [adminConfig, setAdminConfig] = useState<AdminGlobalConfig>(DEFAULT_ADMIN_CONFIG);
+  const [dismissedAnnouncementAt, setDismissedAnnouncementAt] = useState<number>(0);
   const handledChallengeRef = useRef<string | null>(null);
   const handledSponsorRef = useRef<string | null>(null);
+  const isAdmin = isAdminUser(authUser);
+
+  // Charge l'annonce globale & multiplicateurs d'événement publiés depuis le Centre de contrôle
+  useEffect(() => {
+    void fetchAdminGlobalConfig().then((cfg) => setAdminConfig(cfg));
+  }, []);
 
   // Écoute de l'état de connexion Firebase (Google / Email) + restauration Cloud multi-appareils
   useEffect(() => {
@@ -180,8 +196,13 @@ export default function App() {
   useEffect(() => {
     if (!authUser || authUser.isAnonymous) return;
     const uid = authUser.uid;
+    const userMeta = {
+      email: authUser.email,
+      displayName: authUser.displayName,
+      provider: authUser.provider,
+    };
     const timer = window.setTimeout(() => {
-      void saveCloudSaveData(uid, save);
+      void saveCloudSaveData(uid, save, userMeta);
     }, 2500);
     return () => window.clearTimeout(timer);
   }, [authUser, save]);
@@ -605,8 +626,13 @@ export default function App() {
         bossLootLabel = bossLoot.isUpgrade ? bossLoot.label : `Nouvelle arme : ${bossLoot.label}`;
       }
 
+      const eventXpMult = adminConfig.xpMult > 1 ? adminConfig.xpMult : 1;
+      const eventGoldMult = adminConfig.goldMult > 1 ? adminConfig.goldMult : 1;
+      const boostedXp = Math.round(rawSummary.xpEarned * eventXpMult);
+      const boostedBaseGold = Math.round(rawSummary.goldEarned * eventGoldMult);
+
       const nextStreakPreview = won ? save.player.streak + 1 : 0;
-      const streakBonusGold = won ? computeStreakGoldBonus(rawSummary.goldEarned, nextStreakPreview) : 0;
+      const streakBonusGold = won ? computeStreakGoldBonus(boostedBaseGold, nextStreakPreview) : 0;
 
       // Calcul ELO PvP asynchrone (hors Boss et hors adversaires trop faibles rapportant 0)
       const isRankedPvp = !bossDef && (rawSummary.levelGapMult ?? 1) > 0;
@@ -616,7 +642,8 @@ export default function App() {
 
       const finalSummary: CombatSummary = {
         ...rawSummary,
-        goldEarned: rawSummary.goldEarned + streakBonusGold,
+        xpEarned: boostedXp,
+        goldEarned: boostedBaseGold + streakBonusGold,
         streakBonusGold,
         eloDelta,
         bossDefeatedId: isFirstBossClear && bossDef ? bossDef.id : undefined,
@@ -625,6 +652,20 @@ export default function App() {
 
       setBattleSummary(finalSummary);
       setPaused(false);
+
+      // Enregistre le combat dans le flux global admin (Centre de contrôle)
+      if (opp) {
+        void logGlobalBattle({
+          player: save.player,
+          opponent: opp,
+          won,
+          mode: save.combatMode,
+          arenaId: rawSummary.arenaId,
+          damageDealt: rawSummary.playerDamageDealt,
+          eloDelta: eloDelta ?? 0,
+          uid: authUser?.uid ?? null,
+        });
+      }
 
       // Enregistre le combat dans le journal de défenses PvP du défenseur
       if (opp && !bossDef) {
@@ -725,7 +766,61 @@ export default function App() {
         });
       });
     },
-    [activeOpponent, save.player]
+    [activeOpponent, save.player, save.combatMode, adminConfig.xpMult, adminConfig.goldMult, authUser?.uid]
+  );
+
+  const handleLocalGodAction = useCallback(
+    (
+      action:
+        | { type: 'gold'; amount: number }
+        | { type: 'shards'; amount: number }
+        | { type: 'fureur'; amount: number }
+        | { type: 'all_chests' }
+        | { type: 'set_level'; level: number }
+        | { type: 'clear_antifarm' }
+    ) => {
+      if (!isAdmin) return;
+      const now = Date.now();
+      setSave((prev) => {
+        if (action.type === 'gold') {
+          return syncActiveSlot({
+            ...prev,
+            player: { ...prev.player, gold: prev.player.gold + action.amount },
+          });
+        }
+        if (action.type === 'shards') {
+          return syncActiveSlot({
+            ...prev,
+            player: { ...prev.player, shards: (prev.player.shards ?? 0) + action.amount },
+          });
+        }
+        if (action.type === 'fureur') {
+          return syncActiveSlot({
+            ...prev,
+            fureur: grantFureur(prev.fureur, action.amount, now),
+          });
+        }
+        if (action.type === 'all_chests') {
+          let nextChest = prev.dailyChest;
+          for (const r of ['commun', 'peu_commun', 'rare', 'epique', 'legendaire'] as Rarity[]) {
+            nextChest = awardColoredChest(nextChest, r, 1);
+          }
+          return syncActiveSlot({ ...prev, dailyChest: nextChest });
+        }
+        if (action.type === 'set_level') {
+          const targetLv = Math.max(1, Math.min(MAX_LEVEL, action.level));
+          return syncActiveSlot({
+            ...prev,
+            player: { ...prev.player, level: targetLv, xp: 0 },
+          });
+        }
+        return syncActiveSlot({
+          ...prev,
+          player: { ...prev.player, rematchWinLocks: {} },
+        });
+      });
+    },
+    [isAdmin]
   );
 
   const handleOpenDailyChest = useCallback(() => {
@@ -1120,6 +1215,7 @@ export default function App() {
           muted={save.muted}
           musicMuted={save.musicMuted}
           chestReady={chestReady}
+          isAdmin={isAdmin}
           onNavigate={(target) => {
             if (target === 'ladder') {
               setArenaInitialTab('ladder');
@@ -1173,6 +1269,42 @@ export default function App() {
       </header>
 
       <div className="flex-1 min-h-0 lg:h-dvh lg:overflow-y-auto">
+        {(adminConfig.announcement || adminConfig.xpMult > 1 || adminConfig.goldMult > 1) &&
+          dismissedAnnouncementAt !== adminConfig.updatedAt && (
+            <div
+              role="status"
+              data-testid="global-admin-banner"
+              className={`border-b px-3 py-2 text-xs flex items-center justify-between gap-2 ${
+                adminConfig.announcementKind === 'warning'
+                  ? 'border-[#EF4444]/60 bg-[#3B1513] text-[#FECACA]'
+                  : adminConfig.announcementKind === 'event'
+                  ? 'border-[#FACC15]/60 bg-[#33220E] text-[#FEF08A]'
+                  : 'border-[#38BDF8]/50 bg-[#122536] text-[#BAE6FD]'
+              }`}
+            >
+              <div className="flex flex-wrap items-center gap-2 font-semibold">
+                {adminConfig.announcement && <span>📢 {adminConfig.announcement}</span>}
+                {adminConfig.xpMult > 1 && (
+                  <span className="rounded bg-black/30 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-[#4ADE80]">
+                    XP ×{adminConfig.xpMult}
+                  </span>
+                )}
+                {adminConfig.goldMult > 1 && (
+                  <span className="rounded bg-black/30 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-[#FACC15]">
+                    Or ×{adminConfig.goldMult}
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setDismissedAnnouncementAt(adminConfig.updatedAt)}
+                className="shrink-0 font-bold opacity-80 hover:opacity-100 cursor-pointer px-1"
+                aria-label="Fermer l'annonce"
+              >
+                ✕
+              </button>
+            </div>
+          )}
         {screen === 'cell' && (
           <FighterCell
             brute={save.player}
@@ -1281,6 +1413,17 @@ export default function App() {
             }}
           />
         )}
+
+        {screen === 'admin' && isAdmin && (
+          <ControlCenterView
+            adminEmail={authUser?.email ?? ''}
+            currentPlayer={save.player}
+            liveConfig={adminConfig}
+            onConfigUpdated={setAdminConfig}
+            onLocalGodAction={handleLocalGodAction}
+            onChallengeFighter={startBattleAgainst}
+          />
+        )}
       </div>
 
       <div className="lg:hidden">
@@ -1290,6 +1433,7 @@ export default function App() {
           muted={save.muted}
           musicMuted={save.musicMuted}
           chestReady={chestReady}
+          isAdmin={isAdmin}
           onNavigate={(target) => {
             if (target === 'ladder') {
               setArenaInitialTab('ladder');
