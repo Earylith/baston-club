@@ -102,7 +102,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       const w = cachedW;
       const h = cachedH;
 
-      const targetGroundRatio = w < h ? 0.82 : 0.85;
+      const targetGroundRatio = w < h ? 0.87 : 0.90;
       const panX = Math.sin(t * 0.35) * 18;
       const layout = computeStageGroundLayout({
         canvasW: w,
@@ -150,7 +150,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       const clash = cycle > 0.36 && cycle < 0.58;
       const lunge = clash ? Math.sin(((cycle - 0.36) / 0.22) * Math.PI) : 0;
 
-      const worldScale = Math.min(w / 1000, h / 560) * (w < 640 ? 1.22 : 1.08);
+      const worldScale = Math.min(w / 1000, h / 560) * (w < 640 ? 1.15 : 1.0);
       const groundY = layout.screenGroundY;
       const centerX = w / 2;
 
@@ -272,7 +272,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
       {/* HERO plein écran avec arène animée en direct + GROS BOUTON JOUER */}
       <section
         ref={heroRef}
-        className="relative min-h-[88dvh] w-full flex flex-col items-center justify-between overflow-hidden select-none"
+        className="relative min-h-[90dvh] sm:min-h-[680px] w-full flex flex-col items-center justify-between overflow-hidden select-none"
       >
         <canvas
           ref={canvasRef}
@@ -280,9 +280,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
           className="absolute inset-0 block h-full w-full"
         />
 
-        <div className="relative z-10 flex w-full max-w-4xl flex-1 flex-col items-center justify-between px-4 pt-6 pb-8 sm:pt-10 sm:pb-10 text-center">
+        <div className="relative z-10 flex w-full max-w-4xl flex-1 flex-col items-center justify-between px-4 pt-3 pb-4 sm:pt-5 sm:pb-5 text-center">
           <div className="flex flex-col items-center">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FACC15]/50 bg-[#1B120C]/85 px-3.5 py-1 text-xs font-bold text-[#FEF08A] mb-3">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FACC15]/50 bg-[#1B120C]/85 px-3 py-0.5 text-[11px] font-bold text-[#FEF08A] mb-2">
               <Globe className="w-3.5 h-3.5 text-[#4ADE80]" />
               PvP Asynchrone · Gratuit · PC &amp; Mobile
             </span>
@@ -290,7 +290,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             {/* Emblème SVG forgé Baston Club */}
             <svg
               viewBox="0 0 460 156"
-              className="w-[300px] sm:w-[440px] h-auto drop-shadow-[0_10px_16px_rgba(24,14,8,0.65)]"
+              className="w-[240px] sm:w-[340px] h-auto drop-shadow-[0_10px_16px_rgba(24,14,8,0.65)]"
               role="img"
               aria-label="Baston Club — L'Arène de Fer"
             >
@@ -338,22 +338,22 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               </text>
             </svg>
 
-            <p className="mt-3 max-w-xl text-sm sm:text-base font-semibold text-[#FAF1E2] ink-outline-sm leading-snug">
+            <p className="mt-1.5 max-w-xl text-xs sm:text-sm font-semibold text-[#FAF1E2] ink-outline-sm leading-snug">
               Crée ton combattant, forge tes armes légendaires et défie les vrais joueurs de l’arène en mode{' '}
               <span className="text-[#FACC15]">Manuel tactique</span> ou{' '}
               <span className="text-[#FACC15]">Automatique</span>.
             </p>
 
             {/* GROS BOUTON JOUER */}
-            <div className="mt-5 w-full max-w-[380px] space-y-2.5">
+            <div className="mt-3 w-full max-w-[340px] space-y-2">
               <button
                 type="button"
                 data-start="true"
                 data-testid="hero-play-btn"
                 onClick={onStart}
-                className="comic-btn w-full min-h-[64px] rounded-2xl bg-[#D94126] hover:bg-[#EA4C30] text-[#FFF8EE] px-8 py-3.5 font-display text-2xl sm:text-3xl font-extrabold tracking-wide flex items-center justify-center gap-3 cursor-pointer ring-2 ring-[#FACC15]/70"
+                className="comic-btn w-full min-h-[54px] sm:min-h-[58px] rounded-2xl bg-[#D94126] hover:bg-[#EA4C30] text-[#FFF8EE] px-7 py-2.5 font-display text-xl sm:text-2xl font-extrabold tracking-wide flex items-center justify-center gap-2.5 cursor-pointer ring-2 ring-[#FACC15]/70"
               >
-                <Swords className="w-7 h-7 shrink-0" />
+                <Swords className="w-6 h-6 shrink-0" />
                 <span>{isFirstVisit ? 'JOUER' : 'JOUER'}</span>
               </button>
 
