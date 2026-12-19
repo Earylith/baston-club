@@ -999,7 +999,6 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                             style={{ color: aff.color }}
                           >
                             {aff.badge}
-                            {aff.tier === 'optimal' ? ' · -15% Or' : ''}
                           </span>
                         </div>
                         {showStatHints && (

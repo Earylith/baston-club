@@ -23,7 +23,7 @@ const TIER_STYLES: Record<
     badge: '★ Optimisée',
     shortBadge: '★ Opt.',
     color: '#4ADE80',
-    trainingCostMult: 0.85,
+    trainingCostMult: 1,
     levelUpBonusPts: 1,
   },
   synergy: {
@@ -37,7 +37,7 @@ const TIER_STYLES: Record<
     badge: '○ Hybride',
     shortBadge: '○ Hyb.',
     color: '#94A3B8',
-    trainingCostMult: 1.15,
+    trainingCostMult: 1,
     levelUpBonusPts: 0,
   },
 };

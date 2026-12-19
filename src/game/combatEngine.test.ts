@@ -1554,15 +1554,17 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
     2
   );
 
-  // Theory-building libre + Affinités de classe : toutes les 5 stats entraînables, stats ★ Optimisées moins chères & +1 pt au niveau
+  // Theory-building libre + Affinités de classe : toutes les 5 stats entraînables au même coût en Or, +1 pt bonus au niveau sur stats ★ Optimisées
   assert.equal(getStatAffinity('gladiateur', 'strength').tier, 'optimal');
   assert.equal(getStatAffinity('gladiateur', 'intelligence').tier, 'hybrid');
   assert.equal(getStatAffinity('arcaniste', 'intelligence').tier, 'optimal');
-  assert.ok(
-    getTrainingCost('strength', 12, 'gladiateur') < getTrainingCost('intelligence', 12, 'gladiateur')
+  assert.equal(
+    getTrainingCost('strength', 12, 'gladiateur'),
+    getTrainingCost('intelligence', 12, 'gladiateur')
   );
-  assert.ok(
-    getTrainingCost('intelligence', 12, 'arcaniste') < getTrainingCost('strength', 12, 'arcaniste')
+  assert.equal(
+    getTrainingCost('intelligence', 12, 'arcaniste'),
+    getTrainingCost('strength', 12, 'arcaniste')
   );
   const gladStrChoice = makeTrainingChoice(5, 'strength', 'gladiateur');
   const gladIntChoice = makeTrainingChoice(5, 'intelligence', 'gladiateur');

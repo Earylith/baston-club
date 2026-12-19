@@ -125,15 +125,12 @@ export function getLeagueForLevel(level: number): LeagueDef {
 export function getTrainingCost(
   stat: keyof BruteStats,
   currentVal: number,
-  classId?: BuildClassId
+  _classId?: BuildClassId
 ): number {
-  const raw =
-    stat === 'hp'
-      ? 35 + Math.max(0, currentVal - 75) * 1.4
-      : 40 + Math.max(0, currentVal - 4) * 14;
-  if (!classId) return Math.round(raw);
-  const mult = getStatAffinity(classId, stat).trainingCostMult;
-  return Math.max(20, Math.round((raw * mult) / 5) * 5);
+  if (stat === 'hp') {
+    return Math.round(35 + Math.max(0, currentVal - 75) * 1.4);
+  }
+  return Math.round(40 + Math.max(0, currentVal - 4) * 14);
 }
 
 export function trainBruteStat(brute: Brute, stat: keyof BruteStats): Brute | null {

@@ -151,9 +151,9 @@ export const GameGuideModal: React.FC<GameGuideModalProps> = ({
             <div className="space-y-3">
               <div className="rounded-xl border border-[#4ADE80]/35 bg-[#16100C] p-3 text-xs text-[#C8B092] leading-relaxed">
                 <strong className="text-[#FAF1E2]">Theory-Building libre :</strong> toutes les classes peuvent monter les{' '}
-                <strong>5 statistiques</strong> ! Les stats <span className="text-[#4ADE80] font-bold">★ Optimisées</span> de votre classe coûtent{' '}
-                <strong>-15 % en Or</strong> à l’entraînement et donnent <strong>+1 point bonus</strong> au niveau ; les stats{' '}
-                <span className="text-[#94A3B8] font-bold">○ Hybrides</span> restent totalement accessibles pour créer des builds surprises (Paladin anti-mage, Berserker critique, Mage-Tank…).
+                <strong>5 statistiques</strong> au même coût ! Les stats <span className="text-[#4ADE80] font-bold">★ Optimisées</span> de votre classe donnent{' '}
+                <strong>+1 point bonus</strong> au passage de niveau ; les stats{' '}
+                <span className="text-[#94A3B8] font-bold">○ Hybrides</span> restent totalement ouvertes pour créer des builds funs et surprenants (Paladin anti-mage, Berserker critique, Mage-Tank…).
               </div>
               {STAT_GUIDE.map((s) => (
                 <article
