@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { ARENA_LIST, ARENAS, STARTER_ORIGINS } from '../game/catalog';
 import { COMBAT_CLASS_LIST, MAX_LEVEL } from '../game/balance';
+import { CLASS_GUIDE_BY_ID, STAT_GUIDE, STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { createStarterBrute, generateRivalBrute } from '../game/bruteGenerator';
 import { drawBrute, drawSlashArc, FighterPose } from '../game/fighterArt';
 import { GUEST_MAX_LEVEL } from '../game/authService';
@@ -246,6 +247,9 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </a>
             <a href="#classes" className="hover:text-[#FAF1E2] transition-colors">
               5 Classes
+            </a>
+            <a href="#stats" className="hover:text-[#FAF1E2] transition-colors">
+              Statistiques
             </a>
             <a href="#arenes" className="hover:text-[#FAF1E2] transition-colors">
               Arènes
@@ -507,43 +511,129 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
             </p>
           </div>
 
-          <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+          <div className="mt-8 grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
             {COMBAT_CLASS_LIST.map((cls) => {
               const origin = STARTER_ORIGINS.find((o) => o.id === cls.id);
+              const guide = CLASS_GUIDE_BY_ID[cls.id];
               return (
                 <div
                   key={cls.id}
-                  className="rounded-2xl border border-[#33261D] bg-[#211813] p-4 flex flex-col gap-2.5"
+                  className="rounded-2xl border border-[#33261D] bg-[#211813] p-5 flex flex-col gap-3"
                 >
-                  <div className="flex items-center gap-2.5">
-                    <div
-                      className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border bg-[#16100C]"
-                      style={{ borderColor: `${cls.accentColor}88` }}
-                    >
-                      <WeaponIconSvg weaponId={origin?.weapon ?? 'epee_large'} size={28} />
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div
+                        className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border bg-[#16100C]"
+                        style={{ borderColor: `${cls.accentColor}88` }}
+                      >
+                        <WeaponIconSvg weaponId={origin?.weapon ?? 'epee_large'} size={28} />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-display text-lg font-extrabold text-[#FAF1E2] truncate">
+                          {cls.name}
+                        </h3>
+                        <p className="text-[11px] font-bold truncate" style={{ color: cls.auraColor }}>
+                          {cls.playstyleTag}
+                        </p>
+                      </div>
                     </div>
-                    <div className="min-w-0">
-                      <h3 className="font-display text-base font-extrabold text-[#FAF1E2] truncate">
-                        {cls.name}
-                      </h3>
-                      <p className="text-[11px] font-bold truncate" style={{ color: cls.auraColor }}>
-                        {cls.playstyleTag}
-                      </p>
+                    <div className="flex flex-wrap justify-end gap-1 shrink-0">
+                      {guide.keyStats.map((sk) => (
+                        <span
+                          key={sk}
+                          className="rounded-md bg-[#16100C] border border-[#3E2C1F] px-1.5 py-0.5 font-mono-num text-[10px] font-extrabold"
+                          style={{ color: STAT_GUIDE_BY_KEY[sk].color }}
+                        >
+                          {STAT_GUIDE_BY_KEY[sk].short}
+                        </span>
+                      ))}
                     </div>
                   </div>
-                  <p className="text-xs text-[#C8B092] leading-relaxed flex-1">
-                    {cls.passiveDesc}
+
+                  <p className="text-xs font-semibold text-[#E8B54A] leading-snug">
+                    {guide.tagline}
                   </p>
-                  <div className="rounded-lg bg-[#16100C] border border-[#33261D] px-2.5 py-2 text-[11px]">
+
+                  <div className="space-y-1.5 text-xs text-[#C8B092] leading-relaxed flex-1">
+                    <p>
+                      <strong className="text-[#FAF1E2]">Ressource ({guide.resourceName}) :</strong>{' '}
+                      {guide.howToCharge}
+                    </p>
+                    <p>
+                      <strong className="text-[#FAF1E2]">Passif ({guide.passiveName}) :</strong>{' '}
+                      {guide.passiveDetail}
+                    </p>
+                  </div>
+
+                  <div className="rounded-xl bg-[#16100C] border border-[#33261D] px-3 py-2.5 text-[11px] space-y-1">
                     <span className="font-bold text-[#FACC15] flex items-center gap-1">
-                      <Sparkles className="w-3 h-3 shrink-0" />
-                      {cls.specialName}
+                      <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      Ultime : {guide.ultimateName}
                     </span>
-                    <span className="mt-0.5 block text-[#9A8670]">{cls.shieldAdvice}</span>
+                    <span className="block text-[#C8B092] leading-snug">{guide.ultimateDetail}</span>
+                    <span className="block text-[#9A8670] pt-0.5">{guide.offhandAdvice}</span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2 pt-1 text-[10px] border-t border-[#2E2219]">
+                    <div className="text-[#4ADE80]">
+                      <strong>+ </strong>{guide.strengths[0]}
+                    </div>
+                    <div className="text-[#FCA5A5]">
+                      <strong>− </strong>{guide.weaknesses[0]}
+                    </div>
                   </div>
                 </div>
               );
             })}
+          </div>
+        </div>
+      </section>
+
+      {/* Section 2B : Comprendre les 5 Statistiques */}
+      <section id="stats" className="border-t border-[#33261D] bg-[#16100C] py-12 sm:py-16">
+        <div className="mx-auto max-w-6xl px-4 sm:px-6">
+          <div className="text-center max-w-2xl mx-auto">
+            <p className="text-xs font-extrabold uppercase tracking-widest text-[#38BDF8]">
+              Guide du Combattant
+            </p>
+            <h2 className="mt-2 font-display text-2xl sm:text-4xl font-extrabold text-[#FAF1E2]">
+              À quoi sert chaque statistique ?
+            </h2>
+            <p className="mt-2 text-sm text-[#C8B092]">
+              Chaque point gagné au niveau, à l’entraînement ou sur votre équipement transforme directement votre façon de combattre.
+            </p>
+          </div>
+
+          <div className="mt-8 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+            {STAT_GUIDE.map((st) => (
+              <article
+                key={st.key}
+                className="rounded-2xl border border-[#33261D] bg-[#211813] p-4 flex flex-col gap-2.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span
+                    className="rounded-lg bg-[#16100C] border border-[#3E2C1F] px-2.5 py-1 font-mono-num text-sm font-extrabold"
+                    style={{ color: st.color }}
+                  >
+                    {st.short}
+                  </span>
+                  <span className="text-[11px] font-bold text-[#9A8670] text-right">
+                    {st.label.split(' (')[0]}
+                  </span>
+                </div>
+                <p className="text-xs font-semibold text-[#FAF1E2] leading-snug">
+                  {st.summary}
+                </p>
+                <ul className="space-y-1 text-[11px] text-[#C8B092] list-disc pl-3.5 flex-1">
+                  {st.effects.map((eff, idx) => (
+                    <li key={idx}>{eff}</li>
+                  ))}
+                </ul>
+                <p className="pt-2 border-t border-[#2E2219] text-[10px] font-bold text-[#E8B54A]">
+                  {st.bestFor}
+                </p>
+              </article>
+            ))}
           </div>
         </div>
       </section>

@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   Dices,
   LogIn,
@@ -27,14 +28,16 @@ import {
   WEAPONS,
 } from '../game/catalog';
 import { COMBAT_CLASSES } from '../game/balance';
+import { CLASS_GUIDE_BY_ID, STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { createStarterBrute, randomAppearance } from '../game/bruteGenerator';
 import { drawSlashArc, FighterPose } from '../game/fighterArt';
 import { drawBruteFrontInk } from '../game/ink/front';
 import { screenDpr } from '../game/renderQuality';
 import { soundEngine } from '../game/soundEngine';
 import { computeStageGroundLayout } from '../game/stageLayout';
-import { Brute, BruteAppearance, BuildClassId } from '../game/types';
+import { Brute, BruteAppearance, BruteStats, BuildClassId } from '../game/types';
 import { WeaponIconSvg } from './BrutePortraitSvg';
+import { GameGuideModal } from './GameGuideModal';
 
 interface CharacterCreatorProps {
   onComplete: (name: string, classId: BuildClassId, appearance: BruteAppearance) => void;
@@ -78,6 +81,8 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
   const [nameError, setNameError] = useState('');
   const [classId, setClassId] = useState<BuildClassId>('gladiateur');
   const [tab, setTab] = useState<CreatorTab>('class');
+  const [selectedStatTip, setSelectedStatTip] = useState<keyof BruteStats | null>(null);
+  const [guideTab, setGuideTab] = useState<'classes' | 'stats' | null>(null);
   const [appearance, setAppearance] = useState<BruteAppearance>(() => {
     const starter = createStarterBrute('Kaelen', 4242, 'gladiateur');
     return starter.appearance;
@@ -102,6 +107,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
     [classId]
   );
   const selectedClass = COMBAT_CLASSES[classId];
+  const selectedGuide = CLASS_GUIDE_BY_ID[classId];
   const starterWeapon = WEAPONS[selectedOrigin.weapon];
   const starterSkill = SKILLS[selectedOrigin.skill];
   const starterPassive = SKILLS[selectedOrigin.passiveSkill];
@@ -371,24 +377,77 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
 
           {/* Starter Kit & Stats Preview */}
           <div className="rounded-2xl border border-[#33261D] bg-[#211813] p-4 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold text-[#9A8670]">
+                Touchez une stat pour comprendre son effet
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setGuideTab('classes');
+                }}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#3E2C1F] bg-[#18110D] hover:border-[#E8B54A] px-2 py-1 text-[11px] font-bold text-[#FEF08A] cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                Guide complet
+              </button>
+            </div>
             <div className="grid grid-cols-5 gap-1.5 text-center">
-              {[
-                { label: 'PV', val: previewBrute.stats.hp, color: '#F87171' },
-                { label: 'FOR', val: previewBrute.stats.strength, color: '#FB923C' },
-                { label: 'AGI', val: previewBrute.stats.agility, color: '#4ADE80' },
-                { label: 'VIT', val: previewBrute.stats.speed, color: '#38BDF8' },
-                { label: 'INT', val: previewBrute.stats.intelligence, color: '#C084FC' },
-              ].map((s) => (
-                <div key={s.label} className="rounded-xl bg-[#18110D] border border-[#2E2219] py-2 px-1">
-                  <div className="text-[10px] font-bold text-[#9A8670]">{s.label}</div>
-                  <div className="font-mono-num text-sm font-extrabold" style={{ color: s.color }}>
-                    {s.val}
-                  </div>
-                </div>
-              ))}
+              {(
+                [
+                  { key: 'hp', label: 'PV', val: previewBrute.stats.hp, color: '#F87171' },
+                  { key: 'strength', label: 'FOR', val: previewBrute.stats.strength, color: '#FB923C' },
+                  { key: 'agility', label: 'AGI', val: previewBrute.stats.agility, color: '#4ADE80' },
+                  { key: 'speed', label: 'VIT', val: previewBrute.stats.speed, color: '#38BDF8' },
+                  { key: 'intelligence', label: 'INT', val: previewBrute.stats.intelligence, color: '#C084FC' },
+                ] as const
+              ).map((s) => {
+                const isKeyStat = selectedGuide.keyStats.includes(s.key);
+                const isOpen = selectedStatTip === s.key;
+                return (
+                  <button
+                    key={s.key}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setSelectedStatTip((prev) => (prev === s.key ? null : s.key));
+                    }}
+                    className={`rounded-xl border py-2 px-1 transition-colors cursor-pointer ${
+                      isOpen
+                        ? 'bg-[#2C1F16] border-[#FACC15]'
+                        : isKeyStat
+                        ? 'bg-[#1D1510] border-[#E8B54A]/45'
+                        : 'bg-[#18110D] border-[#2E2219]'
+                    }`}
+                  >
+                    <div className="text-[10px] font-bold text-[#9A8670]">
+                      {s.label}
+                      {isKeyStat ? ' ★' : ''}
+                    </div>
+                    <div className="font-mono-num text-sm font-extrabold" style={{ color: s.color }}>
+                      {s.val}
+                    </div>
+                  </button>
+                );
+              })}
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2 text-xs">
+            {selectedStatTip && (
+              <div className="rounded-xl border border-[#E8B54A]/40 bg-[#18110D] p-2.5 text-xs space-y-1">
+                <div className="font-bold" style={{ color: STAT_GUIDE_BY_KEY[selectedStatTip].color }}>
+                  {STAT_GUIDE_BY_KEY[selectedStatTip].label}
+                </div>
+                <p className="text-[11px] text-[#E6D5BE] leading-snug">
+                  {STAT_GUIDE_BY_KEY[selectedStatTip].summary}
+                </p>
+                <p className="text-[10px] text-[#E8B54A]">
+                  {STAT_GUIDE_BY_KEY[selectedStatTip].bestFor}
+                </p>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 gap-2 text-xs">
               <div className="flex items-center gap-2.5 rounded-xl bg-[#18110D] border border-[#2E2219] p-2.5">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#2A1D14] border border-[#3E2C1F]">
                   <WeaponIconSvg weaponId={selectedOrigin.weapon} size={24} />
@@ -402,9 +461,14 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                   </div>
                 </div>
               </div>
-              <p className="text-[11px] text-[#C8B092] leading-relaxed">
-                {selectedOrigin.description}
-              </p>
+              <div className="rounded-xl bg-[#18110D] border border-[#2E2219] p-2.5 space-y-1 text-[11px] text-[#C8B092] leading-snug">
+                <p>
+                  <strong className="text-[#FAF1E2]">Ressource :</strong> {selectedGuide.resourceName} — {selectedGuide.howToCharge}
+                </p>
+                <p>
+                  <strong className="text-[#FEF08A]">Ultime :</strong> {selectedGuide.ultimateName} — {selectedGuide.ultimateDetail}
+                </p>
+              </div>
             </div>
           </div>
 
@@ -746,6 +810,14 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
           ENTRER DANS L’ARÈNE
         </button>
       </div>
+
+      {guideTab && (
+        <GameGuideModal
+          initialTab={guideTab}
+          highlightClassId={classId}
+          onClose={() => setGuideTab(null)}
+        />
+      )}
     </div>
   );
 };

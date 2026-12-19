@@ -8,6 +8,7 @@ import { CharacterCreator } from './components/CharacterCreator';
 import { ChestModal } from './components/ChestModal';
 import { FureurBadge } from './components/FureurBadge';
 import { FighterCell } from './components/FighterCell';
+import { FighterProfileModal } from './components/FighterProfileModal';
 import { ForgeStudio } from './components/ForgeStudio';
 import { HistoryView } from './components/HistoryView';
 import { MiniGameRewardPayload, MiniGamesView } from './components/MiniGamesView';
@@ -47,7 +48,10 @@ import {
   applyEloDelta,
   computeEloDelta,
   DEFAULT_ELO,
+  fetchFighterById,
   publishBruteSnapshot,
+  recordPvpDefense,
+  snapshotToBrute,
 } from './game/pvpService';
 import {
   AuthUserState,
@@ -116,6 +120,12 @@ export default function App() {
   const [resetName, setResetName] = useState('Kaelen');
   const [resetClassId, setResetClassId] = useState<BuildClassId>('gladiateur');
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const [pendingChallengeId, setPendingChallengeId] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    const raw = new URLSearchParams(window.location.search).get('defi');
+    return raw ? raw.trim().slice(0, 80) : null;
+  });
+  const [directChallengeTarget, setDirectChallengeTarget] = useState<Brute | null>(null);
   const [authUser, setAuthUser] = useState<AuthUserState | null>(null);
   const [authModalReason, setAuthModalReason] = useState<'level5' | 'manual' | null>(null);
   const [pendingLevelUpAfterAuth, setPendingLevelUpAfterAuth] = useState(false);
@@ -211,6 +221,33 @@ export default function App() {
     }, 1500);
     return () => window.clearTimeout(timer);
   }, [save.onboarded, save.player]);
+
+  // Résolution automatique des liens de défi direct (?defi=<fighterId>)
+  useEffect(() => {
+    if (!pendingChallengeId) return;
+    if (save.onboarded === false) {
+      if (screen === 'title') setScreen('onboarding');
+      return;
+    }
+    let cancelled = false;
+    const targetId = pendingChallengeId;
+    setPendingChallengeId(null);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('defi');
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
+    }
+    void fetchFighterById(targetId).then((rec) => {
+      if (cancelled || !rec) return;
+      const targetBrute = snapshotToBrute(rec);
+      if (targetBrute.id === save.player.id) return;
+      setDirectChallengeTarget(targetBrute);
+      setScreen((prev) => (prev === 'title' ? 'arena' : prev));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [pendingChallengeId, save.onboarded, save.player.id, screen]);
 
   // Outil de test local : le paramètre ?niveau= ne se rejoue pas au rechargement
   useEffect(() => {
@@ -416,6 +453,17 @@ export default function App() {
 
       setBattleSummary(finalSummary);
       setPaused(false);
+
+      // Enregistre le combat dans le journal de défenses PvP du défenseur
+      if (opp && !bossDef) {
+        void recordPvpDefense({
+          defender: opp,
+          attacker: save.player,
+          attackerWon: won,
+          attackerEloDelta: eloDelta ?? 0,
+          damageDealtByAttacker: rawSummary.playerDamageDealt,
+        });
+      }
 
       setSave((prev) => {
         const nextStreak = won ? prev.player.streak + 1 : 0;
@@ -1130,6 +1178,20 @@ export default function App() {
             setAuthModalReason(null);
             setPendingLevelUpAfterAuth(false);
           }}
+        />
+      )}
+
+      {directChallengeTarget && (
+        <FighterProfileModal
+          fighter={directChallengeTarget}
+          isDirectChallenge
+          hasFureur={save.fureur.current >= FUREUR_CONFIG.fightCost}
+          onChallenge={(target) => {
+            setDirectChallengeTarget(null);
+            soundEngine.playClick();
+            startBattleAgainst(target);
+          }}
+          onClose={() => setDirectChallengeTarget(null)}
         />
       )}
 

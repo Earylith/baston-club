@@ -1,10 +1,12 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  BookOpen,
   Check,
   Crown,
   Gift,
   Hammer,
   Plus,
+  Share2,
   Shield,
   ShoppingBag,
   Sparkles,
@@ -75,6 +77,9 @@ import {
 import { FUREUR_CONFIG } from '../game/fureur';
 import { BrutePortraitSvg, GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { FureurBadge } from './FureurBadge';
+import { GameGuideModal } from './GameGuideModal';
+import { buildChallengeUrl, publishBruteSnapshot } from '../game/pvpService';
+import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { screenDpr } from '../game/renderQuality';
 import { Btn, Panel, PanelTitle } from './kit';
 
@@ -376,20 +381,35 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   };
 
   const statList: { k: string; label: string; v: number; c: string; hint?: string }[] = [
-    { k: 'hp', label: 'PV', v: effectiveStats.hp, c: '#E05A44' },
-    { k: 'str', label: 'Force', v: effectiveStats.strength, c: '#E8A33A' },
-    { k: 'agi', label: 'Agilité', v: effectiveStats.agility, c: '#4CB672' },
-    { k: 'spd', label: 'Rapidité', v: effectiveStats.speed, c: '#4A9AD8' },
+    { k: 'hp', label: 'PV', v: effectiveStats.hp, c: '#E05A44', hint: STAT_GUIDE_BY_KEY.hp.summary },
+    { k: 'str', label: 'Force', v: effectiveStats.strength, c: '#E8A33A', hint: STAT_GUIDE_BY_KEY.strength.summary },
+    { k: 'agi', label: 'Agilité', v: effectiveStats.agility, c: '#4CB672', hint: STAT_GUIDE_BY_KEY.agility.summary },
+    { k: 'spd', label: 'Rapidité', v: effectiveStats.speed, c: '#4A9AD8', hint: STAT_GUIDE_BY_KEY.speed.summary },
     {
       k: 'int',
       label: 'Intelligence',
       v: effectiveStats.intelligence ?? 0,
       c: '#9B7BF0',
-      hint: combatClass.id === 'arcaniste' ? 'Puissance des sorts et mana' : 'Résistance aux sorts',
+      hint: STAT_GUIDE_BY_KEY.intelligence.summary,
     },
   ];
   const completedDays = dailyReady ? dailyChest.streak % 7 : ((dailyChest.streak - 1) % 7) + 1;
   const [rosterOpen, setRosterOpen] = useState(false);
+  const [guideTab, setGuideTab] = useState<'classes' | 'stats' | null>(null);
+  const [copiedChallenge, setCopiedChallenge] = useState(false);
+
+  const handleShareChallenge = async () => {
+    soundEngine.playClick();
+    void publishBruteSnapshot(brute);
+    const url = buildChallengeUrl(brute.id);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedChallenge(true);
+      setTimeout(() => setCopiedChallenge(false), 2400);
+    } catch {
+      window.prompt('Partagez ce lien de défi à vos amis :', url);
+    }
+  };
 
   return (
     <main
@@ -404,7 +424,37 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             <span style={{ color: combatClass.auraColor }}>{combatClass.name}</span> · niveau {brute.level} · {league.name}
           </p>
         </div>
-        <div className="relative shrink-0" data-testid="roster-bar">
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={handleShareChallenge}
+            data-testid="cell-share-challenge-btn"
+            title="Copier un lien pour défier un ami"
+            className="h-10 px-3 rounded-full bg-[#211813] border border-[#E8B54A]/45 hover:border-[#E8B54A] flex items-center gap-1.5 text-xs font-bold text-[#FEF08A] cursor-pointer"
+          >
+            {copiedChallenge ? (
+              <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
+            ) : (
+              <Share2 className="w-3.5 h-3.5 text-[#E8B54A]" />
+            )}
+            <span className="hidden sm:inline">{copiedChallenge ? 'Lien copié !' : 'Défier un ami'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              soundEngine.playClick();
+              setGuideTab('classes');
+            }}
+            data-testid="cell-guide-btn"
+            title="Guide détaillé des 5 classes et des 5 statistiques"
+            className="h-10 px-3 rounded-full bg-[#211813] border border-[#33261D] hover:border-[#5A4535] flex items-center gap-1.5 text-xs font-semibold text-[#E6D5BE] cursor-pointer"
+          >
+            <BookOpen className="w-3.5 h-3.5 text-[#38BDF8]" />
+            <span className="hidden md:inline">Guide</span>
+          </button>
+
+          <div className="relative" data-testid="roster-bar">
           <button
             type="button"
             aria-expanded={rosterOpen}
@@ -504,6 +554,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
               ) : null}
             </div>
           )}
+          </div>
         </div>
       </header>
 
@@ -650,12 +701,12 @@ export const FighterCell: React.FC<FighterCellProps> = ({
               type="button"
               onClick={() => {
                 soundEngine.playClick();
-                onOpenForge();
+                setGuideTab('classes');
               }}
               className="mt-3 w-full text-left rounded-lg hover:bg-[#2A1F18] -mx-1 px-1 py-1 cursor-pointer"
             >
               <p className="text-sm font-semibold text-[#F3E9D8]">
-                {combatClass.passiveName} <span className="text-[#6B5A48] font-normal">· passif de classe</span>
+                {combatClass.passiveName} <span className="text-[#6B5A48] font-normal">· passif de classe · Voir le guide</span>
               </p>
               <p className="text-xs text-[#A8957D] leading-snug line-clamp-2">{combatClass.passiveDesc}</p>
             </button>
@@ -921,6 +972,14 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             </div>
           </form>
         </div>
+      )}
+
+      {guideTab && (
+        <GameGuideModal
+          initialTab={guideTab}
+          highlightClassId={combatClass.id}
+          onClose={() => setGuideTab(null)}
+        />
       )}
     </main>
   );

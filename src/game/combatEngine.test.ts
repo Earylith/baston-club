@@ -100,6 +100,7 @@ import {
   syncFureur,
 } from './fureur';
 import { pickRicherSave } from './cloudSave';
+import { CLASS_GUIDE, STAT_GUIDE } from './gameGuide';
 import {
   createCharacterInRoster,
   createCustomizedSave,
@@ -109,6 +110,7 @@ import {
 import {
   applyEloDelta,
   bruteToOnlineRecord,
+  buildChallengeUrl,
   computeEloDelta,
   fetchLeaderboard,
   fetchMatchmakingOpponents,
@@ -1509,4 +1511,9 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
   const withThree = createCharacterInRoster(withTwo!, 'Draven', 'gladiateur');
   assert.ok(withThree !== null && withThree!.roster.length === 3);
   assert.equal(createCharacterInRoster(withThree!, 'Torg', 'berserker'), null, 'Roster max is 3 characters');
+
+  // Liens de défi direct et guide complet des 5 classes & 5 statistiques
+  assert.ok(buildChallengeUrl('hero_123').includes('?defi=hero_123'));
+  assert.equal(CLASS_GUIDE.length, 5);
+  assert.equal(STAT_GUIDE.length, 5);
 });

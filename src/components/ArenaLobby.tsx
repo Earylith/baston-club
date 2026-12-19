@@ -5,9 +5,11 @@ import {
   ChevronDown,
   Coins,
   Crown,
+  Eye,
   Globe,
   RefreshCw,
   Search,
+  Share2,
   Shield,
   Sparkles,
   Swords,
@@ -31,14 +33,20 @@ import { soundEngine } from '../game/soundEngine';
 import { ArenaId, BossDef, Brute, FureurState, SkillId, WeaponId } from '../game/types';
 import { formatFureurCountdown, FUREUR_CONFIG, getMsUntilNextFureur } from '../game/fureur';
 import {
+  buildChallengeUrl,
   DEFAULT_ELO,
+  DefenseLogEntry,
+  fetchDefenseLog,
+  fetchFighterById,
   fetchLeaderboard,
   fetchMatchmakingOpponents,
   getLadderTier,
   OnlineFighterRecord,
+  publishBruteSnapshot,
   snapshotToBrute,
 } from '../game/pvpService';
 import { BrutePortraitSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
+import { FighterProfileModal } from './FighterProfileModal';
 import { FureurBadge } from './FureurBadge';
 import { Btn, PanelTitle, Screen, ScreenHeader, SpellGlyph, TabDef, Tabs, useIsDesktop } from './kit';
 
@@ -112,6 +120,59 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
   const [ladderEntries, setLadderEntries] = useState<OnlineFighterRecord[]>([]);
   const [playerRank, setPlayerRank] = useState<number | null>(null);
   const [loadingLadder, setLoadingLadder] = useState(false);
+
+  const [defenses, setDefenses] = useState<DefenseLogEntry[]>([]);
+  const [loadingDefenses, setLoadingDefenses] = useState(false);
+  const [revengeBusyId, setRevengeBusyId] = useState<string | null>(null);
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [inspectedProfile, setInspectedProfile] = useState<{
+    fighter: Brute;
+    rank?: number | null;
+    isSelf?: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoadingDefenses(true);
+    void fetchDefenseLog(player.id, 20).then((rows) => {
+      if (cancelled) return;
+      setDefenses(rows);
+      setLoadingDefenses(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [player.id, refreshNonce]);
+
+  const handleCopyChallengeLink = async () => {
+    soundEngine.playClick();
+    void publishBruteSnapshot(player);
+    const url = buildChallengeUrl(player.id);
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedInvite(true);
+      setTimeout(() => setCopiedInvite(false), 2400);
+    } catch {
+      window.prompt('Partagez ce lien de défi à vos amis :', url);
+    }
+  };
+
+  const handleRevenge = async (entry: DefenseLogEntry) => {
+    soundEngine.playClick();
+    setRevengeBusyId(entry.id);
+    try {
+      const fresh = await fetchFighterById(entry.attackerId);
+      if (fresh) {
+        onChallenge(snapshotToBrute(fresh));
+      } else if (entry.attackerRecord) {
+        onChallenge(snapshotToBrute(entry.attackerRecord));
+      } else {
+        onChallenge(generateRivalBrute(entry.attackerName, entry.attackerLevel, 0, entry.attackerClassId));
+      }
+    } finally {
+      setRevengeBusyId(null);
+    }
+  };
 
   useEffect(() => {
     let cancelled = false;
@@ -223,7 +284,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     onUpdatePlayer({ ...player, favoriteWeapon: weaponId });
   };
 
-  const [view, setView] = useState<'rivals' | 'ladder' | 'champions' | 'name' | 'prep'>('rivals');
+  const [view, setView] = useState<'rivals' | 'ladder' | 'defenses' | 'champions' | 'name' | 'prep'>('rivals');
   const desktop = useIsDesktop();
   const MATCH_HEX: Record<string, string> = { Favorable: '#4ADE80', 'Équilibré': '#E8B54A', 'Défi': '#F2876A', Redoutable: '#F87171' };
   const canFight = !fureur || fureur.current >= FUREUR_CONFIG.fightCost;
@@ -509,39 +570,71 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                 >
                   #{rank}
                 </span>
-                <BrutePortraitSvg
-                  appearance={entry.snapshot.appearance}
-                  equippedGear={entry.snapshot.equippedGear}
-                  size={40}
-                  className="shrink-0"
-                />
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <h3 className="text-sm font-semibold text-[#F3E9D8] truncate">{entry.name}</h3>
-                    {isSelf ? (
-                      <span className="rounded bg-[#E8B54A]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#E8B54A] shrink-0">
-                        Vous
-                      </span>
-                    ) : entry.isRealPlayer ? (
-                      <span className="rounded bg-[#14532D] px-1.5 py-0.5 text-[10px] font-bold text-[#4ADE80] shrink-0">
-                        Joueur
-                      </span>
-                    ) : (
-                      <span className="rounded bg-[#2C211A] px-1.5 py-0.5 text-[10px] font-semibold text-[#9A8670] shrink-0">
-                        Bot
-                      </span>
-                    )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setInspectedProfile({
+                      fighter: isSelf ? player : snapshotToBrute(entry),
+                      rank,
+                      isSelf,
+                    });
+                  }}
+                  className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 text-left cursor-pointer group"
+                  title={`Inspecter le build de ${entry.name}`}
+                >
+                  <BrutePortraitSvg
+                    appearance={entry.snapshot.appearance}
+                    equippedGear={entry.snapshot.equippedGear}
+                    size={40}
+                    className="shrink-0"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5 min-w-0">
+                      <h3 className="text-sm font-semibold text-[#F3E9D8] group-hover:text-[#FEF08A] transition-colors truncate">
+                        {entry.name}
+                      </h3>
+                      {isSelf ? (
+                        <span className="rounded bg-[#E8B54A]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#E8B54A] shrink-0">
+                          Vous
+                        </span>
+                      ) : entry.isRealPlayer ? (
+                        <span className="rounded bg-[#14532D] px-1.5 py-0.5 text-[10px] font-bold text-[#4ADE80] shrink-0">
+                          Joueur
+                        </span>
+                      ) : (
+                        <span className="rounded bg-[#2C211A] px-1.5 py-0.5 text-[10px] font-semibold text-[#9A8670] shrink-0">
+                          Bot
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-[#A8957D] font-mono-num truncate">
+                      {getBruteCombatClass({ originId: entry.originId }).name} · niv. {entry.level} · IP {entry.powerRating} · {entry.wins}V/{entry.losses}D
+                    </p>
                   </div>
-                  <p className="text-[11px] text-[#A8957D] font-mono-num truncate">
-                    {getBruteCombatClass({ originId: entry.originId }).name} · niv. {entry.level} · IP {entry.powerRating} · {entry.wins}V/{entry.losses}D
-                  </p>
-                </div>
+                </button>
                 <div className="text-right shrink-0">
                   <p className="font-mono-num text-sm font-extrabold" style={{ color: tier.color }}>
                     {entry.elo}
                   </p>
                   <p className="text-[10px] font-semibold text-[#9A8670]">{tier.label}</p>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setInspectedProfile({
+                      fighter: isSelf ? player : snapshotToBrute(entry),
+                      rank,
+                      isSelf,
+                    });
+                  }}
+                  aria-label={`Voir le profil de ${entry.name}`}
+                  title="Inspecter le build"
+                  className="h-8 w-8 rounded-lg border border-[#33261D] bg-[#18120E] hover:border-[#E8B54A] text-[#C8B092] hover:text-[#FEF08A] flex items-center justify-center shrink-0 cursor-pointer"
+                >
+                  <Eye className="w-3.5 h-3.5" />
+                </button>
                 {!isSelf &&
                   fightBtn('Défier', () => {
                     soundEngine.playClick();
@@ -555,9 +648,128 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     </div>
   );
 
-  const tabs: TabDef<'rivals' | 'ladder' | 'champions' | 'name' | 'prep'>[] = [
+  const formatAgo = (ts: number) => {
+    const mins = Math.max(1, Math.floor((Date.now() - ts) / 60000));
+    if (mins < 60) return `Il y a ${mins} min`;
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return `Il y a ${hours} h`;
+    return `Il y a ${Math.floor(hours / 24)} j`;
+  };
+
+  const defensesView = (
+    <div className="space-y-2.5" data-testid="arena-defenses">
+      <div className="rounded-xl bg-[#261B14] border border-[#3E2C1F] p-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <p className="font-display text-sm font-extrabold text-[#F3E9D8]">
+            Journal des Défenses PvP
+          </p>
+          <p className="text-xs text-[#A8957D]">
+            Retrouvez les joueurs qui ont défié votre combattant pendant votre absence et prenez votre revanche !
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={handleCopyChallengeLink}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-[#E8B54A]/50 bg-[#18120E] hover:bg-[#2A1D14] px-3 py-1.5 text-xs font-bold text-[#FEF08A] cursor-pointer"
+        >
+          {copiedInvite ? <Check className="w-3.5 h-3.5 text-[#4ADE80]" /> : <Share2 className="w-3.5 h-3.5" />}
+          {copiedInvite ? 'Lien copié !' : 'Défier un ami'}
+        </button>
+      </div>
+
+      {loadingDefenses ? (
+        <p className="text-sm text-[#A8957D] py-6 text-center">Chargement des défenses…</p>
+      ) : defenses.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-[#3E2C1F] bg-[#1B130E] p-6 text-center space-y-2">
+          <Shield className="w-8 h-8 mx-auto text-[#7A6753]" />
+          <p className="font-display text-sm font-bold text-[#E6D5BE]">
+            Aucune attaque reçue pour le moment
+          </p>
+          <p className="text-xs text-[#9A8670] max-w-md mx-auto">
+            Partagez votre lien « Défier un ami » sur Discord ou WhatsApp : chaque combat lancé contre votre combattant apparaîtra ici avec un bouton Revanche !
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {defenses.map((d) => {
+            const cls = getBruteCombatClass({ originId: d.attackerClassId });
+            return (
+              <article
+                key={d.id}
+                className="flex items-center gap-3 p-2.5 sm:p-3 rounded-xl bg-[#211813] border border-[#33261D]"
+              >
+                {d.attackerRecord ? (
+                  <BrutePortraitSvg
+                    appearance={d.attackerRecord.snapshot.appearance}
+                    equippedGear={d.attackerRecord.snapshot.equippedGear}
+                    size={44}
+                    className="shrink-0"
+                  />
+                ) : (
+                  <div className="w-11 h-11 rounded-lg bg-[#18120E] border border-[#33261D] flex items-center justify-center shrink-0">
+                    <User className="w-5 h-5 text-[#9A8670]" />
+                  </div>
+                )}
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="text-sm font-bold text-[#F3E9D8] truncate">{d.attackerName}</span>
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold ${
+                        d.defenderWon
+                          ? 'bg-[#14532D] text-[#4ADE80]'
+                          : 'bg-[#7F1D1D] text-[#FCA5A5]'
+                      }`}
+                    >
+                      {d.defenderWon ? 'Défense réussie' : 'Défaite'}
+                    </span>
+                    <span
+                      className={`font-mono-num text-[11px] font-bold ${
+                        d.eloDeltaDefender >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'
+                      }`}
+                    >
+                      {d.eloDeltaDefender >= 0 ? `+${d.eloDeltaDefender}` : d.eloDeltaDefender} ELO
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#A8957D] font-mono-num truncate">
+                    {cls.name} · niv. {d.attackerLevel} · {d.attackerElo} ELO · {formatAgo(d.timestamp)}
+                  </p>
+                </div>
+
+                {d.attackerRecord && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setInspectedProfile({ fighter: snapshotToBrute(d.attackerRecord!) });
+                    }}
+                    title="Inspecter l'attaquant"
+                    className="h-8 w-8 rounded-lg border border-[#33261D] bg-[#18120E] hover:border-[#E8B54A] text-[#C8B092] hover:text-[#FEF08A] flex items-center justify-center shrink-0 cursor-pointer"
+                  >
+                    <Eye className="w-3.5 h-3.5" />
+                  </button>
+                )}
+
+                {fightBtn(
+                  revengeBusyId === d.id ? '…' : 'Revanche',
+                  () => {
+                    void handleRevenge(d);
+                  },
+                  `Prendre sa revanche contre ${d.attackerName}`,
+                  d.defenderWon ? 'primary' : 'gold'
+                )}
+              </article>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+
+  const tabs: TabDef<'rivals' | 'ladder' | 'defenses' | 'champions' | 'name' | 'prep'>[] = [
     { id: 'rivals', label: desktop ? 'Rivaux du jour' : 'Rivaux' },
     { id: 'ladder', label: 'Classement' },
+    { id: 'defenses', label: defenses.length > 0 ? `Défenses (${defenses.length})` : 'Défenses' },
     { id: 'champions', label: `Champions ${defeatedCount}/${BOSSES.length}` },
     { id: 'name', label: 'Par nom' },
   ];
@@ -572,6 +784,16 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
         right={
           <div className="flex items-center gap-2">
             {fureur && <FureurBadge fureur={fureur} now={nowTick} compact />}
+            <Btn
+              kind="ghost"
+              size="sm"
+              onClick={handleCopyChallengeLink}
+              title="Copier votre lien de défi pour affronter un ami"
+              data-testid="share-challenge-btn"
+            >
+              {copiedInvite ? <Check className="w-4 h-4 text-[#4ADE80]" /> : <Share2 className="w-4 h-4 text-[#E8B54A]" />}
+              <span className="hidden sm:inline">{copiedInvite ? 'Lien copié !' : 'Défier un ami'}</span>
+            </Btn>
             <Btn kind="ghost" size="sm" onClick={handleRefresh} title="Tirer six nouveaux rivaux">
               <RefreshCw className="w-4 h-4" />
               <span className="hidden sm:inline">Nouveaux rivaux</span>
@@ -594,9 +816,10 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
       )}
       <Tabs value={current} onChange={(v) => { soundEngine.playClick(); setView(v); }} tabs={tabs} />
       <div className="flex-1 min-h-0 flex gap-4">
-        <div className="flex-1 min-w-0 min-h-0 lg:overflow-y-auto lg:pr-1 pb-2">
+        <div className="flex-1 min-h-0 min-w-0 lg:overflow-y-auto lg:pr-1 pb-2">
           {current === 'rivals' && rivals}
           {current === 'ladder' && ladder}
+          {current === 'defenses' && defensesView}
           {current === 'champions' && champions}
           {current === 'name' && byName}
           {current === 'prep' && prep}
@@ -608,6 +831,21 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
           </aside>
         )}
       </div>
+
+      {inspectedProfile && (
+        <FighterProfileModal
+          fighter={inspectedProfile.fighter}
+          rank={inspectedProfile.rank}
+          isSelf={inspectedProfile.isSelf}
+          hasFureur={canFight}
+          onChallenge={(target) => {
+            setInspectedProfile(null);
+            soundEngine.playClick();
+            onChallenge(target);
+          }}
+          onClose={() => setInspectedProfile(null)}
+        />
+      )}
     </Screen>
   );
 };

@@ -25,6 +25,25 @@ service cloud.firestore {
 
       allow delete: if request.auth != null
         && resource.data.ownerUid == request.auth.uid;
+
+      // Journal des défenses PvP asynchrones (attaques reçues hors-ligne)
+      match /defenses/{defenseId} {
+        allow read: if true;
+        allow create: if request.resource.data.keys().hasAll([
+            'attackerId',
+            'attackerName',
+            'attackerLevel',
+            'defenderWon',
+            'timestamp'
+          ])
+          && request.resource.data.attackerName is string
+          && request.resource.data.attackerName.size() >= 1
+          && request.resource.data.attackerName.size() <= 24
+          && request.resource.data.attackerLevel is int
+          && request.resource.data.attackerLevel >= 1
+          && request.resource.data.attackerLevel <= 75;
+        allow update, delete: if false;
+      }
     }
 
     // Sauvegarde privée du compte (Google / Email)

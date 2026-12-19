@@ -1,6 +1,8 @@
 import {
+  addDoc,
   collection,
   doc,
+  getDoc,
   getDocs,
   getFirestore,
   limit,
@@ -85,6 +87,31 @@ export interface LeaderboardResult {
   entries: OnlineFighterRecord[];
   playerRank: number | null;
   online: boolean;
+}
+
+export interface DefenseLogEntry {
+  id: string;
+  targetId: string;
+  attackerId: string;
+  attackerName: string;
+  attackerLevel: number;
+  attackerClassId: BuildClassId;
+  attackerElo: number;
+  defenderWon: boolean;
+  eloDeltaDefender: number;
+  damageDealtByAttacker: number;
+  timestamp: number;
+  attackerRecord?: OnlineFighterRecord;
+}
+
+const LOCAL_DEFENSES_KEY = 'baston_club_defenses_v1';
+
+export function buildChallengeUrl(fighterId: string): string {
+  const base =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : 'https://baston-club.vercel.app';
+  return `${base}/?defi=${encodeURIComponent(fighterId)}`;
 }
 
 /* ============================================================================
@@ -401,4 +428,133 @@ export async function fetchLeaderboard(
     playerRank: idx >= 0 ? idx + 1 : null,
     online,
   };
+}
+
+/**
+ * Récupère un combattant précis par son ID (pour les liens de défi direct ?defi=... et les revanches).
+ */
+export async function fetchFighterById(fighterId: string): Promise<OnlineFighterRecord | null> {
+  if (!fighterId) return null;
+  const fb = await ensureFirestore();
+  if (fb) {
+    try {
+      const snap = await getDoc(doc(fb.db, 'fighters', fighterId));
+      if (snap.exists()) {
+        const data = snap.data() as OnlineFighterRecord;
+        if (data && data.snapshot) {
+          return { ...data, id: data.id || snap.id, isRealPlayer: true };
+        }
+      }
+    } catch {
+      // fallback local ci-dessous
+    }
+  }
+  const local = readLocalPool().find((r) => r.id === fighterId);
+  return local ?? null;
+}
+
+function readLocalDefenses(targetId: string): DefenseLogEntry[] {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_DEFENSES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as DefenseLogEntry[];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((d) => d.targetId === targetId);
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalDefense(entry: DefenseLogEntry): void {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_DEFENSES_KEY);
+    const parsed = raw ? (JSON.parse(raw) as DefenseLogEntry[]) : [];
+    const next = [entry, ...(Array.isArray(parsed) ? parsed : [])].slice(0, 60);
+    window.localStorage.setItem(LOCAL_DEFENSES_KEY, JSON.stringify(next));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * Enregistre une attaque PvP dans le journal de défenses du défenseur (Firestore + cache local).
+ */
+export async function recordPvpDefense(params: {
+  defender: Brute;
+  attacker: Brute;
+  attackerWon: boolean;
+  attackerEloDelta: number;
+  damageDealtByAttacker: number;
+}): Promise<boolean> {
+  const { defender, attacker, attackerWon, attackerEloDelta, damageDealtByAttacker } = params;
+  if (!defender.id || !attacker.id || defender.id === attacker.id) return false;
+
+  const fb = await ensureFirestore();
+  const attackerRecord = bruteToOnlineRecord(attacker, fb?.uid ?? 'guest', true);
+  const payload: Omit<DefenseLogEntry, 'id'> = {
+    targetId: defender.id,
+    attackerId: attacker.id,
+    attackerName: attacker.name.slice(0, 24),
+    attackerLevel: Math.max(1, Math.min(75, Math.round(attacker.level))),
+    attackerClassId: getBruteCombatClass(attacker).id,
+    attackerElo: attacker.elo ?? DEFAULT_ELO,
+    defenderWon: !attackerWon,
+    eloDeltaDefender: -attackerEloDelta,
+    damageDealtByAttacker: Math.max(0, Math.round(damageDealtByAttacker)),
+    timestamp: Date.now(),
+    attackerRecord,
+  };
+
+  saveLocalDefense({ ...payload, id: `local_${payload.timestamp}_${attacker.id}` });
+
+  if (!fb || !defender.isRealPlayer) return false;
+  try {
+    const clean = JSON.parse(JSON.stringify(payload));
+    await addDoc(collection(fb.db, 'fighters', defender.id, 'defenses'), clean);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Récupère l'historique des défenses d'un combattant (attaques subies pendant son absence).
+ */
+export async function fetchDefenseLog(
+  fighterId: string,
+  maxCount = 20
+): Promise<DefenseLogEntry[]> {
+  if (!fighterId) return [];
+  const byKey = new Map<string, DefenseLogEntry>();
+
+  const fb = await ensureFirestore();
+  if (fb) {
+    try {
+      const q = query(
+        collection(fb.db, 'fighters', fighterId, 'defenses'),
+        orderBy('timestamp', 'desc'),
+        limit(maxCount)
+      );
+      const snap = await getDocs(q);
+      snap.forEach((d) => {
+        const data = d.data() as Omit<DefenseLogEntry, 'id'>;
+        if (data && data.attackerName) {
+          byKey.set(d.id, { ...data, id: d.id, targetId: fighterId });
+        }
+      });
+    } catch {
+      // fallback local ci-dessous
+    }
+  }
+
+  for (const local of readLocalDefenses(fighterId)) {
+    const dup = Array.from(byKey.values()).some(
+      (x) => x.attackerId === local.attackerId && Math.abs(x.timestamp - local.timestamp) < 4000
+    );
+    if (!dup) byKey.set(local.id, local);
+  }
+
+  return Array.from(byKey.values())
+    .sort((a, b) => b.timestamp - a.timestamp)
+    .slice(0, maxCount);
 }
