@@ -78,7 +78,7 @@ import { FUREUR_CONFIG } from '../game/fureur';
 import { BrutePortraitSvg, GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { FureurBadge } from './FureurBadge';
 import { GameGuideModal } from './GameGuideModal';
-import { buildChallengeUrl, publishBruteSnapshot } from '../game/pvpService';
+import { buildChallengeUrl, DEFAULT_ELO, getLadderTier, publishBruteSnapshot } from '../game/pvpService';
 import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { screenDpr } from '../game/renderQuality';
 import { Btn, Panel, PanelTitle } from './kit';
@@ -102,6 +102,7 @@ interface FighterCellProps {
   onOpenForge: () => void;
   onOpenShop: () => void;
   onGoArena: () => void;
+  onOpenLadder?: () => void;
   onQuickFight: () => void;
   onOpenLevelUp?: () => void;
 }
@@ -137,6 +138,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   onOpenForge,
   onOpenShop,
   onGoArena,
+  onOpenLadder,
   onQuickFight,
   onOpenLevelUp,
 }) => {
@@ -420,8 +422,35 @@ export const FighterCell: React.FC<FighterCellProps> = ({
       {/* En-tête : la brute active, et le sélecteur de brutes */}
       <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
         <div className="min-w-0 flex-1 basis-[170px]">
-          <h1 className="font-display text-xl lg:text-2xl font-extrabold tracking-tight text-[#F3E9D8] leading-tight">{brute.name}</h1>
-          <p className="text-xs lg:text-sm text-[#A8957D] leading-snug">
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="font-display text-xl lg:text-2xl font-extrabold tracking-tight text-[#F3E9D8] leading-tight">{brute.name}</h1>
+            {onOpenLadder && (() => {
+              const elo = brute.elo ?? DEFAULT_ELO;
+              const tier = getLadderTier(elo);
+              return (
+                <button
+                  type="button"
+                  data-testid="cell-ladder-btn"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    onOpenLadder();
+                  }}
+                  title="Ouvrir le classement Ladder Top 50"
+                  className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold transition-colors hover:brightness-110 cursor-pointer"
+                  style={{
+                    borderColor: `${tier.color}66`,
+                    color: tier.color,
+                    backgroundColor: `${tier.color}18`,
+                  }}
+                >
+                  <Trophy className="w-3 h-3 shrink-0" />
+                  <span>{tier.label} · {elo} ELO</span>
+                  <span className="text-[#FAF1E2]/70">→ Ladder</span>
+                </button>
+              );
+            })()}
+          </div>
+          <p className="text-xs lg:text-sm text-[#A8957D] leading-snug mt-0.5">
             <span style={{ color: combatClass.auraColor }}>{combatClass.name}</span> · niveau {brute.level} · {league.name}
           </p>
         </div>

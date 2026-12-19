@@ -10,6 +10,7 @@ import {
   Shield,
   ShoppingBag,
   Swords,
+  Trophy,
   UserCheck,
   Users,
   Volume2,
@@ -23,10 +24,11 @@ import { getXpForNextLevel } from '../game/bruteGenerator';
 import { BrutePortraitSvg } from './BrutePortraitSvg';
 import { FureurBadge } from './FureurBadge';
 
-type NavTarget = 'cell' | 'forge' | 'shop' | 'arena' | 'dojo' | 'minigames' | 'history';
+type NavTarget = 'cell' | 'forge' | 'shop' | 'arena' | 'ladder' | 'dojo' | 'minigames' | 'history';
 
 interface BottomNavProps {
   activeScreen: AppScreen;
+  activeArenaTab?: 'rivals' | 'ladder' | 'defenses';
   muted: boolean;
   musicMuted: boolean;
   chestReady?: boolean;
@@ -51,6 +53,7 @@ interface NavTab {
  */
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeScreen,
+  activeArenaTab = 'rivals',
   muted,
   musicMuted,
   chestReady = false,
@@ -96,11 +99,18 @@ export const BottomNav: React.FC<BottomNavProps> = ({
     { id: 'shop', label: 'Boutique', Icon: ShoppingBag },
   ];
   const extraTabs: NavTab[] = [
+    { id: 'ladder', label: 'Ladder', hint: 'Classement ELO Top 50', Icon: Trophy },
     { id: 'dojo', label: 'Dojo', hint: 'Maître, Padawans & parrainage', Icon: Users },
     { id: 'minigames', label: 'Taverne', hint: 'Mini-jeux et or', Icon: Gamepad2 },
     { id: 'history', label: 'Journal', hint: 'Vos derniers combats', Icon: ScrollText },
   ];
-  const extraActive = extraTabs.some((t) => t.id === activeScreen);
+  const isTabActive = (id: NavTarget) =>
+    id === 'ladder'
+      ? activeScreen === 'arena' && activeArenaTab === 'ladder'
+      : id === 'arena'
+      ? activeScreen === 'arena' && activeArenaTab !== 'ladder'
+      : activeScreen === id;
+  const extraActive = extraTabs.some((t) => isTabActive(t.id));
   const musicOff = musicMuted || muted;
 
   const tabLook = (active: boolean) =>
@@ -110,7 +120,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   const labelLook = 'text-[11px] font-semibold leading-none whitespace-nowrap';
 
   const renderTab = (tab: NavTab, display: string) => {
-    const active = activeScreen === tab.id;
+    const active = isTabActive(tab.id);
     return (
       <button
         key={tab.id}
@@ -257,6 +267,7 @@ export const SideNav: React.FC<SideNavProps> = ({
   onOpenAuth,
   onSignOut,
   activeScreen,
+  activeArenaTab = 'rivals',
   muted,
   musicMuted,
   chestReady = false,
@@ -273,6 +284,7 @@ export const SideNav: React.FC<SideNavProps> = ({
     { id: 'cell', label: 'Cellule', Icon: Shield, dot: chestReady },
     { id: 'forge', label: 'Atelier', Icon: Hammer },
     { id: 'arena', label: 'Arène', Icon: Swords },
+    { id: 'ladder', label: 'Ladder', Icon: Trophy },
     { id: 'dojo', label: 'Dojo', Icon: Users },
     { id: 'shop', label: 'Boutique', Icon: ShoppingBag },
     { id: 'minigames', label: 'Taverne', Icon: Gamepad2 },
@@ -331,7 +343,12 @@ export const SideNav: React.FC<SideNavProps> = ({
 
       <div className="px-3 space-y-0.5 flex-1">
         {tabs.map((tab) => {
-          const active = activeScreen === tab.id;
+          const active =
+            tab.id === 'ladder'
+              ? activeScreen === 'arena' && activeArenaTab === 'ladder'
+              : tab.id === 'arena'
+              ? activeScreen === 'arena' && activeArenaTab !== 'ladder'
+              : activeScreen === tab.id;
           return (
             <button
               key={tab.id}

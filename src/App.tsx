@@ -117,6 +117,7 @@ export default function App() {
   });
 
   const [activeOpponent, setActiveOpponent] = useState<Brute | null>(null);
+  const [arenaInitialTab, setArenaInitialTab] = useState<'rivals' | 'ladder' | 'defenses'>('rivals');
   const [battleArenaId, setBattleArenaId] = useState<ArenaId>(() => loadSaveData().selectedArena);
   const [battleSeed, setBattleSeed] = useState<number>(1);
   const [paused, setPaused] = useState(false);
@@ -1089,10 +1090,19 @@ export default function App() {
           onOpenAuth={() => setAuthModalReason('manual')}
           onSignOut={handleSignOut}
           activeScreen={screen}
+          activeArenaTab={arenaInitialTab}
           muted={save.muted}
           musicMuted={save.musicMuted}
           chestReady={chestReady}
-          onNavigate={(target) => setScreen(target)}
+          onNavigate={(target) => {
+            if (target === 'ladder') {
+              setArenaInitialTab('ladder');
+              setScreen('arena');
+            } else {
+              if (target === 'arena') setArenaInitialTab('rivals');
+              setScreen(target);
+            }
+          }}
           onToggleMute={handleToggleMute}
           onToggleMusic={handleToggleMusic}
         />
@@ -1153,6 +1163,12 @@ export default function App() {
             onOpenShop={() => setScreen('shop')}
             onGoArena={() => {
               soundEngine.playClick();
+              setArenaInitialTab('rivals');
+              setScreen('arena');
+            }}
+            onOpenLadder={() => {
+              soundEngine.playClick();
+              setArenaInitialTab('ladder');
               setScreen('arena');
             }}
             onQuickFight={handleQuickFight}
@@ -1170,6 +1186,7 @@ export default function App() {
             }}
             onGoArena={() => {
               soundEngine.playClick();
+              setArenaInitialTab('rivals');
               setScreen('arena');
             }}
             onRequestReset={handleOpenResetModal}
@@ -1190,6 +1207,7 @@ export default function App() {
             }}
             onGoArena={() => {
               soundEngine.playClick();
+              setArenaInitialTab('rivals');
               setScreen('arena');
             }}
           />
@@ -1199,6 +1217,7 @@ export default function App() {
           <ArenaLobby
             player={save.player}
             selectedArena={save.selectedArena}
+            initialTab={arenaInitialTab}
             fureur={save.fureur}
             nowTick={nowTick}
             onSelectArena={handleSelectArena}
@@ -1234,6 +1253,7 @@ export default function App() {
             onRematchRival={startBattleAgainst}
             onGoArena={() => {
               soundEngine.playClick();
+              setArenaInitialTab('rivals');
               setScreen('arena');
             }}
           />
@@ -1243,10 +1263,19 @@ export default function App() {
       <div className="lg:hidden">
         <BottomNav
           activeScreen={screen}
+          activeArenaTab={arenaInitialTab}
           muted={save.muted}
           musicMuted={save.musicMuted}
           chestReady={chestReady}
-          onNavigate={(target) => setScreen(target)}
+          onNavigate={(target) => {
+            if (target === 'ladder') {
+              setArenaInitialTab('ladder');
+              setScreen('arena');
+            } else {
+              if (target === 'arena') setArenaInitialTab('rivals');
+              setScreen(target);
+            }
+          }}
           onToggleMute={handleToggleMute}
           onToggleMusic={handleToggleMusic}
         />

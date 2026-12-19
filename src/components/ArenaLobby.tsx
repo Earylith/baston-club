@@ -53,6 +53,7 @@ import { Btn, PanelTitle, Screen, ScreenHeader, SpellGlyph, TabDef, Tabs, useIsD
 interface ArenaLobbyProps {
   player: Brute;
   selectedArena: ArenaId;
+  initialTab?: 'rivals' | 'ladder' | 'defenses';
   fureur?: FureurState;
   nowTick?: number;
   onSelectArena: (arenaId: ArenaId) => void;
@@ -90,6 +91,7 @@ const SUMMARY_RESET = 'list-none [&::-webkit-details-marker]:hidden cursor-point
 export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
   player,
   selectedArena,
+  initialTab = 'rivals',
   fureur,
   nowTick = Date.now(),
   onSelectArena,
@@ -284,7 +286,10 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     onUpdatePlayer({ ...player, favoriteWeapon: weaponId });
   };
 
-  const [view, setView] = useState<'rivals' | 'ladder' | 'defenses' | 'champions' | 'name' | 'prep'>('rivals');
+  const [view, setView] = useState<'rivals' | 'ladder' | 'defenses' | 'champions' | 'name' | 'prep'>(initialTab);
+  useEffect(() => {
+    setView(initialTab);
+  }, [initialTab]);
   const desktop = useIsDesktop();
   const MATCH_HEX: Record<string, string> = { Favorable: '#4ADE80', 'Équilibré': '#E8B54A', 'Défi': '#F2876A', Redoutable: '#F87171' };
   const canFight = !fureur || fureur.current >= FUREUR_CONFIG.fightCost;
