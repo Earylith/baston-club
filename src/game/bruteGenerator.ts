@@ -1,3 +1,4 @@
+import { getStatAffinity } from './statAffinity';
 import {
   ACCESSORY_STYLES,
   BEARD_STYLES,
@@ -121,16 +122,24 @@ export function getLeagueForLevel(level: number): LeagueDef {
   return current;
 }
 
-export function getTrainingCost(stat: keyof BruteStats, currentVal: number): number {
-  if (stat === 'hp') {
-    return Math.round(35 + Math.max(0, currentVal - 75) * 1.4);
-  }
-  return Math.round(40 + Math.max(0, currentVal - 4) * 14);
+export function getTrainingCost(
+  stat: keyof BruteStats,
+  currentVal: number,
+  classId?: BuildClassId
+): number {
+  const raw =
+    stat === 'hp'
+      ? 35 + Math.max(0, currentVal - 75) * 1.4
+      : 40 + Math.max(0, currentVal - 4) * 14;
+  if (!classId) return Math.round(raw);
+  const mult = getStatAffinity(classId, stat).trainingCostMult;
+  return Math.max(20, Math.round((raw * mult) / 5) * 5);
 }
 
 export function trainBruteStat(brute: Brute, stat: keyof BruteStats): Brute | null {
   if (getRemainingTrainingForLevel(brute) <= 0) return null;
-  const cost = getTrainingCost(stat, brute.stats[stat]);
+  const classId = getBruteCombatClass(brute).id;
+  const cost = getTrainingCost(stat, brute.stats[stat], classId);
   if (brute.gold < cost) return null;
   const delta = stat === 'hp' ? 10 : 1;
   return {
@@ -859,18 +868,27 @@ export function getLevelBaseGrowth(brute: Brute, nextLevel: number): Partial<Bru
   return { hp: LEVEL_UP_TUNING.baseHp + (LEVEL_UP_TUNING.classHp[cls] ?? 0), [laggingStat(brute)]: pts };
 }
 
-/** Carte Entraînement une fois la caractéristique choisie. */
-export function makeTrainingChoice(nextLevel: number, stat: TrainStat): LevelUpChoice {
+/** Carte Entraînement une fois la caractéristique choisie (+1 pt bonus si stat ★ Optimisée pour la classe). */
+export function makeTrainingChoice(
+  nextLevel: number,
+  stat: TrainStat,
+  classId?: BuildClassId
+): LevelUpChoice {
   const meta = TRAIN_STATS.find((t) => t.stat === stat)!;
+  const affinity = classId ? getStatAffinity(classId, stat) : null;
+  const pts = getTrainingPoints(nextLevel) + (affinity?.levelUpBonusPts ?? 0);
   return {
     id: `lvl_${nextLevel}_train_${stat}`,
     kind: 'train',
     title: `Entraînement · ${meta.label}`,
-    subtitle: stat === 'hp' ? 'Endurance : plus de points de vie.' : `+${getTrainingPoints(nextLevel)} en ${meta.label}.`,
+    subtitle:
+      stat === 'hp'
+        ? `Endurance : +${pts * LEVEL_UP_TUNING.trainHpPerPoint} PV${affinity?.levelUpBonusPts ? ' (affinité de classe !)' : ''}.`
+        : `+${pts} en ${meta.label}${affinity?.levelUpBonusPts ? ' (affinité de classe !)' : ''}.`,
     statDeltas:
       stat === 'hp'
-        ? { hp: getTrainingPoints(nextLevel) * LEVEL_UP_TUNING.trainHpPerPoint }
-        : { [stat]: getTrainingPoints(nextLevel) },
+        ? { hp: pts * LEVEL_UP_TUNING.trainHpPerPoint }
+        : { [stat]: pts },
   };
 }
 

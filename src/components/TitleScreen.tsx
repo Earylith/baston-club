@@ -600,7 +600,8 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               À quoi sert chaque statistique ?
             </h2>
             <p className="mt-2 text-sm text-[#C8B092]">
-              Chaque point gagné au niveau, à l’entraînement ou sur votre équipement transforme directement votre façon de combattre.
+              <strong>Toutes les 5 stats sont accessibles à toutes les classes</strong> pour un vrai theory-building ! Les stats{' '}
+              <span className="text-[#4ADE80] font-bold">★ Optimisées</span> de votre classe montent plus vite (+1 pt bonus au niveau, -15 % Or au Camp), mais rien ne vous empêche de créer un Gladiateur anti-mage (INT) ou un Mage-Tank (PV).
             </p>
           </div>
 

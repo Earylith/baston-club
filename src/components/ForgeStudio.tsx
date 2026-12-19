@@ -73,6 +73,7 @@ import {
   getWeaponMasteryBonuses,
   MAX_MASTERY_RANK,
 } from '../game/weaponMastery';
+import { getStatAffinity } from '../game/statAffinity';
 import {
   Brute,
   BruteAppearance,
@@ -955,29 +956,39 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
               <div className="rounded-xl border border-[#33261D] bg-[#211813] overflow-hidden">
                 {(
                   [
-                    { key: 'hp' as const, label: 'Points de vie', gain: '+10', eff: effectiveStats.hp, base: brute.stats.hp, color: '#E2553B', hint: 'Tenir plus longtemps' },
-                    { key: 'strength' as const, label: 'Force', gain: '+1', eff: effectiveStats.strength, base: brute.stats.strength, color: '#F08A3C', hint: 'Dégâts des armes, brise-garde' },
-                    { key: 'agility' as const, label: 'Agilité', gain: '+1', eff: effectiveStats.agility, base: brute.stats.agility, color: '#4CC38A', hint: 'Esquive, parade, critiques' },
-                    { key: 'speed' as const, label: 'Rapidité', gain: '+1', eff: effectiveStats.speed, base: brute.stats.speed, color: '#5B9BE0', hint: 'Initiative, attaques en plus' },
-                    { key: 'intelligence' as const, label: 'Intelligence', gain: '+1', eff: effectiveStats.intelligence, base: brute.stats.intelligence, color: '#B48CF0', hint: 'Dégâts des sorts, mana ou énergie' },
+                    { key: 'hp' as const, label: 'Points de vie', gain: '+10', eff: effectiveStats.hp, base: brute.stats.hp, color: '#E2553B' },
+                    { key: 'strength' as const, label: 'Force', gain: '+1', eff: effectiveStats.strength, base: brute.stats.strength, color: '#F08A3C' },
+                    { key: 'agility' as const, label: 'Agilité', gain: '+1', eff: effectiveStats.agility, base: brute.stats.agility, color: '#4CC38A' },
+                    { key: 'speed' as const, label: 'Rapidité', gain: '+1', eff: effectiveStats.speed, base: brute.stats.speed, color: '#5B9BE0' },
+                    { key: 'intelligence' as const, label: 'Intelligence', gain: '+1', eff: effectiveStats.intelligence, base: brute.stats.intelligence, color: '#B48CF0' },
                   ] as const
                 ).map((item, idx) => {
-                  const cost = getTrainingCost(item.key, item.base);
+                  const aff = getStatAffinity(combatClass.id, item.key);
+                  const cost = getTrainingCost(item.key, item.base, combatClass.id);
                   const canAfford = brute.gold >= cost && remainingTraining > 0;
                   return (
                     <div key={item.key} className={`flex items-center gap-3 px-3 py-2.5 ${idx % 2 ? 'bg-[#1C1511]' : ''}`}>
                       <span className="w-1 self-stretch rounded-full" style={{ backgroundColor: item.color }} />
                       <div className="flex-1 min-w-0">
-                        <div className="text-[13px] font-semibold text-[#F3E9D8]">{item.label}</div>
-                        <div className="text-[11px] text-[#8A765F] truncate">{item.hint}</div>
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <span className="text-[13px] font-semibold text-[#F3E9D8]">{item.label}</span>
+                          <span
+                            className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[#140F0B] border border-[#2E2219]"
+                            style={{ color: aff.color }}
+                          >
+                            {aff.badge}
+                            {aff.tier === 'optimal' ? ' · -15% Or' : ''}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#A8957D] leading-snug mt-0.5">{aff.buildTip}</div>
                       </div>
-                      <span className="font-mono-num text-lg font-semibold w-14 text-right" style={{ color: item.color }}>{item.eff}</span>
+                      <span className="font-mono-num text-lg font-semibold w-12 text-right shrink-0" style={{ color: item.color }}>{item.eff}</span>
                       <button
                         type="button"
                         disabled={!canAfford}
                         onClick={() => handleTrainStat(item.key, item.label)}
                         data-testid={`train-${item.key}`}
-                        className={`h-9 min-w-[118px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-between gap-2 ${
+                        className={`h-9 min-w-[112px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-between gap-2 shrink-0 ${
                           canAfford
                             ? 'comic-btn bg-[#2A1F18] border-[#4A3828] text-[#F3E9D8] hover:bg-[#33261D] cursor-pointer'
                             : 'bg-transparent border-[#2A1F18] text-[#6E5A47] cursor-not-allowed'

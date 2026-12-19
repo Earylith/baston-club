@@ -12,8 +12,10 @@ import {
   getLeagueForLevel,
   getTrainingCost,
   getXpForNextLevel,
+  makeTrainingChoice,
   trainBruteStat,
 } from './bruteGenerator';
+import { getStatAffinity } from './statAffinity';
 import {
   canClassUseItem,
   COMBAT_CAPS,
@@ -169,7 +171,7 @@ test('league progression and gold stat training work accurately', () => {
 
   const b = createStarterBrute('Forgeron', 101);
   b.gold = 200;
-  const cost = getTrainingCost('strength', b.stats.strength);
+  const cost = getTrainingCost('strength', b.stats.strength, b.originId);
   const trained = trainBruteStat(b, 'strength');
   assert.ok(trained !== null);
   assert.equal(trained!.stats.strength, b.stats.strength + 1);
@@ -1550,4 +1552,24 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
     countClaimableDojoRewards([samplePadawan], [getMilestoneClaimKey('pad_1', 'recrutement')]),
     2
   );
+
+  // Theory-building libre + Affinités de classe : toutes les 5 stats entraînables, stats ★ Optimisées moins chères & +1 pt au niveau
+  assert.equal(getStatAffinity('gladiateur', 'strength').tier, 'optimal');
+  assert.equal(getStatAffinity('gladiateur', 'intelligence').tier, 'hybrid');
+  assert.equal(getStatAffinity('arcaniste', 'intelligence').tier, 'optimal');
+  assert.ok(
+    getTrainingCost('strength', 12, 'gladiateur') < getTrainingCost('intelligence', 12, 'gladiateur')
+  );
+  assert.ok(
+    getTrainingCost('intelligence', 12, 'arcaniste') < getTrainingCost('strength', 12, 'arcaniste')
+  );
+  const gladStrChoice = makeTrainingChoice(5, 'strength', 'gladiateur');
+  const gladIntChoice = makeTrainingChoice(5, 'intelligence', 'gladiateur');
+  assert.equal((gladStrChoice.statDeltas.strength ?? 0) - (gladIntChoice.statDeltas.intelligence ?? 0), 1);
+
+  // Un Gladiateur peut quand même entraîner son Intelligence (build Paladin hybride)
+  const hybridGlad = createStarterBrute('PaladinHybride', 777, 'gladiateur');
+  hybridGlad.gold = 500;
+  const trainedInt = trainBruteStat(hybridGlad, 'intelligence');
+  assert.ok(trainedInt !== null && trainedInt!.stats.intelligence === hybridGlad.stats.intelligence + 1);
 });

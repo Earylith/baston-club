@@ -15,6 +15,7 @@ import { getGearSetForItem } from '../game/gearSets';
 import { soundEngine } from '../game/soundEngine';
 import { findTalentNode } from '../game/talents';
 import { getMasteryProgress, getMasteryRankFromXp, getMasteryXp } from '../game/weaponMastery';
+import { getStatAffinity } from '../game/statAffinity';
 import { Brute, CombatSummary, FureurState, LevelUpChoice, Rarity } from '../game/types';
 import { formatFureurCountdown, FUREUR_CONFIG, getMsUntilNextFureur } from '../game/fureur';
 import { GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
@@ -539,28 +540,42 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, ch
           </p>
         </div>
 
-        {/* Entraînement : la caractéristique au choix */}
+        {/* Entraînement : les 5 caractéristiques libres avec affinités de classe */}
         <section className="rounded-2xl bg-[#241A15] p-3.5 sm:p-4 text-[#FAF1E2] space-y-2.5">
-          <div className="flex items-baseline justify-between gap-2">
-            <h3 className="font-display text-base font-extrabold">Entraînement</h3>
-            <span className="text-[11px] text-[#C8B092]">+{pts} points dans une caractéristique</span>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h3 className="font-display text-base font-extrabold">Entraînement libre (Theory-Building)</h3>
+            <span className="text-[11px] text-[#C8B092]">
+              ★ Optimisée = <strong className="text-[#4ADE80]">+1 pt bonus</strong> · ○ Hybride = build libre
+            </span>
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
             {TRAIN_STATS.map((s) => {
-              const c = makeTrainingChoice(nextLevel, s.stat);
-              const gain = s.stat === 'hp' ? `+${c.statDeltas.hp} PV` : `+${pts}`;
+              const classId = getBruteCombatClass(brute).id;
+              const aff = getStatAffinity(classId, s.stat);
+              const c = makeTrainingChoice(nextLevel, s.stat, classId);
+              const statGain = c.statDeltas[s.stat] ?? pts;
+              const gain = s.stat === 'hp' ? `+${c.statDeltas.hp} PV` : `+${statGain}`;
               return (
                 <button
                   key={s.stat}
                   type="button"
                   data-testid={`levelup-train-${s.stat}`}
+                  title={aff.buildTip}
                   onClick={() => onPick(c)}
-                  className={`min-h-[52px] rounded-xl bg-[#FAF1E2] hover:bg-white text-[#1E130D] px-3 py-2 text-left cursor-pointer active:translate-y-[2px] transition-transform ${
-                    s.stat === 'hp' ? 'col-span-2 sm:col-span-1' : ''
-                  }`}
+                  className={`min-h-[64px] rounded-xl bg-[#FAF1E2] hover:bg-white text-[#1E130D] px-2.5 py-2 text-left cursor-pointer active:translate-y-[2px] transition-transform border-2 ${
+                    aff.tier === 'optimal' ? 'border-[#15803D]' : 'border-transparent'
+                  } ${s.stat === 'hp' ? 'col-span-2 sm:col-span-1' : ''}`}
                 >
-                  <span className="block font-display text-sm font-extrabold">{s.label}</span>
-                  <span className="block font-mono-num text-xs font-bold text-[#15803D]">
+                  <span className="flex items-center justify-between gap-1">
+                    <span className="font-display text-sm font-extrabold">{s.label}</span>
+                    <span
+                      className="text-[9px] font-extrabold rounded px-1 py-0.5 bg-[#241A15]"
+                      style={{ color: aff.color }}
+                    >
+                      {aff.shortBadge}
+                    </span>
+                  </span>
+                  <span className="block font-mono-num text-xs font-bold text-[#15803D] mt-0.5">
                     {gain} <span className="text-[#8A6F55]">({brute.stats[s.stat]})</span>
                   </span>
                 </button>
