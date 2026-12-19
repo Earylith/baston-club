@@ -80,7 +80,7 @@ import { FUREUR_CONFIG } from '../game/fureur';
 import { BrutePortraitSvg, GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { FureurBadge } from './FureurBadge';
 import { GameGuideModal } from './GameGuideModal';
-import { buildChallengeUrl, DEFAULT_ELO, getLadderTier, publishBruteSnapshot } from '../game/pvpService';
+import { buildChallengeUrl, checkPseudoAvailability, DEFAULT_ELO, getLadderTier, publishBruteSnapshot } from '../game/pvpService';
 import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { screenDpr } from '../game/renderQuality';
 import { Btn, Panel, PanelTitle } from './kit';
@@ -152,6 +152,8 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   const [questFilter, setQuestFilter] = useState<QuestFilter>('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newName, setNewName] = useState('');
+  const [createNameError, setCreateNameError] = useState<string | null>(null);
+  const [creatingChar, setCreatingChar] = useState(false);
   const [selectedStatKey, setSelectedStatKey] = useState<string | null>(null);
   const [newClassId, setNewClassId] = useState<BuildClassId>('arcaniste');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -396,13 +398,29 @@ export const FighterCell: React.FC<FighterCellProps> = ({
     document.getElementById(`cell-tab-${ids[next]}`)?.focus();
   };
 
-  const handleConfirmCreate = (e: React.FormEvent) => {
+  const handleConfirmCreate = async (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = newName.trim().slice(0, 12) || COMBAT_CLASSES[newClassId].name;
+    if (creatingChar) return;
+    const cleaned = newName.trim().slice(0, 12);
+    if (cleaned.length < 2) {
+      setCreateNameError('Choisissez un pseudo unique (2 à 12 caractères).');
+      return;
+    }
+    setCreatingChar(true);
+    setCreateNameError(null);
+    const check = await checkPseudoAvailability(cleaned, {
+      localRoster: roster.map((s) => ({ id: s.brute.id, name: s.brute.name })),
+    });
+    setCreatingChar(false);
+    if (!check.available) {
+      setCreateNameError(check.reason ?? 'Ce pseudo est déjà pris.');
+      return;
+    }
     soundEngine.unlock();
     soundEngine.playQuestClaim();
     onCreateCharacter(cleaned, newClassId);
     setNewName('');
+    setCreateNameError(null);
     setShowCreateModal(false);
   };
 
@@ -1097,11 +1115,17 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                   id="new-char-name"
                   type="text"
                   value={newName}
-                  onChange={(e) => setNewName(e.target.value)}
+                  onChange={(e) => {
+                    setNewName(e.target.value);
+                    if (createNameError) setCreateNameError(null);
+                  }}
                   placeholder={`Ex. ${COMBAT_CLASSES[newClassId].name} d’Or`}
                   maxLength={12}
                   className="w-full min-h-[40px] rounded-xl bg-[#FFFDF8] border border-[#2A1C14] px-3 text-sm font-bold text-[#1E130D] focus:outline-none focus:ring-2 focus:ring-[#D94126]"
                 />
+                {createNameError && (
+                  <p className="mt-1 text-xs font-bold text-[#F87171]">{createNameError}</p>
+                )}
               </div>
 
               <div className="space-y-1.5">

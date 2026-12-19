@@ -31,6 +31,7 @@ import {
 import { COMBAT_CLASSES } from '../game/balance';
 import { CLASS_GUIDE_BY_ID, STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { createStarterBrute, randomAppearance } from '../game/bruteGenerator';
+import { checkPseudoAvailability } from '../game/pvpService';
 import { drawSlashArc, FighterPose } from '../game/fighterArt';
 import { drawBruteFrontInk } from '../game/ink/front';
 import { screenDpr } from '../game/renderQuality';
@@ -85,6 +86,8 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [nameError, setNameError] = useState('');
+  const [pseudoStatus, setPseudoStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
+  const [submitting, setSubmitting] = useState(false);
   const [classId, setClassId] = useState<BuildClassId>('gladiateur');
   const [tab, setTab] = useState<CreatorTab>('class');
   const [lookSubTab, setLookSubTab] = useState<LookSubTab>('face');
@@ -158,11 +161,49 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
     setNameError('');
   };
 
-  const handleSubmit = (e?: React.FormEvent) => {
+  // Vérification en temps réel de la disponibilité du pseudo (débounced 350 ms)
+  useEffect(() => {
+    const cleaned = name.trim().slice(0, 12);
+    if (cleaned.length < 2) {
+      setPseudoStatus('idle');
+      return;
+    }
+    let cancelled = false;
+    setPseudoStatus('checking');
+    const timer = window.setTimeout(() => {
+      void checkPseudoAvailability(cleaned).then((res) => {
+        if (cancelled) return;
+        if (res.available) {
+          setPseudoStatus('available');
+          setNameError('');
+        } else {
+          setPseudoStatus('taken');
+          setNameError(res.reason ?? 'Ce pseudo est déjà pris.');
+        }
+      });
+    }, 350);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [name]);
+
+  const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
+    if (submitting) return;
     const cleaned = name.trim().slice(0, 12);
     if (cleaned.length < 2) {
       setNameError('Choisissez un pseudo (2 à 12 caractères) avant d’entrer.');
+      nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      window.setTimeout(() => nameInputRef.current?.focus(), 220);
+      return;
+    }
+    setSubmitting(true);
+    const check = await checkPseudoAvailability(cleaned);
+    setSubmitting(false);
+    if (!check.available) {
+      setPseudoStatus('taken');
+      setNameError(check.reason ?? 'Ce pseudo est déjà pris par un autre joueur.');
       nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       window.setTimeout(() => nameInputRef.current?.focus(), 220);
       return;
@@ -565,7 +606,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                 <span>Aléatoire</span>
               </button>
             </div>
-            {nameError && (
+            {nameError ? (
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-[#F87171]">
                 <span>{nameError}</span>
                 <button
@@ -573,10 +614,14 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                   onClick={handleRandomName}
                   className="underline text-[#FEF08A] cursor-pointer"
                 >
-                  Tirer un nom
+                  Tirer un autre nom
                 </button>
               </div>
-            )}
+            ) : pseudoStatus === 'checking' ? (
+              <p className="text-[11px] font-semibold text-[#A8957D]">Vérification de la disponibilité…</p>
+            ) : pseudoStatus === 'available' ? (
+              <p className="text-[11px] font-bold text-[#4ADE80]">✓ Pseudo disponible</p>
+            ) : null}
           </form>
 
           {/* Main Tabs: Classe vs Look */}

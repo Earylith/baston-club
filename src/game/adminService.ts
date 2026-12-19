@@ -15,7 +15,7 @@ import { AuthUserState, getSharedFirebaseApp, getSharedFirebaseAuth } from './au
 import { getBruteCombatClass } from './balance';
 import { awardColoredChest } from './dailyChest';
 import { grantFureur } from './fureur';
-import { DEFAULT_ELO, OnlineFighterRecord } from './pvpService';
+import { DEFAULT_ELO, OnlineFighterRecord, releasePseudo } from './pvpService';
 import { SaveData, syncActiveSlot } from './storage';
 import { ArenaId, Brute, BuildClassId, CombatMode, Rarity } from './types';
 
@@ -316,12 +316,18 @@ export async function adminUpdateFighter(
   }
 }
 
-/** Mode Dieu : supprime un combattant du Ladder / Firestore. */
+/** Mode Dieu : supprime un combattant du Ladder / Firestore (et libère son pseudo). */
 export async function adminDeleteFighter(fighterId: string): Promise<boolean> {
   try {
     const ctx = await getAdminDb();
     if (!ctx) return false;
-    await deleteDoc(doc(ctx.db, 'fighters', fighterId));
+    const ref = doc(ctx.db, 'fighters', fighterId);
+    const snap = await getDoc(ref);
+    const oldName = snap.exists() ? (snap.data() as { name?: string }).name : undefined;
+    await deleteDoc(ref);
+    if (oldName) {
+      void releasePseudo(oldName, fighterId);
+    }
     return true;
   } catch {
     return false;

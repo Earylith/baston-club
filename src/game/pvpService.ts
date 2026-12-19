@@ -1,6 +1,7 @@
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -134,6 +135,161 @@ export function parseChallengeIdFromInput(raw: string): string | null {
     return trimmed;
   }
   return null;
+}
+
+/**
+ * Normalise un pseudo en clé unique insensible à la casse, aux accents et aux espaces superflus.
+ * Ex: "Éarylith " -> "earylith".
+ */
+export function normalizePseudoKey(raw: string): string {
+  return raw
+    .trim()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]/g, '');
+}
+
+let cachedFighterNameIndex: { at: number; map: Map<string, string> } | null = null;
+
+async function getExistingFighterNameMap(db: Firestore): Promise<Map<string, string>> {
+  const now = Date.now();
+  if (cachedFighterNameIndex && now - cachedFighterNameIndex.at < 30000) {
+    return cachedFighterNameIndex.map;
+  }
+  const map = new Map<string, string>();
+  try {
+    const snap = await getDocs(query(collection(db, 'fighters'), limit(350)));
+    snap.forEach((d) => {
+      const data = d.data() as { id?: string; name?: string; isRealPlayer?: boolean };
+      if (!data?.name || data.isRealPlayer === false) return;
+      const key = normalizePseudoKey(data.name);
+      if (key) map.set(key, data.id || d.id);
+    });
+  } catch {
+    // ignore transient network errors
+  }
+  cachedFighterNameIndex = { at: now, map };
+  return map;
+}
+
+/**
+ * Vérifie en temps réel si un pseudo est disponible (unicité insensible à la casse/accents
+ * dans le camp local, dans `usernames/{key}` et parmi les combattants existants dans `fighters`).
+ */
+export async function checkPseudoAvailability(
+  rawName: string,
+  options?: { excludeFighterId?: string; localRoster?: { id: string; name: string }[] }
+): Promise<{ available: boolean; reason?: string }> {
+  const trimmed = rawName.trim();
+  if (trimmed.length < 2) {
+    return { available: false, reason: 'Minimum 2 caractères.' };
+  }
+  if (trimmed.length > 12) {
+    return { available: false, reason: 'Maximum 12 caractères.' };
+  }
+  const key = normalizePseudoKey(trimmed);
+  if (key.length < 2) {
+    return { available: false, reason: 'Utilisez au moins 2 lettres ou chiffres.' };
+  }
+
+  // 1. Vérification dans le camp local du joueur
+  if (options?.localRoster) {
+    const clash = options.localRoster.find(
+      (c) => c.id !== options.excludeFighterId && normalizePseudoKey(c.name) === key
+    );
+    if (clash) {
+      return { available: false, reason: 'Vous avez déjà un combattant avec ce pseudo.' };
+    }
+  }
+
+  // 2. Vérification en ligne Firestore (collection `usernames` + fallback `fighters` historiques)
+  const fb = await ensureFirestore();
+  if (fb) {
+    try {
+      const uSnap = await getDoc(doc(fb.db, 'usernames', key));
+      if (uSnap.exists()) {
+        const data = uSnap.data() as { fighterId?: string };
+        if (!options?.excludeFighterId || data.fighterId !== options.excludeFighterId) {
+          return { available: false, reason: 'Ce pseudo est déjà pris par un autre joueur.' };
+        }
+      }
+      const existing = await getExistingFighterNameMap(fb.db);
+      const ownerFighterId = existing.get(key);
+      if (ownerFighterId && ownerFighterId !== options?.excludeFighterId) {
+        return { available: false, reason: 'Ce pseudo est déjà pris par un autre joueur.' };
+      }
+    } catch {
+      // Si hors-ligne, on vérifie au moins le pool local ci-dessous
+    }
+  }
+
+  // 3. Fallback hors-ligne (pool local)
+  const localClash = readLocalPool().find(
+    (r) =>
+      r.isRealPlayer &&
+      r.id !== options?.excludeFighterId &&
+      normalizePseudoKey(r.name) === key
+  );
+  if (localClash) {
+    return { available: false, reason: 'Ce pseudo est déjà utilisé.' };
+  }
+
+  return { available: true };
+}
+
+/** Réserve un pseudo dans `usernames/{key}` pour empêcher qu'un autre joueur ne le prenne. */
+export async function reservePseudo(rawName: string, fighterId: string): Promise<boolean> {
+  const key = normalizePseudoKey(rawName);
+  const displayName = rawName.trim().slice(0, 12);
+  if (key.length < 2 || !fighterId) return false;
+  const fb = await ensureFirestore();
+  if (!fb) return false;
+  try {
+    const ref = doc(fb.db, 'usernames', key);
+    const snap = await getDoc(ref);
+    if (snap.exists()) {
+      const existing = snap.data() as { fighterId?: string; ownerUid?: string };
+      if (existing.fighterId !== fighterId) return false;
+      // Si c'était réservé en invité et que le joueur est maintenant connecté, on rattache son UID
+      if (existing.ownerUid === 'guest' && fb.uid) {
+        await setDoc(ref, { ownerUid: fb.uid, displayName }, { merge: true });
+      }
+      return true;
+    }
+    await setDoc(ref, {
+      fighterId,
+      ownerUid: fb.uid ?? 'guest',
+      displayName,
+      createdAt: Date.now(),
+    });
+    if (cachedFighterNameIndex) {
+      cachedFighterNameIndex.map.set(key, fighterId);
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** Libère un pseudo dans `usernames/{key}` lors de la suppression d'un combattant. */
+export async function releasePseudo(rawName: string, fighterId: string): Promise<boolean> {
+  const key = normalizePseudoKey(rawName);
+  if (key.length < 2) return false;
+  const fb = await ensureFirestore();
+  if (!fb) return false;
+  try {
+    const ref = doc(fb.db, 'usernames', key);
+    const snap = await getDoc(ref);
+    if (!snap.exists()) return true;
+    const data = snap.data() as { fighterId?: string };
+    if (data.fighterId && data.fighterId !== fighterId) return false;
+    await deleteDoc(ref);
+    cachedFighterNameIndex?.map.delete(key);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /* ============================================================================
@@ -310,6 +466,7 @@ export async function publishBruteSnapshot(brute: Brute): Promise<boolean> {
   try {
     const clean = JSON.parse(JSON.stringify(bruteToOnlineRecord(brute, fb.uid, true))) as OnlineFighterRecord;
     await setDoc(doc(fb.db, 'fighters', clean.id), clean, { merge: true });
+    void reservePseudo(clean.name, clean.id);
     return true;
   } catch {
     return false;

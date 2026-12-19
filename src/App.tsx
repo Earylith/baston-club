@@ -54,6 +54,8 @@ import {
   fetchFighterById,
   publishBruteSnapshot,
   recordPvpDefense,
+  releasePseudo,
+  reservePseudo,
   snapshotToBrute,
 } from './game/pvpService';
 import {
@@ -371,11 +373,22 @@ export default function App() {
   }, []);
 
   const handleCreateCharacter = useCallback((name: string, classId: BuildClassId) => {
-    setSave((prev) => createCharacterInRoster(prev, name, classId) ?? prev);
+    setSave((prev) => {
+      const next = createCharacterInRoster(prev, name, classId);
+      if (!next) return prev;
+      void reservePseudo(next.player.name, next.player.id);
+      return next;
+    });
   }, []);
 
   const handleDeleteCharacter = useCallback((targetId: string) => {
-    setSave((prev) => deleteCharacterFromRoster(prev, targetId));
+    setSave((prev) => {
+      const target = prev.roster.find((s) => s.id === targetId);
+      if (target) {
+        void releasePseudo(target.brute.name, target.brute.id);
+      }
+      return deleteCharacterFromRoster(prev, targetId);
+    });
   }, []);
 
   const handleOpenResetModal = useCallback(() => {
@@ -556,6 +569,7 @@ export default function App() {
         void registerOrSyncPadawan(sponsorMaster.id, boostedPlayer);
         setSponsorMaster(null);
       }
+      void reservePseudo(fresh.player.name, fresh.player.id);
       setSave(fresh);
       setScreen('cell');
     },
@@ -990,8 +1004,9 @@ export default function App() {
       setAuthModalReason(null);
       let updatedBrute = save.player;
       if (chosenPseudo && chosenPseudo.trim().length >= 2) {
-        updatedBrute = { ...save.player, name: chosenPseudo.trim().slice(0, 18) };
+        updatedBrute = { ...save.player, name: chosenPseudo.trim().slice(0, 12) };
         setSave((prev) => syncActiveSlot({ ...prev, player: updatedBrute }));
+        void reservePseudo(updatedBrute.name, updatedBrute.id);
       }
       void publishBruteSnapshot(updatedBrute);
       if (pendingLevelUpAfterAuth) {
@@ -1171,6 +1186,7 @@ export default function App() {
         {authModalReason && (
           <AuthModal
             defaultPseudo={save.player.name}
+            currentFighterId={save.player.id}
             reason={authModalReason}
             onSuccess={handleAuthSuccess}
             onClose={() => {

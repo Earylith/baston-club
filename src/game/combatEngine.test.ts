@@ -136,10 +136,12 @@ import {
   applyEloDelta,
   bruteToOnlineRecord,
   buildChallengeUrl,
+  checkPseudoAvailability,
   computeEloDelta,
   fetchLeaderboard,
   fetchMatchmakingOpponents,
   getLadderTier,
+  normalizePseudoKey,
   parseChallengeIdFromInput,
   snapshotToBrute,
 } from './pvpService';
@@ -1506,7 +1508,7 @@ test('compte requis après le niveau 5 : libre jusqu’au niveau 5 en invité, d
   assert.equal(requiresAccountForNextLevel(20, googleUser), false);
 });
 
-test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', () => {
+test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', async () => {
   // Packs Fureur : 1 pack en Or + 3 packs boutique prêts pour Stripe
   const goldPack = FUREUR_SHOP_PACKS.find((p) => p.currency === 'gold');
   const eurPacks = FUREUR_SHOP_PACKS.filter((p) => p.currency === 'eur');
@@ -1678,6 +1680,23 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
   assert.equal(parseChallengeIdFromInput(chUrl), 'brute_abc123');
   assert.equal(parseChallengeIdFromInput('brute_abc123'), 'brute_abc123');
   assert.equal(parseChallengeIdFromInput('Kaelen'), null);
+
+  // Unicité des pseudos (normalisation sans casse ni accents + rejet des doublons locaux)
+  assert.equal(normalizePseudoKey('  Éarylith  '), 'earylith');
+  assert.equal(normalizePseudoKey('KAELEN'), normalizePseudoKey('kaelen'));
+  const dupLocal = await checkPseudoAvailability('Earylith', {
+    localRoster: [{ id: 'brute_1', name: 'Éarylith' }],
+  });
+  assert.equal(dupLocal.available, false);
+  const selfAllowed = await checkPseudoAvailability('Earylith', {
+    excludeFighterId: 'brute_1',
+    localRoster: [{ id: 'brute_1', name: 'Éarylith' }],
+  });
+  assert.equal(selfAllowed.available, true);
+  const freshOk = await checkPseudoAvailability('Valkyrie99', {
+    localRoster: [{ id: 'brute_1', name: 'Éarylith' }],
+  });
+  assert.equal(freshOk.available, true);
 
   // Sécurité Admin Mode Dieu : seul valentin.joanne33@gmail.com (non anonyme) est autorisé
   assert.equal(ADMIN_EMAIL, 'valentin.joanne33@gmail.com');

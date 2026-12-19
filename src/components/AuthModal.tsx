@@ -7,10 +7,12 @@ import {
   signInWithGoogle,
   signUpWithEmail,
 } from '../game/authService';
+import { checkPseudoAvailability } from '../game/pvpService';
 import { soundEngine } from '../game/soundEngine';
 
 interface AuthModalProps {
   defaultPseudo?: string;
+  currentFighterId?: string;
   reason?: 'level5' | 'manual';
   onSuccess: (user: AuthUserState, chosenPseudo?: string) => void;
   onClose: () => void;
@@ -18,6 +20,7 @@ interface AuthModalProps {
 
 export const AuthModal: React.FC<AuthModalProps> = ({
   defaultPseudo = '',
+  currentFighterId,
   reason = 'manual',
   onSuccess,
   onClose,
@@ -49,6 +52,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setError(null);
     setLoading(true);
 
+    if (mode === 'signup') {
+      const check = await checkPseudoAvailability(pseudo, {
+        excludeFighterId: currentFighterId,
+      });
+      if (!check.available) {
+        setLoading(false);
+        setError(check.reason ?? 'Ce pseudo est déjà pris.');
+        return;
+      }
+    }
+
     const res =
       mode === 'signup'
         ? await signUpWithEmail(pseudo, email, password)
@@ -60,7 +74,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
     soundEngine.playVictory();
-    onSuccess(res.user, mode === 'signup' ? pseudo.trim().slice(0, 18) : undefined);
+    onSuccess(res.user, mode === 'signup' ? pseudo.trim().slice(0, 12) : undefined);
   };
 
   return (
