@@ -46,6 +46,7 @@ import {
   CHEST_TIER_ORDER,
   CHEST_TIERS,
   getChestInventory,
+  getChestPityProgress,
   getDailyChestRarityForDay,
   getNextDailyStreak,
   VICTORY_CHEST_WINS_TARGET,
@@ -378,6 +379,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
 
   const chestInv = getChestInventory(dailyChest);
   const ownedChestTiers = CHEST_TIER_ORDER.filter((rarity) => chestInv[rarity] > 0);
+  const chestPity = getChestPityProgress(dailyChest);
 
   // Onglets de la fiche : flèches gauche/droite, Début, Fin.
   const handleInfoTabKey = (e: React.KeyboardEvent<HTMLButtonElement>) => {
@@ -857,6 +859,27 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                 })}
               </div>
             )}
+            <div className="mt-3 pt-2.5 border-t border-[#33261D]">
+              <div className="flex items-baseline justify-between gap-2 text-[11px]">
+                <span className={chestPity.nextIsGuaranteed ? 'font-bold text-[#FACC15]' : 'text-[#A8957D]'}>
+                  {chestPity.nextIsGuaranteed
+                    ? '✦ Prochain coffre : amélioration garantie !'
+                    : 'Jauge de Chance (amélioration garantie)'}
+                </span>
+                <span className="font-mono-num font-bold text-[#E8B54A]">
+                  {chestPity.current}/{chestPity.target}
+                </span>
+              </div>
+              <div className="mt-1 h-1 rounded-full bg-[#33261D] overflow-hidden">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${Math.round((chestPity.current / chestPity.target) * 100)}%`,
+                    backgroundColor: chestPity.nextIsGuaranteed ? '#FACC15' : '#C084FC',
+                  }}
+                />
+              </div>
+            </div>
           </Panel>
 
           <Panel className="p-4 shrink-0" testId="cell-progression">

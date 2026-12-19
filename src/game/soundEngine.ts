@@ -936,35 +936,75 @@ class SoundEngine {
     });
   }
 
-  public playChestBurst(): void {
+  public playChestDrop(): void {
     const ctx = this.sfxCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    // Golden fanfare burst + shimmering arpeggio
+    // Heavy wooden/iron landing thud
     const sub = ctx.createOscillator();
     const subG = ctx.createGain();
     sub.type = 'sine';
-    sub.frequency.setValueAtTime(140, now);
-    sub.frequency.exponentialRampToValueAtTime(42, now + 0.32);
+    sub.frequency.setValueAtTime(125, now);
+    sub.frequency.exponentialRampToValueAtTime(38, now + 0.18);
     subG.gain.setValueAtTime(0.24, now);
-    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.21);
     sub.connect(subG);
     subG.connect(ctx.destination);
     sub.start(now);
-    sub.stop(now + 0.36);
+    sub.stop(now + 0.22);
 
-    [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98].forEach((freq, i) => {
+    // Metallic clasp clink on settle
+    const clink = ctx.createOscillator();
+    const clinkG = ctx.createGain();
+    clink.type = 'triangle';
+    clink.frequency.setValueAtTime(760, now + 0.03);
+    clink.frequency.exponentialRampToValueAtTime(520, now + 0.11);
+    clinkG.gain.setValueAtTime(0.09, now + 0.03);
+    clinkG.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
+    clink.connect(clinkG);
+    clinkG.connect(ctx.destination);
+    clink.start(now + 0.03);
+    clink.stop(now + 0.13);
+  }
+
+  public playChestBurst(rarity?: string): void {
+    const ctx = this.sfxCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const isGrand = rarity === 'legendaire' || rarity === 'epique';
+
+    // Impact bass drop + lock shatter
+    const sub = ctx.createOscillator();
+    const subG = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(isGrand ? 165 : 140, now);
+    sub.frequency.exponentialRampToValueAtTime(36, now + 0.36);
+    subG.gain.setValueAtTime(isGrand ? 0.28 : 0.23, now);
+    subG.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    sub.connect(subG);
+    subG.connect(ctx.destination);
+    sub.start(now);
+    sub.stop(now + 0.4);
+
+    // Golden fanfare burst + shimmering arpeggio
+    const notes =
+      rarity === 'legendaire'
+        ? [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093, 2637]
+        : rarity === 'epique'
+        ? [493.88, 622.25, 739.99, 987.77, 1244.5, 1479.98, 1975.5]
+        : [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98];
+    notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = i % 2 === 0 ? 'triangle' : 'sine';
-      const t = now + i * 0.055;
+      const t = now + i * (isGrand ? 0.048 : 0.055);
       osc.frequency.setValueAtTime(freq, t);
-      gain.gain.setValueAtTime(0.13, t);
-      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+      gain.gain.setValueAtTime(isGrand ? 0.14 : 0.12, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + (isGrand ? 0.52 : 0.42));
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.44);
+      osc.stop(t + (isGrand ? 0.54 : 0.44));
     });
   }
 
@@ -1063,18 +1103,34 @@ class SoundEngine {
     const ctx = this.sfxCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const base = 320 + step * 140;
-    const osc = ctx.createOscillator();
-    const g = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(base, now);
-    osc.frequency.exponentialRampToValueAtTime(base * 1.45, now + 0.14);
-    g.gain.setValueAtTime(0.16, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-    osc.connect(g);
-    g.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.18);
+    // Impact punch + escalating crystal crack + metallic ring
+    const punch = ctx.createOscillator();
+    const punchG = ctx.createGain();
+    punch.type = 'sine';
+    punch.frequency.setValueAtTime(150 + step * 25, now);
+    punch.frequency.exponentialRampToValueAtTime(46, now + 0.11);
+    punchG.gain.setValueAtTime(0.18, now);
+    punchG.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    punch.connect(punchG);
+    punchG.connect(ctx.destination);
+    punch.start(now);
+    punch.stop(now + 0.14);
+
+    const base = 360 + step * 175;
+    [base, base * 1.5].forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = idx === 0 ? 'triangle' : 'sine';
+      const t = now + idx * 0.025;
+      osc.frequency.setValueAtTime(f, t);
+      osc.frequency.exponentialRampToValueAtTime(f * 1.48, t + 0.15);
+      g.gain.setValueAtTime(idx === 0 ? 0.15 : 0.09, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + 0.2);
+    });
   }
 
   public playChestUpgrade(): void {
@@ -1084,22 +1140,70 @@ class SoundEngine {
     [523.25, 659.25, 783.99, 1046.5, 1318.5, 1567.98, 2093].forEach((f, idx) => {
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
-      osc.type = 'sine';
-      const t = now + idx * 0.05;
+      osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+      const t = now + idx * 0.048;
       osc.frequency.setValueAtTime(f, t);
-      g.gain.setValueAtTime(0.14, t);
-      g.gain.exponentialRampToValueAtTime(0.001, t + 0.35);
+      g.gain.setValueAtTime(0.15, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.38);
       osc.connect(g);
       g.connect(ctx.destination);
       osc.start(t);
-      osc.stop(t + 0.37);
+      osc.stop(t + 0.4);
     });
   }
 
-  public playCardFlip(): void {
+  public playCardFlip(rarity?: string): void {
     const ctx = this.sfxCtx();
     if (!ctx) return;
     const now = ctx.currentTime;
+    if (rarity === 'legendaire') {
+      [659.25, 987.77, 1318.5, 1975.5].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = idx % 2 === 0 ? 'triangle' : 'sine';
+        const t = now + idx * 0.045;
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.14, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.42);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.44);
+      });
+      return;
+    }
+    if (rarity === 'epique') {
+      [587.33, 880, 1174.66].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        const t = now + idx * 0.045;
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.13, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.32);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.34);
+      });
+      return;
+    }
+    if (rarity === 'rare') {
+      [523.25, 1046.5].forEach((f, idx) => {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        const t = now + idx * 0.04;
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.12, t);
+        g.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(t);
+        osc.stop(t + 0.24);
+      });
+      return;
+    }
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     osc.type = 'sine';

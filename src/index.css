@@ -148,6 +148,52 @@ button:focus-visible {
 /* Fiche qui monte du bas (mobile) et petit message de confirmation. */
 @keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
 .sheet-up { animation: sheet-up 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+
+/* Effets 3D & reflets métalliques pour l'ouverture de coffres */
+.chest-card-scene {
+  perspective: 1100px;
+}
+.chest-card-3d {
+  position: relative;
+  width: 100%;
+  min-height: 98px;
+  transform-style: preserve-3d;
+  transition: transform 560ms cubic-bezier(0.22, 1.18, 0.36, 1);
+}
+.chest-card-3d.is-flipped {
+  transform: rotateY(180deg);
+}
+.chest-card-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.chest-card-front {
+  transform: rotateY(180deg);
+}
+
+@keyframes chest-sheen-sweep {
+  0% { transform: translateX(-135%) skewX(-22deg); opacity: 0; }
+  20% { opacity: 0.55; }
+  65% { opacity: 0.45; }
+  100% { transform: translateX(230%) skewX(-22deg); opacity: 0; }
+}
+.chest-sheen::after {
+  content: '';
+  position: absolute;
+  inset: -10%;
+  width: 42%;
+  background: linear-gradient(90deg, transparent, rgba(255, 248, 238, 0.32), transparent);
+  pointer-events: none;
+  animation: chest-sheen-sweep 2.8s ease-in-out infinite;
+}
+
+@keyframes chest-pulse-glow {
+  0%, 100% { opacity: 0.55; transform: scale(0.98); }
+  50% { opacity: 1; transform: scale(1.03); }
+}
+.chest-legendary-pulse {
+  animation: chest-pulse-glow 1.9s ease-in-out infinite;
+}
 @keyframes toast-in { from { transform: translate(-50%, 8px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
 .toast-in { animation: toast-in 180ms ease-out; }
 

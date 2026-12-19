@@ -33,6 +33,7 @@ import {
   awardColoredChest,
   canClaimDailyChest,
   CHEST_TIERS,
+  getChestInventory,
   getChestShopPrice,
   getLocalDateKey,
   getTotalStoredChests,
@@ -101,11 +102,14 @@ import {
 import { WeaponIconSvg } from './components/BrutePortraitSvg';
 
 interface ActiveChestReveal {
+  openId: number;
   title: string;
   subtitle: string;
   isMythic?: boolean;
   chestRarity?: Rarity;
   upgradedFrom?: Rarity;
+  pityTriggered?: boolean;
+  source?: { kind: 'victory' } | { kind: 'colored'; rarity: Rarity };
   rewards: ChestReward[];
 }
 
@@ -723,6 +727,7 @@ export default function App() {
     );
     const cycleDay = ((result.state.streak - 1) % 7) + 1;
     setActiveChestReveal({
+      openId: Date.now() + Math.random(),
       title: result.isMythicDay
         ? 'Coffre Mythique · Jour 7'
         : `Coffre Journalier · Jour ${cycleDay}/7`,
@@ -732,6 +737,7 @@ export default function App() {
       isMythic: result.isMythicDay,
       chestRarity: result.chestRarity,
       upgradedFrom: result.upgradedFrom,
+      pityTriggered: result.pityTriggered,
       rewards: result.rewards,
     });
   }, [save.player, save.dailyChest]);
@@ -749,11 +755,14 @@ export default function App() {
       })
     );
     setActiveChestReveal({
+      openId: Date.now() + Math.random(),
       title: 'Coffre de Gladiateur',
-      subtitle: 'Récompense gagnée après 3 victoires en Arène !',
+      subtitle: `Récompense gagnée après ${VICTORY_CHEST_WINS_TARGET} victoires en Arène !`,
       isMythic: result.chestRarity === 'legendaire',
       chestRarity: result.chestRarity,
       upgradedFrom: result.upgradedFrom,
+      pityTriggered: result.pityTriggered,
+      source: { kind: 'victory' },
       rewards: result.rewards,
     });
   }, [save.player, save.dailyChest]);
@@ -775,11 +784,14 @@ export default function App() {
       );
       const tier = CHEST_TIERS[result.chestRarity];
       setActiveChestReveal({
+        openId: Date.now() + Math.random(),
         title: tier.name,
         subtitle: tier.subtitle,
         isMythic: result.chestRarity === 'legendaire',
         chestRarity: result.chestRarity,
         upgradedFrom: result.upgradedFrom,
+        pityTriggered: result.pityTriggered,
+        source: { kind: 'colored', rarity },
         rewards: result.rewards,
       });
     },
@@ -808,11 +820,13 @@ export default function App() {
       );
       const finalTier = CHEST_TIERS[result.chestRarity];
       setActiveChestReveal({
+        openId: Date.now() + Math.random(),
         title: finalTier.name,
         subtitle: finalTier.subtitle,
         isMythic: result.chestRarity === 'legendaire',
         chestRarity: result.chestRarity,
         upgradedFrom: result.upgradedFrom,
+        pityTriggered: result.pityTriggered,
         rewards: result.rewards,
       });
     },
@@ -1363,17 +1377,41 @@ export default function App() {
         </div>
       )}
 
-      {activeChestReveal && (
-        <ChestModal
-          title={activeChestReveal.title}
-          subtitle={activeChestReveal.subtitle}
-          isMythic={activeChestReveal.isMythic}
-          chestRarity={activeChestReveal.chestRarity}
-          upgradedFrom={activeChestReveal.upgradedFrom}
-          rewards={activeChestReveal.rewards}
-          onClose={() => setActiveChestReveal(null)}
-        />
-      )}
+      {activeChestReveal && (() => {
+        const nextVictoryCount =
+          activeChestReveal.source?.kind === 'victory' ? save.dailyChest.victoryChestsReady : 0;
+        const nextColoredCount =
+          activeChestReveal.source?.kind === 'colored'
+            ? getChestInventory(save.dailyChest)[activeChestReveal.source.rarity]
+            : 0;
+        const nextCount = nextVictoryCount || nextColoredCount;
+        const onOpenNext =
+          activeChestReveal.source?.kind === 'victory' && nextVictoryCount > 0
+            ? handleOpenVictoryChest
+            : activeChestReveal.source?.kind === 'colored' && nextColoredCount > 0
+            ? () => handleOpenColoredChest(activeChestReveal.source!.kind === 'colored' ? activeChestReveal.source!.rarity : 'commun')
+            : undefined;
+        const nextLabel =
+          activeChestReveal.source?.kind === 'colored'
+            ? `Ouvrir ${CHEST_TIERS[activeChestReveal.source.rarity].shortName} (×${nextCount})`
+            : `Ouvrir suivant (×${nextCount})`;
+        return (
+          <ChestModal
+            key={activeChestReveal.openId}
+            title={activeChestReveal.title}
+            subtitle={activeChestReveal.subtitle}
+            isMythic={activeChestReveal.isMythic}
+            chestRarity={activeChestReveal.chestRarity}
+            upgradedFrom={activeChestReveal.upgradedFrom}
+            pityTriggered={activeChestReveal.pityTriggered}
+            rewards={activeChestReveal.rewards}
+            nextCount={nextCount}
+            nextLabel={nextLabel}
+            onOpenNext={onOpenNext}
+            onClose={() => setActiveChestReveal(null)}
+          />
+        );
+      })()}
 
       {authModalReason && (
         <AuthModal

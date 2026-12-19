@@ -85,8 +85,10 @@ import {
   canClaimDailyChest,
   CHEST_TIERS,
   createDefaultDailyChestState,
+  getChestPityProgress,
   getChestShopPrice,
   getDailyChestRarityForDay,
+  MYTHIC_PITY_EVERY,
   openColoredChest,
   openDailyChest,
   openVictoryChest,
@@ -1591,13 +1593,30 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
   const trainedInt = trainBruteStat(hybridGlad, 'intelligence');
   assert.ok(trainedInt !== null && trainedInt!.stats.intelligence === hybridGlad.stats.intelligence + 1);
 
-  // Coffres 5 victoires, coffres quotidiens croissants sur 7 jours & nouveaux défis équilibrés
+  // Coffres 5 victoires, coffres quotidiens croissants sur 7 jours & jauge de chance 10e coffre
   assert.equal(VICTORY_CHEST_WINS_TARGET, 5);
   assert.equal(getDailyChestRarityForDay(1), 'commun');
   assert.equal(getDailyChestRarityForDay(2), 'peu_commun');
   assert.equal(getDailyChestRarityForDay(4), 'rare');
   assert.equal(getDailyChestRarityForDay(6), 'epique');
   assert.equal(getDailyChestRarityForDay(7), 'legendaire');
+
+  // 10e coffre ouvert : amélioration garantie (rare -> epique)
+  const pityHero = createStarterBrute('PityHero', 909, 'gladiateur');
+  const pityState = {
+    ...createDefaultDailyChestState(),
+    totalOpened: MYTHIC_PITY_EVERY - 1,
+    chestInventory: { commun: 0, peu_commun: 0, rare: 1, epique: 0, legendaire: 0 },
+  };
+  assert.equal(getChestPityProgress(pityState).nextIsGuaranteed, true);
+  const pityOpen = openColoredChest(pityHero, pityState, 'rare', {
+    consumeFromInventory: true,
+    seedOverride: 12345,
+  });
+  assert.ok(pityOpen !== null);
+  assert.equal(pityOpen!.pityTriggered, true);
+  assert.equal(pityOpen!.upgradedFrom, 'rare');
+  assert.equal(pityOpen!.chestRarity, 'epique');
   assert.ok(ARENA_QUESTS.length >= 70);
   assert.ok(ARENA_QUESTS.every((q) => q.rewardGold <= 300));
   assert.ok(ARENA_QUESTS.some((q) => q.metric === 'level' && q.target === 75));

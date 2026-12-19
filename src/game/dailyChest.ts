@@ -30,6 +30,22 @@ import {
 
 export const VICTORY_CHEST_WINS_TARGET = 5;
 
+/** Tous les 10 coffres ouverts, le suivant bénéficie d'une Amélioration de rareté garantie (ou bonus d'Éclats si déjà Légendaire). */
+export const MYTHIC_PITY_EVERY = 10;
+
+export function getChestPityProgress(state: DailyChestState): {
+  current: number;
+  target: number;
+  nextIsGuaranteed: boolean;
+} {
+  const current = state.totalOpened % MYTHIC_PITY_EVERY;
+  return {
+    current,
+    target: MYTHIC_PITY_EVERY,
+    nextIsGuaranteed: current === MYTHIC_PITY_EVERY - 1,
+  };
+}
+
 /** Progression croissante sur 7 jours consécutifs (toutes les 24h) : Commun -> Légendaire ! */
 export const DAILY_STREAK_RARITIES: readonly Rarity[] = [
   'commun',
@@ -476,6 +492,7 @@ export function openColoredChest(
   rewards: ChestReward[];
   chestRarity: Rarity;
   upgradedFrom?: Rarity;
+  pityTriggered?: boolean;
 } | null {
   const consume = options?.consumeFromInventory ?? true;
   const isShop = options?.isShopPurchase ?? false;
@@ -487,8 +504,10 @@ export function openColoredChest(
     hashString(`${brute.id}_color_chest_${chestRarity}_${state.totalOpened}_${brute.gold}`);
   const rng = createRng(seed);
 
-  // 16% chance for a surprise rarity upgrade!
-  const didUpgrade = chestRarity !== 'legendaire' && rng() < 0.16;
+  // Jauge de Chance : chaque 10e coffre ouvert garantit une amélioration de rareté !
+  const pityTriggered = (state.totalOpened + 1) % MYTHIC_PITY_EVERY === 0;
+  // 16% chance de surprise normale (ou 100% sur le 10e coffre)
+  const didUpgrade = chestRarity !== 'legendaire' && (pityTriggered || rng() < 0.16);
   const finalRarity = didUpgrade ? getNextRarityTier(chestRarity) : chestRarity;
   const tierDef = CHEST_TIERS[finalRarity];
   const shopPrice = getChestShopPrice(chestRarity, brute.level);
@@ -499,6 +518,11 @@ export function openColoredChest(
     consumables: { ...(brute.consumables ?? {}) },
   };
   const rewards: ChestReward[] = [];
+
+  // Bonus garanti si le 10e coffre était déjà Légendaire : +15 Éclats d'Acier bonus
+  if (pityTriggered && chestRarity === 'legendaire') {
+    workingBrute.shards = (workingBrute.shards ?? 0) + 15;
+  }
 
   // Card 1:
   // - Coffres gagnés (journalier, victoire, butin) : Or + bonus de stat permanent.
@@ -636,6 +660,7 @@ export function openColoredChest(
     rewards,
     chestRarity: finalRarity,
     upgradedFrom: didUpgrade ? chestRarity : undefined,
+    pityTriggered,
   };
 }
 
@@ -654,6 +679,7 @@ export function openDailyChest(
   isMythicDay: boolean;
   chestRarity: Rarity;
   upgradedFrom?: Rarity;
+  pityTriggered?: boolean;
 } | null {
   if (!canClaimDailyChest(state, todayKey)) return null;
 
@@ -682,11 +708,12 @@ export function openDailyChest(
     isMythicDay,
     chestRarity: res.chestRarity,
     upgradedFrom: res.upgradedFrom,
+    pityTriggered: res.pityTriggered,
   };
 }
 
 /**
- * Opens a Gladiator Victory Chest earned every 3 Arena wins.
+ * Opens a Gladiator Victory Chest earned every 5 Arena wins.
  */
 export function openVictoryChest(
   brute: Brute,
@@ -698,6 +725,7 @@ export function openVictoryChest(
   rewards: ChestReward[];
   chestRarity: Rarity;
   upgradedFrom?: Rarity;
+  pityTriggered?: boolean;
 } | null {
   if (state.victoryChestsReady <= 0) return null;
 
@@ -720,5 +748,6 @@ export function openVictoryChest(
     rewards: res.rewards,
     chestRarity: res.chestRarity,
     upgradedFrom: res.upgradedFrom,
+    pityTriggered: res.pityTriggered,
   };
 }
