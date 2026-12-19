@@ -328,7 +328,12 @@ export class CombatSession {
   }
 
   public setPlayerStance(stance: CombatStance): void {
+    const changed = this.left.stance !== stance;
     this.left.stance = stance;
+    // En mode Auto, adapte immédiatement l'intention du prochain tour à la nouvelle posture
+    if (changed && !this.finished) {
+      this.leftIntent = this.rollIntent('left');
+    }
   }
 
   public getConsumedItems(): Partial<Record<ConsumableId, number>> {
@@ -541,8 +546,9 @@ export class CombatSession {
     // Silence : ni spécial ni technique à son prochain tour.
     const silencedNext = r.silencedTurns > 0;
 
-    // Spécial de classe dès qu'il est chargé.
-    if (!silencedNext && r.classCharges >= r.combatClass.specialThreshold && this.rng() < 0.72) {
+    // Spécial de classe dès qu'il est chargé (encore plus prioritaire en posture Offensive).
+    const specialChance = r.stance === 'aggressive' ? 0.92 : r.stance === 'defensive' ? 0.62 : 0.72;
+    if (!silencedNext && r.classCharges >= r.combatClass.specialThreshold && this.rng() < specialChance) {
       return {
         kind: 'spell',
         label: r.combatClass.specialName.split(' ')[0],
@@ -550,16 +556,31 @@ export class CombatSession {
       };
     }
 
+    const potionThreshold = r.stance === 'defensive' ? 0.68 : r.stance === 'aggressive' ? 0.32 : 0.48;
     if (
       r.equippedSpells.includes('potion_tragique') &&
       !r.usedSkills.potion_tragique &&
-      r.hp < r.maxHp * 0.48
+      r.hp < r.maxHp * potionThreshold
     ) {
       return {
         kind: 'spell',
         label: 'Potion',
         detail: 'Va se soigner !',
         skillId: 'potion_tragique',
+      };
+    }
+
+    // En posture Défensive, lève souvent la Garde pour encaisser, contrer et remonter la Posture/Ressource.
+    if (
+      r.stance === 'defensive' &&
+      !r.guardActive &&
+      (r.hp < r.maxHp * 0.92 || r.posture < r.maxPosture * 0.75) &&
+      this.rng() < (r.combatClass.id === 'gladiateur' ? 0.54 : 0.44)
+    ) {
+      return {
+        kind: 'guard',
+        label: 'Garde',
+        detail: 'Posture défensive — utilise la Garde et les contres !',
       };
     }
 
@@ -574,7 +595,14 @@ export class CombatSession {
       };
     }
 
-    if (!r.guardActive && r.hp < r.maxHp * 0.78 && this.rng() < (r.combatClass.id === 'gladiateur' ? 0.32 : 0.18)) {
+    const guardHpThreshold = r.stance === 'aggressive' ? 0.3 : 0.78;
+    const guardChance =
+      r.stance === 'aggressive'
+        ? 0.03
+        : r.combatClass.id === 'gladiateur'
+        ? 0.32
+        : 0.18;
+    if (!r.guardActive && r.hp < r.maxHp * guardHpThreshold && this.rng() < guardChance) {
       return {
         kind: 'guard',
         label: 'Garde',
@@ -582,7 +610,8 @@ export class CombatSession {
       };
     }
 
-    if (r.heavyCooldown === 0 && (opp.guardActive || this.rng() < 0.3)) {
+    const heavyChance = r.stance === 'aggressive' ? 0.58 : r.stance === 'defensive' ? 0.12 : 0.3;
+    if (r.heavyCooldown === 0 && (opp.guardActive || this.rng() < heavyChance)) {
       return {
         kind: 'heavy',
         label: 'Coup Lourd',
@@ -619,35 +648,48 @@ export class CombatSession {
       let w: number;
       switch (spec.ai) {
         case 'heal':
-          w = hp < 0.55 ? 3 : 0;
+          w = hp < (r.stance === 'defensive' ? 0.75 : r.stance === 'aggressive' ? 0.35 : 0.55) ? 3 : 0;
+          if (r.stance === 'defensive') w *= 2.0;
+          else if (r.stance === 'aggressive') w *= 0.4;
           break;
         case 'shield':
           w = (spec.barrier ? r.manaShieldHp > 0 : r.aegisActive) ? 0 : hp < 0.75 ? 1.6 : 0.7;
+          if (r.stance === 'defensive') w *= 2.2;
+          else if (r.stance === 'aggressive') w *= 0.35;
           break;
         case 'control':
           w = opp.stunnedTurns > 0 || opp.nettedTurns > 0 || opp.unstoppableTurns > 0 ? 0 : 1.3;
+          if (r.stance === 'defensive') w *= 1.5;
           break;
         case 'finisher':
           w = oppHp < 0.45 ? 3 : 0.5;
+          if (r.stance === 'aggressive') w *= 1.8;
           break;
         case 'mark':
           w = opp.markedTurns > 0 ? 0 : 1.5;
+          if (r.stance === 'aggressive') w *= 1.5;
           break;
         case 'buff':
           w = r.empowered ? 0 : 0.9;
+          if (r.stance === 'aggressive') w *= 1.6;
           break;
         case 'cleanse':
           w = afflicted ? 1.6 : hp < 0.5 ? 0.6 : 0;
+          if (r.stance === 'defensive') w *= 1.9;
           break;
         case 'disarm':
           w = opp.activeWeapon ? 1.1 : 0.2;
+          if (r.stance === 'defensive') w *= 1.6;
           break;
         case 'tempo':
           // Un tour de plus se prend toujours ; une esquive sert quand le coup adverse menace.
           w = (spec.initiative ?? 0) >= 200 ? 1.2 : opp.rage >= 80 || hp < 0.5 ? 1.1 : 0.35;
+          if (r.stance === 'defensive') w *= 1.5;
           break;
         default:
           w = 1 + spec.cost / 100;
+          if (r.stance === 'aggressive') w *= 1.7;
+          else if (r.stance === 'defensive') w *= 0.65;
       }
       if (w > 0) {
         options.push({ id, w });
@@ -1844,6 +1886,11 @@ export class CombatSession {
         mult *= cls.rangedDmgMult * (1 + attacker.setBonuses.rangedDmgBonus + attacker.talentBonuses.rangedDmgMult);
       }
       mult *= (1 + boost) * this.intPower(attacker) * this.classPower(attacker) * this.spellResistMult(defender) * this.markMult(defender);
+      // Modificateurs de posture (Équilibrée / Offensive / Défensive) appliqués aussi aux sorts & techniques
+      if (attacker.stance === 'aggressive') mult *= 1.15;
+      else if (attacker.stance === 'defensive') mult *= 0.88;
+      if (defender.stance === 'aggressive') mult *= 1.12;
+      else if (defender.stance === 'defensive') mult *= 0.84;
 
       // Garde et dôme de l'Égide : seuls les sorts perforants les ignorent.
       if (underDome && spec.guard !== 'pierce') {

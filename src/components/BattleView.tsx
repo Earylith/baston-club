@@ -1173,7 +1173,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
             </div>
           ) : (
             <p className="px-1 pb-0.5 text-[11px] leading-snug text-[#C8B092]">
-              Mode Auto : votre combattant choisit seul ses actions. Passez en {'«\u00A0Manuel\u00A0»'} pour les choisir vous-même.
+              Mode Auto actif : pilotez votre combattant en direct avec les postures ci-dessus (
+              <strong className="text-[#FAF1E2]">Offensive</strong> = burst &amp; brise-garde ·{' '}
+              <strong className="text-[#FAF1E2]">Défensive</strong> = garde, soins &amp; contres).
             </p>
           )}
         </div>

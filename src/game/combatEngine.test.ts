@@ -1637,4 +1637,37 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
 
   // Les DEUX évoluent -> débloqué !
   assert.equal(canFightOpponent(heroLvUp, rivalLvUp), true);
+
+  // Mode Auto : les postures Offensive / Défensive changent réellement le comportement de l'IA (Garde vs Dégâts/Coups lourds par tour)
+  const measureAutoStance = (stance: 'aggressive' | 'defensive') => {
+    let guards = 0;
+    let heavies = 0;
+    let leftTurns = 0;
+    let totalDmg = 0;
+    for (let seed = 1; seed <= 12; seed++) {
+      const a = generateRivalBrute('AutoGlad', 12, seed, 'gladiateur');
+      const b = generateRivalBrute('AutoBers', 12, seed + 50, 'berserker');
+      const s = new CombatSession(a, b, 'colosseum', 7000 + seed);
+      s.setPlayerStance(stance);
+      const evs = s.runToCompletion();
+      for (const e of evs) {
+        if (e.actor !== 'left' || e.actorIsPet) continue;
+        if (e.comboIndex <= 1) leftTurns++;
+        if (e.type === 'guard') guards++;
+        if (e.type === 'heavy_attack') heavies++;
+        totalDmg += e.damage ?? 0;
+      }
+    }
+    return {
+      guards,
+      guardRate: guards / Math.max(1, leftTurns),
+      heavyRate: heavies / Math.max(1, leftTurns),
+      dmgPerTurn: totalDmg / Math.max(1, leftTurns),
+    };
+  };
+  const aggAuto = measureAutoStance('aggressive');
+  const defAuto = measureAutoStance('defensive');
+  assert.ok(defAuto.guardRate > aggAuto.guardRate * 3, `Defensive guard rate (${defAuto.guardRate.toFixed(2)}) must be >> aggressive (${aggAuto.guardRate.toFixed(2)})`);
+  assert.ok(aggAuto.heavyRate > defAuto.heavyRate, `Aggressive heavy rate (${aggAuto.heavyRate.toFixed(2)}) must exceed defensive (${defAuto.heavyRate.toFixed(2)})`);
+  assert.ok(aggAuto.dmgPerTurn > defAuto.dmgPerTurn * 1.25, `Aggressive dmg/turn (${aggAuto.dmgPerTurn.toFixed(1)}) must exceed defensive (${defAuto.dmgPerTurn.toFixed(1)})`);
 });
