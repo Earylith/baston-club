@@ -24,6 +24,7 @@ import { WeaponIconSvg } from './BrutePortraitSvg';
 
 interface TitleScreenProps {
   playerBrute: Brute;
+  isFirstVisit?: boolean;
   onStart: () => void;
   onOpenCreator: () => void;
   onQuickFight: () => void;
@@ -31,6 +32,7 @@ interface TitleScreenProps {
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
   playerBrute,
+  isFirstVisit = false,
   onStart,
   onOpenCreator,
   onQuickFight,
@@ -348,33 +350,41 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
                 className="comic-btn w-full min-h-[64px] rounded-2xl bg-[#D94126] hover:bg-[#EA4C30] text-[#FFF8EE] px-8 py-3.5 font-display text-2xl sm:text-3xl font-extrabold tracking-wide flex items-center justify-center gap-3 cursor-pointer ring-2 ring-[#FACC15]/70"
               >
                 <Swords className="w-7 h-7 shrink-0" />
-                <span>{hasProgress ? 'JOUER' : 'JOUER'}</span>
+                <span>{isFirstVisit ? 'JOUER' : 'JOUER'}</span>
               </button>
 
-              {hasProgress && (
+              {isFirstVisit ? (
                 <p className="text-xs font-bold text-[#FEF08A] ink-outline-sm">
-                  Reprendre avec {playerBrute.name} · Niveau {playerBrute.level}
+                  Créez votre combattant (pseudo, classe &amp; look) pour démarrer
                 </p>
-              )}
+              ) : (
+                <>
+                  {hasProgress && (
+                    <p className="text-xs font-bold text-[#FEF08A] ink-outline-sm">
+                      Reprendre avec {playerBrute.name} · Niveau {playerBrute.level}
+                    </p>
+                  )}
 
-              <div className="grid grid-cols-2 gap-2.5">
-                <button
-                  type="button"
-                  data-testid="title-creator-btn"
-                  onClick={onOpenCreator}
-                  className="comic-btn min-h-[46px] px-3 rounded-xl bg-[#211813]/95 hover:bg-[#2E2219] border border-[#4A3828] text-[#F3E9D8] font-display text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
-                >
-                  Atelier / Personnage
-                </button>
-                <button
-                  type="button"
-                  onClick={onQuickFight}
-                  className="comic-btn min-h-[46px] px-3 rounded-xl bg-[#211813]/95 hover:bg-[#2E2219] border border-[#4A3828] text-[#F3E9D8] font-display text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
-                >
-                  <Zap className="w-4 h-4 text-[#FACC15]" />
-                  <span>Duel rapide</span>
-                </button>
-              </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      data-testid="title-creator-btn"
+                      onClick={onOpenCreator}
+                      className="comic-btn min-h-[46px] px-3 rounded-xl bg-[#211813]/95 hover:bg-[#2E2219] border border-[#4A3828] text-[#F3E9D8] font-display text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer"
+                    >
+                      Atelier / Personnage
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onQuickFight}
+                      className="comic-btn min-h-[46px] px-3 rounded-xl bg-[#211813]/95 hover:bg-[#2E2219] border border-[#4A3828] text-[#F3E9D8] font-display text-xs sm:text-sm font-bold flex items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer"
+                    >
+                      <Zap className="w-4 h-4 text-[#FACC15]" />
+                      <span>Duel rapide</span>
+                    </button>
+                  </div>
+                </>
+              )}
             </div>
           </div>
 

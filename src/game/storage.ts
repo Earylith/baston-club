@@ -8,6 +8,7 @@ import { getMasteryXp } from './weaponMastery';
 import {
   ArenaId,
   Brute,
+  BruteAppearance,
   BuildClassId,
   CombatMode,
   DailyChestState,
@@ -53,6 +54,8 @@ export interface SaveData {
   muted: boolean;
   musicMuted: boolean;
   speedMultiplier: 1 | 2 | 3;
+  /** Faux tant que le joueur n'a pas encore créé son premier combattant. */
+  onboarded?: boolean;
 }
 
 const DEFAULT_QUEST_PROGRESS: QuestProgress = {
@@ -93,7 +96,8 @@ export function createCharacterSlot(
 
 export function createDefaultSave(
   originId: BuildClassId = 'gladiateur',
-  name = 'Valkor'
+  name = 'Valkor',
+  onboarded = false
 ): SaveData {
   const slot = createCharacterSlot(originId, name);
   return {
@@ -110,7 +114,33 @@ export function createDefaultSave(
     muted: false,
     musicMuted: false,
     speedMultiplier: 1,
+    onboarded,
   };
+}
+
+export function createCustomizedSave(
+  name: string,
+  originId: BuildClassId,
+  appearance: BruteAppearance,
+  prevPrefs?: Pick<SaveData, 'muted' | 'musicMuted' | 'combatMode' | 'speedMultiplier'>
+): SaveData {
+  const cleanedName = name.trim().slice(0, 18) || 'Kaelen';
+  const fresh = createDefaultSave(originId, cleanedName, true);
+  const customizedBrute: Brute = {
+    ...fresh.player,
+    name: cleanedName,
+    appearance: { ...appearance },
+  };
+  fresh.player = customizedBrute;
+  fresh.roster = [{ ...fresh.roster[0], brute: customizedBrute }];
+  if (prevPrefs) {
+    fresh.muted = prevPrefs.muted;
+    fresh.musicMuted = prevPrefs.musicMuted;
+    fresh.combatMode = prevPrefs.combatMode;
+    fresh.speedMultiplier = prevPrefs.speedMultiplier;
+  }
+  saveGameData(fresh);
+  return fresh;
 }
 
 /**
@@ -449,6 +479,7 @@ export function loadSaveData(): SaveData {
       muted: Boolean(parsed.muted),
       musicMuted: Boolean(parsed.musicMuted),
       speedMultiplier: parsed.speedMultiplier === 3 ? 3 : parsed.speedMultiplier === 2 ? 2 : 1,
+      onboarded: parsed.onboarded ?? true,
     };
   } catch {
     return createDefaultSave();
@@ -469,7 +500,7 @@ export function resetSaveData(
   name = 'Valkor',
   prevPrefs?: Pick<SaveData, 'muted' | 'musicMuted' | 'combatMode' | 'speedMultiplier'>
 ): SaveData {
-  const fresh = createDefaultSave(originId, name);
+  const fresh = createDefaultSave(originId, name, true);
   if (prevPrefs) {
     fresh.muted = prevPrefs.muted;
     fresh.musicMuted = prevPrefs.musicMuted;

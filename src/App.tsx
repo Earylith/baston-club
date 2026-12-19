@@ -4,6 +4,7 @@ import { AuthModal } from './components/AuthModal';
 import { LevelUpModal, PauseModal, ResultModal } from './components/BattleModals';
 import { BattleView } from './components/BattleView';
 import { BottomNav, SideNav } from './components/BottomNav';
+import { CharacterCreator } from './components/CharacterCreator';
 import { ChestModal } from './components/ChestModal';
 import { FureurBadge } from './components/FureurBadge';
 import { FighterCell } from './components/FighterCell';
@@ -60,6 +61,7 @@ import { claimQuestReward, computeStreakGoldBonus } from './game/quests';
 import { soundEngine } from './game/soundEngine';
 import {
   createCharacterInRoster,
+  createCustomizedSave,
   deleteCharacterFromRoster,
   loadSaveData,
   resetSaveData,
@@ -73,6 +75,7 @@ import {
   AppScreen,
   ArenaId,
   Brute,
+  BruteAppearance,
   BuildClassId,
   ChestReward,
   CombatSummary,
@@ -124,7 +127,12 @@ export default function App() {
       if (user && !user.isAnonymous) {
         void loadCloudSaveData(user.uid).then((cloud) => {
           if (!cloud) return;
-          setSave((local) => pickRicherSave(local, cloud));
+          const hydratedCloud: SaveData = { ...cloud, onboarded: true };
+          setSave((local) => {
+            if (local.onboarded === false) return hydratedCloud;
+            return pickRicherSave(local, hydratedCloud);
+          });
+          setScreen((prev) => (prev === 'onboarding' ? 'cell' : prev));
         });
       }
     });
@@ -189,18 +197,20 @@ export default function App() {
     };
   }, []);
 
-  // Persist save changes to localStorage
+  // Persist save changes to localStorage (only once first character is created)
   useEffect(() => {
+    if (save.onboarded === false) return;
     saveGameData(save);
   }, [save]);
 
   // Synchronise automatiquement le snapshot PvP du combattant actif (Firestore + cache local)
   useEffect(() => {
+    if (save.onboarded === false) return;
     const timer = window.setTimeout(() => {
       void publishBruteSnapshot(save.player);
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [save.player]);
+  }, [save.onboarded, save.player]);
 
   // Outil de test local : le paramètre ?niveau= ne se rejoue pas au rechargement
   useEffect(() => {
@@ -351,8 +361,22 @@ export default function App() {
   const handleStartFromTitle = useCallback(() => {
     soundEngine.unlock();
     soundEngine.playClick();
-    setScreen('cell');
-  }, []);
+    setScreen(save.onboarded === false ? 'onboarding' : 'cell');
+  }, [save.onboarded]);
+
+  const handleCompleteOnboarding = useCallback(
+    (name: string, classId: BuildClassId, appearance: BruteAppearance) => {
+      const fresh = createCustomizedSave(name, classId, appearance, {
+        muted: save.muted,
+        musicMuted: save.musicMuted,
+        combatMode: save.combatMode,
+        speedMultiplier: save.speedMultiplier,
+      });
+      setSave(fresh);
+      setScreen('cell');
+    },
+    [save.combatMode, save.musicMuted, save.muted, save.speedMultiplier]
+  );
 
   const handleBattleComplete = useCallback(
     (rawSummary: CombatSummary) => {
@@ -763,14 +787,49 @@ export default function App() {
     return (
       <TitleScreen
         playerBrute={save.player}
+        isFirstVisit={save.onboarded === false}
         onStart={handleStartFromTitle}
         onOpenCreator={() => {
           soundEngine.unlock();
           soundEngine.playClick();
-          setScreen('forge');
+          setScreen(save.onboarded === false ? 'onboarding' : 'forge');
         }}
-        onQuickFight={handleQuickFight}
+        onQuickFight={() => {
+          if (save.onboarded === false) {
+            soundEngine.unlock();
+            soundEngine.playClick();
+            setScreen('onboarding');
+            return;
+          }
+          handleQuickFight();
+        }}
       />
+    );
+  }
+
+  if (screen === 'onboarding') {
+    return (
+      <>
+        <CharacterCreator
+          onComplete={handleCompleteOnboarding}
+          onBackToTitle={() => {
+            soundEngine.playClick();
+            setScreen('title');
+          }}
+          onOpenAuth={() => setAuthModalReason('manual')}
+        />
+        {authModalReason && (
+          <AuthModal
+            defaultPseudo=""
+            reason={authModalReason}
+            onSuccess={handleAuthSuccess}
+            onClose={() => {
+              setAuthModalReason(null);
+              setPendingLevelUpAfterAuth(false);
+            }}
+          />
+        )}
+      </>
     );
   }
 

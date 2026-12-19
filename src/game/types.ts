@@ -651,6 +651,7 @@ export interface FightRecord {
 
 export type AppScreen =
   | 'title'
+  | 'onboarding'
   | 'cell'
   | 'forge'
   | 'shop'

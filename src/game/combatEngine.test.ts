@@ -100,7 +100,7 @@ import {
   syncFureur,
 } from './fureur';
 import { pickRicherSave } from './cloudSave';
-import { createDefaultSave } from './storage';
+import { createCustomizedSave, createDefaultSave } from './storage';
 import {
   applyEloDelta,
   bruteToOnlineRecord,
@@ -1483,4 +1483,14 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
   cloudSave.player = cloudSave.roster[0].brute;
   assert.equal(pickRicherSave(localSave, cloudSave).player.name, 'CloudHero');
   assert.equal(pickRicherSave(cloudSave, localSave).player.name, 'CloudHero');
+
+  // Première visite -> onboarded = false ; après création personnalisée -> onboarded = true avec pseudo/classe/look
+  assert.equal(localSave.onboarded, false);
+  const customLook = { ...cloudSave.player.appearance, hairStyle: 'mohawk' as const, primaryColor: '#DC2626' };
+  const created = createCustomizedSave('Freya', 'assassin', customLook);
+  assert.equal(created.onboarded, true);
+  assert.equal(created.player.name, 'Freya');
+  assert.equal(created.player.originId, 'assassin');
+  assert.equal(created.player.appearance.hairStyle, 'mohawk');
+  assert.equal(created.player.appearance.primaryColor, '#DC2626');
 });
