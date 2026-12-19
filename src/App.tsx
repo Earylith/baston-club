@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { ArenaLobby } from './components/ArenaLobby';
+import { AuthModal } from './components/AuthModal';
 import { LevelUpModal, PauseModal, ResultModal } from './components/BattleModals';
 import { BattleView } from './components/BattleView';
 import { BottomNav, SideNav } from './components/BottomNav';
@@ -47,6 +48,13 @@ import {
   DEFAULT_ELO,
   publishBruteSnapshot,
 } from './game/pvpService';
+import {
+  AuthUserState,
+  hasPermanentAccount,
+  requiresAccountForNextLevel,
+  signOutAccount,
+  subscribeAuthState,
+} from './game/authService';
 import { claimQuestReward, computeStreakGoldBonus } from './game/quests';
 import { soundEngine } from './game/soundEngine';
 import {
@@ -104,6 +112,16 @@ export default function App() {
   const [resetName, setResetName] = useState('Kaelen');
   const [resetClassId, setResetClassId] = useState<BuildClassId>('gladiateur');
   const [nowTick, setNowTick] = useState<number>(() => Date.now());
+  const [authUser, setAuthUser] = useState<AuthUserState | null>(null);
+  const [authModalReason, setAuthModalReason] = useState<'level5' | 'manual' | null>(null);
+  const [pendingLevelUpAfterAuth, setPendingLevelUpAfterAuth] = useState(false);
+
+  // Écoute de l'état de connexion Firebase (Google / Email)
+  useEffect(() => {
+    return subscribeAuthState((user) => {
+      setAuthUser(user);
+    });
+  }, []);
 
   // Recharge passive de la Fureur (1 point toutes les 24 min = 10 combats / 4h)
   useEffect(() => {
@@ -628,8 +646,38 @@ export default function App() {
     if (save.player.level >= MAX_LEVEL) return;
     if (save.player.xp < getXpForNextLevel(save.player.level)) return;
     soundEngine.playClick();
+    if (requiresAccountForNextLevel(save.player.level, authUser)) {
+      setPendingLevelUpAfterAuth(true);
+      setAuthModalReason('level5');
+      return;
+    }
     setLevelUpChoices(generateLevelUpChoices(save.player));
-  }, [save.player]);
+  }, [save.player, authUser]);
+
+  const handleAuthSuccess = useCallback(
+    (user: AuthUserState, chosenPseudo?: string) => {
+      setAuthUser(user);
+      setAuthModalReason(null);
+      let updatedBrute = save.player;
+      if (chosenPseudo && chosenPseudo.trim().length >= 2) {
+        updatedBrute = { ...save.player, name: chosenPseudo.trim().slice(0, 18) };
+        setSave((prev) => syncActiveSlot({ ...prev, player: updatedBrute }));
+      }
+      void publishBruteSnapshot(updatedBrute);
+      if (pendingLevelUpAfterAuth) {
+        setPendingLevelUpAfterAuth(false);
+        if (updatedBrute.level < MAX_LEVEL && updatedBrute.xp >= getXpForNextLevel(updatedBrute.level)) {
+          setLevelUpChoices(generateLevelUpChoices(updatedBrute));
+        }
+      }
+    },
+    [pendingLevelUpAfterAuth, save.player]
+  );
+
+  const handleSignOut = useCallback(() => {
+    soundEngine.playClick();
+    void signOutAccount();
+  }, []);
 
   const handlePickLevelUp = useCallback(
     (choice: LevelUpChoice) => {
@@ -739,9 +787,22 @@ export default function App() {
             summary={battleSummary}
             fureur={save.fureur}
             nowTick={nowTick}
+            requiresAccountToLevelUp={requiresAccountForNextLevel(save.player.level, authUser)}
             onRematch={handleRematch}
             onBackToArena={handleBackToArena}
             onOpenLevelUp={handleOpenLevelUp}
+          />
+        )}
+
+        {authModalReason && (
+          <AuthModal
+            defaultPseudo={save.player.name}
+            reason={authModalReason}
+            onSuccess={handleAuthSuccess}
+            onClose={() => {
+              setAuthModalReason(null);
+              setPendingLevelUpAfterAuth(false);
+            }}
           />
         )}
 
@@ -770,6 +831,9 @@ export default function App() {
           player={save.player}
           fureur={save.fureur}
           nowTick={nowTick}
+          authUser={authUser}
+          onOpenAuth={() => setAuthModalReason('manual')}
+          onSignOut={handleSignOut}
           activeScreen={screen}
           muted={save.muted}
           musicMuted={save.musicMuted}
@@ -780,7 +844,7 @@ export default function App() {
         />
       </div>
 
-      {/* Bandeau de ressources permanent sur mobile (Or + Éclats + Fureur) */}
+      {/* Bandeau de ressources permanent sur mobile (Or + Éclats + Fureur + Compte) */}
       <header
         data-testid="mobile-resource-bar"
         className="lg:hidden sticky top-0 z-30 border-b border-[#2C211A] bg-[#140F0B]/95 backdrop-blur-xs px-3 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]"
@@ -794,10 +858,21 @@ export default function App() {
             {save.player.name}{' '}
             <span className="font-mono-num text-[11px] font-normal text-[#9A8670]">Niv.{save.player.level}</span>
           </button>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <span className="font-semibold text-[#E8B54A]">{save.player.gold} or</span>
             <span className="font-semibold text-[#7DD3FC]">{save.player.shards ?? 0} écl.</span>
             <FureurBadge fureur={save.fureur} now={nowTick} compact className="!px-2 !py-0.5 !text-[11px]" />
+            <button
+              type="button"
+              onClick={() => (hasPermanentAccount(authUser) ? handleSignOut() : setAuthModalReason('manual'))}
+              className={`rounded-md border px-2 py-0.5 font-sans text-[11px] font-bold cursor-pointer ${
+                hasPermanentAccount(authUser)
+                  ? 'border-[#15803D]/60 bg-[#14532D]/50 text-[#4ADE80]'
+                  : 'border-[#E8B54A]/60 bg-[#2A1D14] text-[#FEF08A]'
+              }`}
+            >
+              {hasPermanentAccount(authUser) ? authUser?.displayName?.slice(0, 8) || 'Compte' : 'Compte'}
+            </button>
           </div>
         </div>
       </header>
@@ -948,6 +1023,18 @@ export default function App() {
           upgradedFrom={activeChestReveal.upgradedFrom}
           rewards={activeChestReveal.rewards}
           onClose={() => setActiveChestReveal(null)}
+        />
+      )}
+
+      {authModalReason && (
+        <AuthModal
+          defaultPseudo={save.player.name}
+          reason={authModalReason}
+          onSuccess={handleAuthSuccess}
+          onClose={() => {
+            setAuthModalReason(null);
+            setPendingLevelUpAfterAuth(false);
+          }}
         />
       )}
 

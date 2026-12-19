@@ -1,6 +1,3 @@
-import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
-import { getAnalytics } from 'firebase/analytics';
-import { getAuth, signInAnonymously, Auth } from 'firebase/auth';
 import {
   collection,
   doc,
@@ -13,7 +10,8 @@ import {
   where,
   Firestore,
 } from 'firebase/firestore';
-import { computePowerRating, exportPvpSnapshot, getBruteCombatClass } from './balance';
+import { getFirebaseConfigFromEnv, getSharedFirebaseApp, getSharedFirebaseAuth } from './authService';
+import { exportPvpSnapshot, getBruteCombatClass } from './balance';
 import { generateArenaOpponents, generateRivalBrute } from './bruteGenerator';
 import { Brute, BuildClassId, PvpBruteSnapshot } from './types';
 
@@ -93,57 +91,24 @@ export interface LeaderboardResult {
  * Configuration Firebase (active automatiquement dès que VITE_FIREBASE_* est défini)
  * ========================================================================== */
 
-function getFirebaseConfig() {
-  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
-  const apiKey = env.VITE_FIREBASE_API_KEY?.trim();
-  const projectId = env.VITE_FIREBASE_PROJECT_ID?.trim();
-  if (!apiKey || !projectId) return null;
-  return {
-    apiKey,
-    authDomain: env.VITE_FIREBASE_AUTH_DOMAIN?.trim() || `${projectId}.firebaseapp.com`,
-    projectId,
-    storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET?.trim() || `${projectId}.appspot.com`,
-    messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || '',
-    appId: env.VITE_FIREBASE_APP_ID?.trim() || '',
-    measurementId: env.VITE_FIREBASE_MEASUREMENT_ID?.trim() || undefined,
-  };
-}
-
 export function isFirebaseConfigured(): boolean {
-  return getFirebaseConfig() !== null;
+  return getFirebaseConfigFromEnv() !== null;
 }
 
-let cachedApp: FirebaseApp | null = null;
-let cachedAuth: Auth | null = null;
 let cachedDb: Firestore | null = null;
-let cachedUid: string | null = null;
 
-async function ensureFirebase(): Promise<{ db: Firestore; uid: string } | null> {
-  const cfg = getFirebaseConfig();
-  if (!cfg) return null;
+/**
+ * Retourne Firestore (toujours accessible en lecture pour que les invités Niv. 1-5 puissent
+ * affronter de vrais joueurs) + l'UID du joueur s'il est connecté (pour publier son snapshot).
+ */
+async function ensureFirestore(): Promise<{ db: Firestore; uid: string | null } | null> {
+  const app = getSharedFirebaseApp();
+  if (!app) return null;
   try {
-    if (!cachedApp) {
-      cachedApp = getApps().length > 0 ? getApps()[0] : initializeApp(cfg);
-      cachedAuth = getAuth(cachedApp);
-      cachedDb = getFirestore(cachedApp);
-      if (typeof window !== 'undefined' && cfg.measurementId) {
-        try {
-          getAnalytics(cachedApp);
-        } catch {
-          // Analytics indisponible en mode restreint / bloqueur de pub
-        }
-      }
-    }
-    if (!cachedUid && cachedAuth) {
-      if (cachedAuth.currentUser) {
-        cachedUid = cachedAuth.currentUser.uid;
-      } else {
-        const cred = await signInAnonymously(cachedAuth);
-        cachedUid = cred.user.uid;
-      }
-    }
-    if (!cachedDb || !cachedUid) return null;
-    return { db: cachedDb, uid: cachedUid };
+    if (!cachedDb) cachedDb = getFirestore(app);
+    const auth = getSharedFirebaseAuth();
+    const uid = auth?.currentUser && !auth.currentUser.isAnonymous ? auth.currentUser.uid : null;
+    return { db: cachedDb, uid };
   } catch {
     return null;
   }
@@ -286,8 +251,8 @@ export async function publishBruteSnapshot(brute: Brute): Promise<boolean> {
   const localRec = bruteToOnlineRecord(brute, 'local', true);
   upsertLocalPool(localRec);
 
-  const fb = await ensureFirebase();
-  if (!fb) return false;
+  const fb = await ensureFirestore();
+  if (!fb || !fb.uid) return false;
   try {
     const rec = bruteToOnlineRecord(brute, fb.uid, true);
     await setDoc(doc(fb.db, 'fighters', rec.id), rec, { merge: true });
@@ -315,7 +280,7 @@ export async function fetchMatchmakingOpponents(
   let realCandidates: OnlineFighterRecord[] = [];
   let online = false;
 
-  const fb = await ensureFirebase();
+  const fb = await ensureFirestore();
   if (fb) {
     online = true;
     try {
@@ -328,7 +293,8 @@ export async function fetchMatchmakingOpponents(
       const snap = await getDocs(q);
       snap.forEach((d) => {
         const data = d.data() as OnlineFighterRecord;
-        if (!data || !data.snapshot || data.id === player.id || data.ownerUid === fb.uid) return;
+        if (!data || !data.snapshot || data.id === player.id) return;
+        if (fb.uid && data.ownerUid === fb.uid) return;
         realCandidates.push({ ...data, isRealPlayer: true });
       });
     } catch {
@@ -386,7 +352,7 @@ export async function fetchLeaderboard(
   let online = false;
   const byId = new Map<string, OnlineFighterRecord>();
 
-  const fb = await ensureFirebase();
+  const fb = await ensureFirestore();
   if (fb) {
     online = true;
     try {

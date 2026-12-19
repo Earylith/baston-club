@@ -100,6 +100,7 @@ interface ResultModalProps {
   summary: CombatSummary;
   fureur?: FureurState;
   nowTick?: number;
+  requiresAccountToLevelUp?: boolean;
   onRematch: () => void;
   onBackToArena: () => void;
   onOpenLevelUp: () => void;
@@ -111,6 +112,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   summary,
   fureur,
   nowTick = Date.now(),
+  requiresAccountToLevelUp = false,
   onRematch,
   onBackToArena,
   onOpenLevelUp,
@@ -295,7 +297,11 @@ export const ResultModal: React.FC<ResultModalProps> = ({
               className="comic-btn min-h-[50px] w-full rounded-xl bg-[#E6A229] hover:bg-[#F3B43D] text-[#1E130D] font-display text-base font-extrabold flex items-center justify-center gap-2 cursor-pointer"
             >
               <Sparkles className="w-5 h-5" />
-              <span>Monter au Niveau {player.level + 1} !</span>
+              <span>
+                {requiresAccountToLevelUp
+                  ? `Créer un compte pour passer Niveau ${player.level + 1}`
+                  : `Monter au Niveau ${player.level + 1} !`}
+              </span>
             </button>
           )}
           <div className="grid grid-cols-2 gap-2.5">

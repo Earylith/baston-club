@@ -106,6 +106,11 @@ import {
   getLadderTier,
   snapshotToBrute,
 } from './pvpService';
+import {
+  GUEST_MAX_LEVEL,
+  hasPermanentAccount,
+  requiresAccountForNextLevel,
+} from './authService';
 import { computeStageGroundLayout } from './stageLayout';
 import {
   ARENA_QUESTS,
@@ -1439,4 +1444,20 @@ test('mode PvP asynchrone : ELO, ligues ladder, fidélité snapshot et matchmaki
   for (let i = 1; i < lb.entries.length; i++) {
     assert.ok(lb.entries[i - 1].elo >= lb.entries[i].elo);
   }
+});
+
+test('compte requis après le niveau 5 : libre jusqu’au niveau 5 en invité, débloqué dès connexion', () => {
+  assert.equal(GUEST_MAX_LEVEL, 5);
+  assert.equal(requiresAccountForNextLevel(1, null), false);
+  assert.equal(requiresAccountForNextLevel(4, null), false);
+  assert.equal(requiresAccountForNextLevel(5, null), true);
+  assert.equal(
+    requiresAccountForNextLevel(5, { uid: 'anon', email: null, displayName: null, isAnonymous: true, provider: 'guest' }),
+    true
+  );
+
+  const googleUser = { uid: 'u1', email: 'a@b.c', displayName: 'Kaelen', isAnonymous: false, provider: 'google' as const };
+  assert.equal(hasPermanentAccount(googleUser), true);
+  assert.equal(requiresAccountForNextLevel(5, googleUser), false);
+  assert.equal(requiresAccountForNextLevel(20, googleUser), false);
 });
