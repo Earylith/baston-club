@@ -1454,12 +1454,13 @@ test('mode PvP asynchrone : ELO, ligues ladder, fidélité snapshot et matchmaki
   s.runToCompletion();
   assert.equal(s.finished, true);
 
-  // 3. Matchmaking et Ladder (fallback bots quand aucun vrai joueur en ligne)
+  // 3. Matchmaking hybride et Ladder 100 % vrais joueurs (aucun bot dans le classement)
   const mm = await fetchMatchmakingOpponents(hero, 0);
   assert.equal(mm.opponents.length, 6);
 
   const lb = await fetchLeaderboard(hero, 20);
-  assert.ok(lb.entries.length >= 12);
+  assert.ok(lb.entries.length >= 1);
+  assert.ok(lb.entries.every((e) => e.isRealPlayer), 'Leaderboard must contain real players only');
   assert.ok(lb.playerRank !== null && lb.playerRank >= 1);
   // Trié par ELO décroissant
   for (let i = 1; i < lb.entries.length; i++) {

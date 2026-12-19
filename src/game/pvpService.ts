@@ -370,7 +370,7 @@ export async function fetchMatchmakingOpponents(
 
 /**
  * Classement général (Ladder) trié par ELO décroissant (Top 50).
- * Affiche en priorité tous les vrais joueurs, complété par des bots saisonniers au lancement.
+ * Affiche uniquement les vrais joueurs (aucun bot dans le classement).
  */
 export async function fetchLeaderboard(
   player: Brute,
@@ -391,7 +391,7 @@ export async function fetchLeaderboard(
       const snap = await getDocs(q);
       snap.forEach((d) => {
         const data = d.data() as OnlineFighterRecord;
-        if (data && data.snapshot) {
+        if (data && data.snapshot && data.isRealPlayer !== false) {
           byId.set(data.id, { ...data, isRealPlayer: true });
         }
       });
@@ -400,10 +400,10 @@ export async function fetchLeaderboard(
     }
   }
 
-  // Inclure les profils locaux si hors-ligne
+  // Inclure les profils joueurs locaux si hors-ligne (sans bots)
   if (!online) {
     for (const rec of readLocalPool()) {
-      byId.set(rec.id, rec);
+      if (rec.isRealPlayer) byId.set(rec.id, rec);
     }
   }
 
@@ -411,14 +411,8 @@ export async function fetchLeaderboard(
   const selfRec = bruteToOnlineRecord(player, fb?.uid ?? 'local', true);
   byId.set(player.id, selfRec);
 
-  // Si peu de vrais joueurs au lancement (< 12), compléter avec des bots saisonniers
-  if (byId.size < 12) {
-    for (const botRec of buildSeasonalBotRecords()) {
-      if (!byId.has(botRec.id)) byId.set(botRec.id, botRec);
-    }
-  }
-
   const entries = Array.from(byId.values())
+    .filter((e) => e.isRealPlayer)
     .sort((a, b) => b.elo - a.elo || b.powerRating - a.powerRating)
     .slice(0, limitCount);
 
