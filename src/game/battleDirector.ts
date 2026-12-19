@@ -2872,12 +2872,13 @@ export class BattleDirector {
     ctx.fillStyle = topScrim;
     ctx.fillRect(0, 0, canvasW, canvasH * 0.25);
 
-    // Caméra adaptative mobile : personnages bien grands (~2× plus lisibles) tout en gardant les deux dans le cadre
-    const actorSpan = Math.abs(this.rightPose.x - this.leftPose.x) + 165;
-    const mobileSafeScale = canvasW / Math.max(340, actorSpan);
+    // Caméra adaptative mobile : bonne taille lisible avec marge de sécurité quand les persos gonflent / sautent
+    const actorSpan = Math.abs(this.rightPose.x - this.leftPose.x) + 195;
+    const mobileSafeScale = canvasW / Math.max(410, actorSpan);
+    const effectiveZoom = isCompact ? Math.min(1.08, this.camZoom) : this.camZoom;
     const worldScale = isCompact
-      ? Math.min(canvasH / 230, mobileSafeScale, Math.max(fitScale * 1.9, canvasW / 380)) * this.camZoom
-      : fitScale * this.camZoom;
+      ? Math.min(canvasH / 275, mobileSafeScale, Math.max(fitScale * 1.65, canvasW / 445)) * effectiveZoom
+      : fitScale * effectiveZoom;
     const dynamicCenterX = isCompact
       ? (this.leftPose.x + this.rightPose.x) * 0.5 * 0.62 + this.camX * 0.38
       : this.camX;
