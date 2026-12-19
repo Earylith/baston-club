@@ -1,0 +1,1064 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ArenaLobby } from './components/ArenaLobby';
+import { LevelUpModal, PauseModal, ResultModal } from './components/BattleModals';
+import { BattleView } from './components/BattleView';
+import { BottomNav, SideNav } from './components/BottomNav';
+import { ChestModal } from './components/ChestModal';
+import { FureurBadge } from './components/FureurBadge';
+import { FighterCell } from './components/FighterCell';
+import { ForgeStudio } from './components/ForgeStudio';
+import { HistoryView } from './components/HistoryView';
+import { MiniGameRewardPayload, MiniGamesView } from './components/MiniGamesView';
+import { ShopView } from './components/ShopView';
+import { TitleScreen } from './components/TitleScreen';
+import { applyDevLevelParam, clearDevLevelParam } from './game/devTools';
+import { BOSSES, STARTER_ORIGINS } from './game/catalog';
+import { COMBAT_CLASSES, MAX_LEVEL } from './game/balance';
+import {
+  applyBossLoot,
+  applyLevelUpChoice,
+  generateArenaOpponents,
+  generateLevelUpChoices,
+  getXpForNextLevel,
+  rerollArsenal,
+  rollBossLoot,
+} from './game/bruteGenerator';
+import {
+  awardColoredChest,
+  canClaimDailyChest,
+  CHEST_TIERS,
+  getChestShopPrice,
+  getLocalDateKey,
+  getTotalStoredChests,
+  openColoredChest,
+  openDailyChest,
+  openVictoryChest,
+  VICTORY_CHEST_WINS_TARGET,
+} from './game/dailyChest';
+import {
+  consumeFureur,
+  FUREUR_CONFIG,
+  grantFureur,
+  syncFureur,
+} from './game/fureur';
+import {
+  applyEloDelta,
+  computeEloDelta,
+  DEFAULT_ELO,
+  publishBruteSnapshot,
+} from './game/pvpService';
+import { claimQuestReward, computeStreakGoldBonus } from './game/quests';
+import { soundEngine } from './game/soundEngine';
+import {
+  createCharacterInRoster,
+  deleteCharacterFromRoster,
+  loadSaveData,
+  resetSaveData,
+  SaveData,
+  saveGameData,
+  switchActiveCharacter,
+  syncActiveSlot,
+} from './game/storage';
+import { applyMasteryXpGains } from './game/weaponMastery';
+import {
+  AppScreen,
+  ArenaId,
+  Brute,
+  BuildClassId,
+  ChestReward,
+  CombatSummary,
+  ConsumableId,
+  FightRecord,
+  LevelUpChoice,
+  Rarity,
+} from './game/types';
+import { WeaponIconSvg } from './components/BrutePortraitSvg';
+
+interface ActiveChestReveal {
+  title: string;
+  subtitle: string;
+  isMythic?: boolean;
+  chestRarity?: Rarity;
+  upgradedFrom?: Rarity;
+  rewards: ChestReward[];
+}
+
+export default function App() {
+  const [save, setSave] = useState<SaveData>(() => applyDevLevelParam(loadSaveData()));
+  const [screen, setScreen] = useState<AppScreen>(() => {
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('autostart') === '1') return 'cell';
+    }
+    return 'title';
+  });
+
+  const [activeOpponent, setActiveOpponent] = useState<Brute | null>(null);
+  const [battleArenaId, setBattleArenaId] = useState<ArenaId>(() => loadSaveData().selectedArena);
+  const [battleSeed, setBattleSeed] = useState<number>(1);
+  const [paused, setPaused] = useState(false);
+  const [battleSummary, setBattleSummary] = useState<CombatSummary | null>(null);
+  const [levelUpChoices, setLevelUpChoices] = useState<LevelUpChoice[] | null>(null);
+  const [activeChestReveal, setActiveChestReveal] = useState<ActiveChestReveal | null>(null);
+  const [showResetModal, setShowResetModal] = useState(false);
+  const [resetName, setResetName] = useState('Kaelen');
+  const [resetClassId, setResetClassId] = useState<BuildClassId>('gladiateur');
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
+
+  // Recharge passive de la Fureur (1 point toutes les 24 min = 10 combats / 4h)
+  useEffect(() => {
+    if (save.fureur.current >= save.fureur.max) return;
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setNowTick(now);
+      setSave((prev) => {
+        const synced = syncFureur(prev.fureur, now);
+        if (
+          synced.current === prev.fureur.current &&
+          synced.lastRechargeAt === prev.fureur.lastRechargeAt
+        ) {
+          return prev;
+        }
+        return syncActiveSlot({ ...prev, fureur: synced });
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [save.fureur.current, save.fureur.max]);
+
+  // Sync mute & music preferences with procedural SoundEngine
+  useEffect(() => {
+    soundEngine.syncAudioSettings(save.muted, save.musicMuted);
+  }, [save.muted, save.musicMuted]);
+
+  // Switch procedural soundtrack dynamically (Boss anthem vs Arena Battle vs Courtyard Hub)
+  useEffect(() => {
+    if (screen === 'battle') {
+      soundEngine.setMusicTheme(activeOpponent?.bossId ? 'boss' : 'battle');
+    } else if (screen === 'title') {
+      soundEngine.setMusicTheme('none');
+    } else {
+      soundEngine.setMusicTheme('hub');
+    }
+  }, [screen, activeOpponent]);
+
+  // Unlock Web Audio on first user pointer/key gesture anywhere in the app
+  useEffect(() => {
+    const unlockOnce = () => {
+      soundEngine.unlock();
+    };
+    window.addEventListener('pointerdown', unlockOnce, { passive: true });
+    window.addEventListener('keydown', unlockOnce, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlockOnce);
+      window.removeEventListener('keydown', unlockOnce);
+    };
+  }, []);
+
+  // Persist save changes to localStorage
+  useEffect(() => {
+    saveGameData(save);
+  }, [save]);
+
+  // Synchronise automatiquement le snapshot PvP du combattant actif (Firestore + cache local)
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void publishBruteSnapshot(save.player);
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [save.player]);
+
+  // Outil de test local : le paramètre ?niveau= ne se rejoue pas au rechargement
+  useEffect(() => {
+    clearDevLevelParam();
+  }, []);
+
+  // Mirror game state machine to document.body.dataset.state & data-screen
+  useEffect(() => {
+    let bodyState: 'title' | 'playing' | 'paused' | 'gameover' = 'playing';
+    if (screen === 'title') {
+      bodyState = 'title';
+    } else if (screen === 'battle') {
+      if (battleSummary) bodyState = 'gameover';
+      else if (paused) bodyState = 'paused';
+      else bodyState = 'playing';
+    } else {
+      bodyState = 'playing';
+    }
+    document.body.dataset.state = bodyState;
+    document.body.dataset.screen = screen;
+  }, [screen, paused, battleSummary]);
+
+  const handleUpdateBrute = useCallback((updated: Brute) => {
+    setSave((prev) => syncActiveSlot({ ...prev, player: updated }));
+  }, []);
+
+  const handleSwitchCharacter = useCallback((targetId: string) => {
+    setSave((prev) => switchActiveCharacter(prev, targetId));
+  }, []);
+
+  const handleCreateCharacter = useCallback((name: string, classId: BuildClassId) => {
+    setSave((prev) => createCharacterInRoster(prev, name, classId) ?? prev);
+  }, []);
+
+  const handleDeleteCharacter = useCallback((targetId: string) => {
+    setSave((prev) => deleteCharacterFromRoster(prev, targetId));
+  }, []);
+
+  const handleOpenResetModal = useCallback(() => {
+    setResetName(save.player.name || 'Kaelen');
+    setResetClassId(save.player.originId ?? 'gladiateur');
+    setShowResetModal(true);
+  }, [save.player.name, save.player.originId]);
+
+  const handleConfirmReset = useCallback(() => {
+    const cleaned = resetName.trim().slice(0, 18) || 'Kaelen';
+    soundEngine.unlock();
+    soundEngine.playQuestClaim();
+    const fresh = resetSaveData(resetClassId, cleaned, {
+      muted: save.muted,
+      musicMuted: save.musicMuted,
+      combatMode: save.combatMode,
+      speedMultiplier: save.speedMultiplier,
+    });
+    setSave(fresh);
+    setBattleSummary(null);
+    setLevelUpChoices(null);
+    setActiveChestReveal(null);
+    setShowResetModal(false);
+    setScreen('forge');
+  }, [resetClassId, resetName, save.combatMode, save.musicMuted, save.muted, save.speedMultiplier]);
+
+  const handleConsumeItem = useCallback((id: ConsumableId) => {
+    setSave((prev) => {
+      const current = prev.player.consumables?.[id] ?? 0;
+      if (current <= 0) return prev;
+      return {
+        ...prev,
+        player: {
+          ...prev.player,
+          consumables: {
+            ...(prev.player.consumables ?? {}),
+            [id]: current - 1,
+          },
+        },
+      };
+    });
+  }, []);
+
+  const handleSelectArena = useCallback((arenaId: ArenaId) => {
+    setSave((prev) => ({ ...prev, selectedArena: arenaId }));
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    soundEngine.unlock();
+    setSave((prev) => {
+      const nextMuted = !prev.muted;
+      soundEngine.syncAudioSettings(nextMuted, prev.musicMuted);
+      if (!nextMuted) soundEngine.playClick();
+      return { ...prev, muted: nextMuted };
+    });
+  }, []);
+
+  const handleToggleMusic = useCallback(() => {
+    soundEngine.unlock();
+    setSave((prev) => {
+      const nextMusicMuted = !prev.musicMuted;
+      soundEngine.syncAudioSettings(prev.muted, nextMusicMuted);
+      soundEngine.playClick();
+      return { ...prev, musicMuted: nextMusicMuted };
+    });
+  }, []);
+
+  const handleToggleCombatMode = useCallback(() => {
+    soundEngine.playClick();
+    setSave((prev) => ({
+      ...prev,
+      combatMode: prev.combatMode === 'manual' ? 'auto' : 'manual',
+    }));
+  }, []);
+
+  const handleToggleSpeed = useCallback(() => {
+    soundEngine.playClick();
+    setSave((prev) => ({
+      ...prev,
+      speedMultiplier: prev.speedMultiplier === 1 ? 2 : prev.speedMultiplier === 2 ? 3 : 1,
+    }));
+  }, []);
+
+  const startBattleAgainst = useCallback(
+    (opponent: Brute, arenaOverride?: ArenaId) => {
+      const now = Date.now();
+      const nextFureur = consumeFureur(save.fureur, FUREUR_CONFIG.fightCost, now);
+      if (!nextFureur) return;
+      soundEngine.unlock();
+      setNowTick(now);
+      setSave((prev) => {
+        const consumed = consumeFureur(prev.fureur, FUREUR_CONFIG.fightCost, now);
+        return consumed ? syncActiveSlot({ ...prev, fureur: consumed }) : prev;
+      });
+      setActiveOpponent(opponent);
+      setBattleArenaId(arenaOverride ?? save.selectedArena);
+      setBattleSeed((now % 10000000) + Math.floor(Math.random() * 9999));
+      setPaused(false);
+      setBattleSummary(null);
+      setScreen('battle');
+    },
+    [save.fureur, save.selectedArena]
+  );
+
+  const handleQuickFight = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playClick();
+    const candidates = generateArenaOpponents(save.player.level, Math.floor(Date.now() / 1000) % 97);
+    startBattleAgainst(candidates[1]);
+  }, [save.player.level, startBattleAgainst]);
+
+  const handleStartFromTitle = useCallback(() => {
+    soundEngine.unlock();
+    soundEngine.playClick();
+    setScreen('cell');
+  }, []);
+
+  const handleBattleComplete = useCallback(
+    (rawSummary: CombatSummary) => {
+      const won = rawSummary.winner === 'left';
+      const opp = activeOpponent;
+      let bossLootLabel: string | undefined;
+
+      // Determine Boss first-clear rewards before storing summary
+      const bossDef = opp?.bossId ? BOSSES.find((b) => b.id === opp.bossId) : undefined;
+      const isFirstBossClear = Boolean(
+        won && bossDef && !save.player.defeatedBosses.includes(bossDef.id)
+      );
+
+      // Butin du champion : une arme de la classe du joueur, de belle qualité (le tirage est fixé par le duo joueur + champion).
+      const bossLoot = isFirstBossClear && bossDef ? rollBossLoot(save.player, bossDef) : null;
+      if (bossLoot) {
+        bossLootLabel = bossLoot.isUpgrade ? bossLoot.label : `Nouvelle arme : ${bossLoot.label}`;
+      }
+
+      const nextStreakPreview = won ? save.player.streak + 1 : 0;
+      const streakBonusGold = won ? computeStreakGoldBonus(rawSummary.goldEarned, nextStreakPreview) : 0;
+
+      // Calcul ELO PvP asynchrone (hors Boss et hors adversaires trop faibles rapportant 0)
+      const isRankedPvp = !bossDef && (rawSummary.levelGapMult ?? 1) > 0;
+      const playerElo = save.player.elo ?? DEFAULT_ELO;
+      const oppElo = opp?.onlineElo ?? opp?.elo ?? DEFAULT_ELO;
+      const eloDelta = isRankedPvp ? computeEloDelta(playerElo, oppElo, won) : undefined;
+
+      const finalSummary: CombatSummary = {
+        ...rawSummary,
+        goldEarned: rawSummary.goldEarned + streakBonusGold,
+        streakBonusGold,
+        eloDelta,
+        bossDefeatedId: isFirstBossClear && bossDef ? bossDef.id : undefined,
+        bossLootLabel,
+      };
+
+      setBattleSummary(finalSummary);
+      setPaused(false);
+
+      setSave((prev) => {
+        const nextStreak = won ? prev.player.streak + 1 : 0;
+        const nextDefeatedBosses = [...prev.player.defeatedBosses];
+        const firstClear = Boolean(won && bossDef && !nextDefeatedBosses.includes(bossDef.id));
+        if (won && bossDef && firstClear) nextDefeatedBosses.push(bossDef.id);
+
+        const shardsWon = won ? (bossDef ? 18 : 5) : 0;
+        const baseUpdatedPlayer: Brute = {
+          ...prev.player,
+          xp: prev.player.xp + finalSummary.xpEarned,
+          gold: prev.player.gold + finalSummary.goldEarned,
+          shards: (prev.player.shards ?? 0) + shardsWon,
+          elo:
+            eloDelta !== undefined
+              ? applyEloDelta(prev.player.elo ?? DEFAULT_ELO, eloDelta)
+              : prev.player.elo ?? DEFAULT_ELO,
+          wins: prev.player.wins + (won ? 1 : 0),
+          losses: prev.player.losses + (won ? 0 : 1),
+          streak: nextStreak,
+          bestStreak: Math.max(prev.player.bestStreak, nextStreak),
+          defeatedBosses: nextDefeatedBosses,
+        };
+        const loot = firstClear && bossDef ? rollBossLoot(prev.player, bossDef) : null;
+        const lootedPlayer = loot ? applyBossLoot(baseUpdatedPlayer, loot) : baseUpdatedPlayer;
+        const updatedPlayer = finalSummary.masteryXpGained
+          ? applyMasteryXpGains(lootedPlayer, finalSummary.masteryXpGained)
+          : lootedPlayer;
+
+        const updatedQuestProgress = {
+          ...prev.questProgress,
+          manualWins:
+            prev.questProgress.manualWins + (won && prev.combatMode === 'manual' ? 1 : 0),
+          totalCrits: prev.questProgress.totalCrits + finalSummary.playerCrits,
+          perfectParries:
+            (prev.questProgress.perfectParries ?? 0) + (finalSummary.playerPerfectParries ?? 0),
+          postureBreaks:
+            (prev.questProgress.postureBreaks ?? 0) + (finalSummary.playerPostureBreaks ?? 0),
+        };
+
+        const newRecord: FightRecord | null = opp
+          ? {
+              id: `fight_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`,
+              timestamp: Date.now(),
+              opponentName: opp.name,
+              opponentLevel: opp.level,
+              opponentAppearance: opp.appearance,
+              arenaId: finalSummary.arenaId,
+              won,
+              damageDealt: finalSummary.playerDamageDealt,
+              crits: finalSummary.playerCrits,
+              xpEarned: finalSummary.xpEarned,
+              goldEarned: finalSummary.goldEarned,
+              wasBoss: Boolean(opp.bossId),
+            }
+          : null;
+
+        const nextVictoryWinsRaw =
+          (prev.dailyChest?.victoryWinsProgress ?? 0) + (won ? 1 : 0);
+        const earnedVictoryChest = nextVictoryWinsRaw >= VICTORY_CHEST_WINS_TARGET;
+        let nextDailyChest = {
+          ...prev.dailyChest,
+          victoryWinsProgress: earnedVictoryChest
+            ? nextVictoryWinsRaw - VICTORY_CHEST_WINS_TARGET
+            : nextVictoryWinsRaw,
+          victoryChestsReady:
+            (prev.dailyChest?.victoryChestsReady ?? 0) + (earnedVictoryChest ? 1 : 0),
+        };
+        if (won && bossDef) {
+          const bossChestRarity: Rarity = bossDef.level >= 24 ? 'epique' : 'rare';
+          nextDailyChest = awardColoredChest(nextDailyChest, bossChestRarity, 1);
+        } else if (won && nextStreak > 0 && nextStreak % 3 === 0) {
+          nextDailyChest = awardColoredChest(nextDailyChest, 'peu_commun', 1);
+        }
+
+        return syncActiveSlot({
+          ...prev,
+          player: updatedPlayer,
+          questProgress: updatedQuestProgress,
+          dailyChest: nextDailyChest,
+          history: newRecord ? [newRecord, ...prev.history].slice(0, 30) : prev.history,
+        });
+      });
+    },
+    [activeOpponent, save.player]
+  );
+
+  const handleOpenDailyChest = useCallback(() => {
+    soundEngine.unlock();
+    const result = openDailyChest(save.player, save.dailyChest);
+    if (!result) return;
+    soundEngine.playQuestClaim();
+    setSave((prev) =>
+      syncActiveSlot({
+        ...prev,
+        player: result.brute,
+        dailyChest: result.state,
+      })
+    );
+    const cycleDay = ((result.state.streak - 1) % 7) + 1;
+    setActiveChestReveal({
+      title: result.isMythicDay
+        ? 'Coffre Mythique · Jour 7'
+        : `Coffre Journalier · Jour ${cycleDay}/7`,
+      subtitle: result.isMythicDay
+        ? 'Série de 7 jours atteinte ! Butin Épique ou Légendaire garanti.'
+        : 'Butin quotidien de votre Brute — revenez demain pour monter votre série !',
+      isMythic: result.isMythicDay,
+      chestRarity: result.chestRarity,
+      upgradedFrom: result.upgradedFrom,
+      rewards: result.rewards,
+    });
+  }, [save.player, save.dailyChest]);
+
+  const handleOpenVictoryChest = useCallback(() => {
+    soundEngine.unlock();
+    const result = openVictoryChest(save.player, save.dailyChest);
+    if (!result) return;
+    soundEngine.playQuestClaim();
+    setSave((prev) =>
+      syncActiveSlot({
+        ...prev,
+        player: result.brute,
+        dailyChest: result.state,
+      })
+    );
+    setActiveChestReveal({
+      title: 'Coffre de Gladiateur',
+      subtitle: 'Récompense gagnée après 3 victoires en Arène !',
+      isMythic: result.chestRarity === 'legendaire',
+      chestRarity: result.chestRarity,
+      upgradedFrom: result.upgradedFrom,
+      rewards: result.rewards,
+    });
+  }, [save.player, save.dailyChest]);
+
+  const handleOpenColoredChest = useCallback(
+    (rarity: Rarity) => {
+      soundEngine.unlock();
+      const result = openColoredChest(save.player, save.dailyChest, rarity, {
+        consumeFromInventory: true,
+      });
+      if (!result) return;
+      soundEngine.playQuestClaim();
+      setSave((prev) =>
+        syncActiveSlot({
+          ...prev,
+          player: result.brute,
+          dailyChest: result.state,
+        })
+      );
+      const tier = CHEST_TIERS[result.chestRarity];
+      setActiveChestReveal({
+        title: tier.name,
+        subtitle: tier.subtitle,
+        isMythic: result.chestRarity === 'legendaire',
+        chestRarity: result.chestRarity,
+        upgradedFrom: result.upgradedFrom,
+        rewards: result.rewards,
+      });
+    },
+    [save.player, save.dailyChest]
+  );
+
+  const handleBuyColoredChest = useCallback(
+    (rarity: Rarity) => {
+      const tier = CHEST_TIERS[rarity];
+      const price = getChestShopPrice(rarity, save.player.level);
+      if (!tier || save.player.gold < price) return;
+      soundEngine.unlock();
+      const spentBrute: Brute = { ...save.player, gold: save.player.gold - price };
+      const result = openColoredChest(spentBrute, save.dailyChest, rarity, {
+        consumeFromInventory: false,
+        isShopPurchase: true,
+      });
+      if (!result) return;
+      soundEngine.playQuestClaim();
+      setSave((prev) =>
+        syncActiveSlot({
+          ...prev,
+          player: result.brute,
+          dailyChest: result.state,
+        })
+      );
+      const finalTier = CHEST_TIERS[result.chestRarity];
+      setActiveChestReveal({
+        title: finalTier.name,
+        subtitle: finalTier.subtitle,
+        isMythic: result.chestRarity === 'legendaire',
+        chestRarity: result.chestRarity,
+        upgradedFrom: result.upgradedFrom,
+        rewards: result.rewards,
+      });
+    },
+    [save.player, save.dailyChest]
+  );
+
+  const handleMiniGameReward = useCallback((payload: MiniGameRewardPayload) => {
+    setSave((prev) => {
+      const today = getLocalDateKey();
+      const curStats = prev.minigameStats;
+      const sameDay = curStats.lastPlayDate === today;
+      const nextStats = {
+        lastPlayDate: today,
+        playsToday: (sameDay ? curStats.playsToday : 0) + (payload.rewarded ? 1 : 0),
+        totalWins: curStats.totalWins + (payload.score > 0 ? 1 : 0),
+        bestAnvilScore:
+          payload.game === 'anvil'
+            ? Math.max(curStats.bestAnvilScore, payload.score)
+            : curStats.bestAnvilScore,
+        bestTargetScore:
+          payload.game === 'targets'
+            ? Math.max(curStats.bestTargetScore, payload.score)
+            : curStats.bestTargetScore,
+        bestDiceScore:
+          payload.game === 'dice'
+            ? Math.max(curStats.bestDiceScore, payload.score)
+            : curStats.bestDiceScore,
+      };
+
+      if (!payload.rewarded) {
+        return syncActiveSlot({ ...prev, minigameStats: nextStats });
+      }
+
+      let nextPlayer: Brute = {
+        ...prev.player,
+        gold: prev.player.gold + payload.gold,
+      };
+      if (payload.masteryXp && payload.masteryXp > 0) {
+        nextPlayer = applyMasteryXpGains(nextPlayer, payload.masteryXp);
+      }
+      if (payload.consumableId) {
+        const curQty = nextPlayer.consumables?.[payload.consumableId] ?? 0;
+        nextPlayer = {
+          ...nextPlayer,
+          consumables: {
+            ...(nextPlayer.consumables ?? {}),
+            [payload.consumableId]: Math.min(5, curQty + 1),
+          },
+        };
+      }
+      const nextChestState = payload.chestRarity
+        ? awardColoredChest(prev.dailyChest, payload.chestRarity, 1)
+        : prev.dailyChest;
+
+      return syncActiveSlot({
+        ...prev,
+        player: nextPlayer,
+        dailyChest: nextChestState,
+        minigameStats: nextStats,
+      });
+    });
+  }, []);
+
+  const handleClaimQuest = useCallback((questId: string) => {
+    setSave((prev) => {
+      const claimed = claimQuestReward(questId, prev.player, prev.questProgress);
+      if (!claimed) return prev;
+      soundEngine.playQuestClaim();
+      return {
+        ...prev,
+        player: claimed.brute,
+        questProgress: claimed.progress,
+      };
+    });
+  }, []);
+
+  const handleOpenLevelUp = useCallback(() => {
+    if (save.player.level >= MAX_LEVEL) return;
+    if (save.player.xp < getXpForNextLevel(save.player.level)) return;
+    soundEngine.playClick();
+    setLevelUpChoices(generateLevelUpChoices(save.player));
+  }, [save.player]);
+
+  const handlePickLevelUp = useCallback(
+    (choice: LevelUpChoice) => {
+      soundEngine.playVictory();
+      const now = Date.now();
+      setNowTick(now);
+      setSave((prev) =>
+        syncActiveSlot({
+          ...prev,
+          player: applyLevelUpChoice(prev.player, choice),
+          fureur: grantFureur(prev.fureur, FUREUR_CONFIG.levelUpBonus, now),
+        })
+      );
+      setLevelUpChoices(null);
+      if (screen === 'battle') {
+        setBattleSummary(null);
+        setScreen('cell');
+      }
+    },
+    [screen]
+  );
+
+  // Relance payante des cartes d'arsenal : une seule par montée de niveau.
+  const handleRerollLevelUp = useCallback(() => {
+    const paid = rerollArsenal(save.player);
+    if (!paid) return;
+    soundEngine.playClick();
+    setSave((prev) => syncActiveSlot({ ...prev, player: paid }));
+    setLevelUpChoices(generateLevelUpChoices(paid));
+  }, [save.player]);
+
+  const handleDismissNotice = useCallback(() => {
+    setSave((prev) => syncActiveSlot({ ...prev, player: { ...prev.player, notice: undefined } }));
+  }, []);
+
+  const handleRematch = useCallback(() => {
+    if (!activeOpponent) return;
+    soundEngine.playClick();
+    startBattleAgainst(activeOpponent, battleArenaId);
+  }, [activeOpponent, battleArenaId, startBattleAgainst]);
+
+  const handleBackToArena = useCallback(() => {
+    soundEngine.playClick();
+    setBattleSummary(null);
+    setPaused(false);
+    setScreen('arena');
+  }, []);
+
+  if (screen === 'title') {
+    return (
+      <TitleScreen
+        playerBrute={save.player}
+        onStart={handleStartFromTitle}
+        onOpenCreator={() => {
+          soundEngine.unlock();
+          soundEngine.playClick();
+          setScreen('forge');
+        }}
+        onQuickFight={handleQuickFight}
+      />
+    );
+  }
+
+  if (screen === 'battle' && activeOpponent) {
+    return (
+      <>
+        <BattleView
+          player={save.player}
+          opponent={activeOpponent}
+          arenaId={battleArenaId}
+          battleSeed={battleSeed}
+          paused={paused}
+          isFinished={Boolean(battleSummary)}
+          muted={save.muted}
+          musicMuted={save.musicMuted}
+          combatMode={save.combatMode}
+          speedMultiplier={save.speedMultiplier}
+          onTogglePause={() => {
+            if (!battleSummary) setPaused((p) => !p);
+          }}
+          onToggleMute={handleToggleMute}
+          onToggleMusic={handleToggleMusic}
+          onToggleCombatMode={handleToggleCombatMode}
+          onToggleSpeed={handleToggleSpeed}
+          onConsumeItem={handleConsumeItem}
+          onBattleComplete={handleBattleComplete}
+        />
+
+        {paused && !battleSummary && (
+          <PauseModal
+            muted={save.muted}
+            musicMuted={save.musicMuted}
+            onToggleMute={handleToggleMute}
+            onToggleMusic={handleToggleMusic}
+            onResume={() => {
+              soundEngine.playClick();
+              setPaused(false);
+            }}
+            onQuit={handleBackToArena}
+          />
+        )}
+
+        {battleSummary && !levelUpChoices && (
+          <ResultModal
+            player={save.player}
+            opponent={activeOpponent}
+            summary={battleSummary}
+            fureur={save.fureur}
+            nowTick={nowTick}
+            onRematch={handleRematch}
+            onBackToArena={handleBackToArena}
+            onOpenLevelUp={handleOpenLevelUp}
+          />
+        )}
+
+        {levelUpChoices && (
+          <LevelUpModal
+            brute={save.player}
+            nextLevel={save.player.level + 1}
+            choices={levelUpChoices}
+            onPick={handlePickLevelUp}
+            onReroll={handleRerollLevelUp}
+          />
+        )}
+      </>
+    );
+  }
+
+  const chestReady =
+    canClaimDailyChest(save.dailyChest) ||
+    save.dailyChest.victoryChestsReady > 0 ||
+    getTotalStoredChests(save.dailyChest) > 0;
+
+  return (
+    <div className="min-h-dvh bg-[#18120E] text-[#F3E9D8] flex flex-col lg:pl-60">
+      <div className="hidden lg:block">
+        <SideNav
+          player={save.player}
+          fureur={save.fureur}
+          nowTick={nowTick}
+          activeScreen={screen}
+          muted={save.muted}
+          musicMuted={save.musicMuted}
+          chestReady={chestReady}
+          onNavigate={(target) => setScreen(target)}
+          onToggleMute={handleToggleMute}
+          onToggleMusic={handleToggleMusic}
+        />
+      </div>
+
+      {/* Bandeau de ressources permanent sur mobile (Or + Éclats + Fureur) */}
+      <header
+        data-testid="mobile-resource-bar"
+        className="lg:hidden sticky top-0 z-30 border-b border-[#2C211A] bg-[#140F0B]/95 backdrop-blur-xs px-3 py-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]"
+      >
+        <div className="flex items-center justify-between gap-2 text-xs font-mono-num">
+          <button
+            type="button"
+            onClick={() => setScreen('cell')}
+            className="min-w-0 truncate text-left font-display font-bold text-[#F3E9D8] cursor-pointer"
+          >
+            {save.player.name}{' '}
+            <span className="font-mono-num text-[11px] font-normal text-[#9A8670]">Niv.{save.player.level}</span>
+          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            <span className="font-semibold text-[#E8B54A]">{save.player.gold} or</span>
+            <span className="font-semibold text-[#7DD3FC]">{save.player.shards ?? 0} écl.</span>
+            <FureurBadge fureur={save.fureur} now={nowTick} compact className="!px-2 !py-0.5 !text-[11px]" />
+          </div>
+        </div>
+      </header>
+
+      <div className="flex-1 min-h-0 lg:h-dvh lg:overflow-y-auto">
+        {screen === 'cell' && (
+          <FighterCell
+            brute={save.player}
+            roster={save.roster}
+            activeCharacterId={save.activeCharacterId}
+            questProgress={save.questProgress}
+            dailyChest={save.dailyChest}
+            fureur={save.fureur}
+            nowTick={nowTick}
+            onUpdateBrute={handleUpdateBrute}
+            onSwitchCharacter={handleSwitchCharacter}
+            onCreateCharacter={handleCreateCharacter}
+            onDeleteCharacter={handleDeleteCharacter}
+            onClaimQuest={handleClaimQuest}
+            onOpenDailyChest={handleOpenDailyChest}
+            onOpenVictoryChest={handleOpenVictoryChest}
+            onOpenColoredChest={handleOpenColoredChest}
+            onOpenForge={() => setScreen('forge')}
+            onOpenShop={() => setScreen('shop')}
+            onGoArena={() => {
+              soundEngine.playClick();
+              setScreen('arena');
+            }}
+            onQuickFight={handleQuickFight}
+            onOpenLevelUp={handleOpenLevelUp}
+          />
+        )}
+
+        {screen === 'forge' && (
+          <ForgeStudio
+            brute={save.player}
+            onUpdateBrute={handleUpdateBrute}
+            onGoShop={() => {
+              soundEngine.playClick();
+              setScreen('shop');
+            }}
+            onGoArena={() => {
+              soundEngine.playClick();
+              setScreen('arena');
+            }}
+            onRequestReset={handleOpenResetModal}
+          />
+        )}
+
+        {screen === 'shop' && (
+          <ShopView
+            brute={save.player}
+            onUpdateBrute={handleUpdateBrute}
+            onBuyColoredChest={handleBuyColoredChest}
+            onGoAtelier={() => {
+              soundEngine.playClick();
+              setScreen('forge');
+            }}
+            onGoArena={() => {
+              soundEngine.playClick();
+              setScreen('arena');
+            }}
+          />
+        )}
+
+        {screen === 'arena' && (
+          <ArenaLobby
+            player={save.player}
+            selectedArena={save.selectedArena}
+            fureur={save.fureur}
+            nowTick={nowTick}
+            onSelectArena={handleSelectArena}
+            onUpdatePlayer={handleUpdateBrute}
+            onChallenge={startBattleAgainst}
+          />
+        )}
+
+        {screen === 'minigames' && (
+          <MiniGamesView
+            brute={save.player}
+            stats={save.minigameStats}
+            onClaimReward={handleMiniGameReward}
+            onGoArena={() => setScreen('arena')}
+            onGoCell={() => setScreen('cell')}
+          />
+        )}
+
+        {screen === 'history' && (
+          <HistoryView
+            player={save.player}
+            history={save.history}
+            onRematchRival={startBattleAgainst}
+            onGoArena={() => {
+              soundEngine.playClick();
+              setScreen('arena');
+            }}
+          />
+        )}
+      </div>
+
+      <div className="lg:hidden">
+        <BottomNav
+          activeScreen={screen}
+          muted={save.muted}
+          musicMuted={save.musicMuted}
+          chestReady={chestReady}
+          onNavigate={(target) => setScreen(target)}
+          onToggleMute={handleToggleMute}
+          onToggleMusic={handleToggleMusic}
+        />
+      </div>
+
+      {levelUpChoices && (
+        <LevelUpModal
+          brute={save.player}
+          nextLevel={save.player.level + 1}
+          choices={levelUpChoices}
+          onPick={handlePickLevelUp}
+          onReroll={handleRerollLevelUp}
+        />
+      )}
+
+      {save.player.notice && !levelUpChoices && !activeChestReveal && (
+        <div
+          role="status"
+          data-testid="update-notice"
+          className="fixed inset-x-0 bottom-[76px] lg:bottom-4 z-40 flex justify-center px-3 pointer-events-none"
+        >
+          <div className="pointer-events-auto max-w-xl w-full rounded-xl parchment-panel shadow-xl shadow-black/40 px-3.5 py-2.5 flex items-start gap-3">
+            <p className="text-xs leading-snug flex-1">{save.player.notice}</p>
+            <button
+              type="button"
+              onClick={handleDismissNotice}
+              className="shrink-0 min-h-[32px] px-3 rounded-lg bg-[#241A15] text-[#FAF1E2] font-display text-xs font-extrabold cursor-pointer"
+            >
+              Compris
+            </button>
+          </div>
+        </div>
+      )}
+
+      {activeChestReveal && (
+        <ChestModal
+          title={activeChestReveal.title}
+          subtitle={activeChestReveal.subtitle}
+          isMythic={activeChestReveal.isMythic}
+          chestRarity={activeChestReveal.chestRarity}
+          upgradedFrom={activeChestReveal.upgradedFrom}
+          rewards={activeChestReveal.rewards}
+          onClose={() => setActiveChestReveal(null)}
+        />
+      )}
+
+      {showResetModal && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Créer une nouvelle Brute à zéro"
+          data-testid="reset-brute-modal"
+          className="fixed inset-0 z-50 bg-[#120C09]/85 flex items-center justify-center p-3 sm:p-4"
+        >
+          <div className="w-full max-w-lg rounded-2xl parchment-panel max-h-[88dvh] flex flex-col overflow-hidden">
+            <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3.5">
+              <div>
+                <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#1E130D]">
+                  Nouvelle Brute (Remise à zéro · Niv. 1)
+                </h2>
+                <p className="text-xs text-[#5E4736] mt-0.5">
+                  Repartez au Niveau 1 avec votre classe de combat, votre style (Arc, Magie, Corps-à-corps,
+                  Bouclier ou Mains Libres) et 135 Or de départ.
+                </p>
+              </div>
+
+              <div>
+                <label
+                  htmlFor="reset-brute-name"
+                  className="block text-xs font-extrabold text-[#4A3525] mb-1"
+                >
+                  Nom de votre Brute
+                </label>
+                <input
+                  id="reset-brute-name"
+                  type="text"
+                  value={resetName}
+                  onChange={(e) => setResetName(e.target.value)}
+                  maxLength={18}
+                  className="w-full min-h-[40px] rounded-xl bg-[#FFFDF8] border border-[#2A1C14] px-3 text-sm font-bold text-[#1E130D] focus:outline-none focus:ring-2 focus:ring-[#D94126]"
+                />
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-xs font-extrabold text-[#4A3525]">
+                  Choisissez votre Classe &amp; Style de Combat
+                </span>
+                <div className="space-y-1.5">
+                  {STARTER_ORIGINS.map((origin) => {
+                    const cls = COMBAT_CLASSES[origin.id];
+                    const selected = resetClassId === origin.id;
+                    return (
+                      <button
+                        key={origin.id}
+                        type="button"
+                        data-testid={`reset-class-${origin.id}`}
+                        onClick={() => setResetClassId(origin.id)}
+                        className={`w-full rounded-xl p-2.5 border text-left transition-colors cursor-pointer flex items-start gap-2.5 ${
+                          selected
+                            ? 'bg-[#241A15] text-[#FAF1E2] border-[#E6A229]'
+                            : 'bg-[#FAF1E2] text-[#1E130D] border-[#2A1C14]/25 hover:border-[#D94126]'
+                        }`}
+                      >
+                        <div className="w-9 h-9 rounded-lg bg-[#E8D2AC] border border-[#2A1C14] flex items-center justify-center shrink-0 mt-0.5">
+                          <WeaponIconSvg weaponId={origin.weapon} size={22} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-baseline justify-between gap-2">
+                            <span className="font-display text-sm font-extrabold">
+                              {cls.name} · {cls.passiveName}
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold shrink-0 ${
+                                selected ? 'text-[#FACC15]' : 'text-[#7C2D12]'
+                              }`}
+                            >
+                              {origin.starterShield ? 'Avec Bouclier' : 'Mains Libres'}
+                            </span>
+                          </div>
+                          <p
+                            className={`text-[11px] leading-snug mt-0.5 ${
+                              selected ? 'text-[#E6D5BE]' : 'text-[#5E4736]'
+                            }`}
+                          >
+                            {cls.passiveDesc}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+
+            <div className="shrink-0 flex items-center justify-end gap-2 px-4 sm:px-5 py-3 bg-[#EBD9BA] border-t-2 border-[#2A1C14]/20">
+              <button
+                type="button"
+                onClick={() => setShowResetModal(false)}
+                className="comic-btn min-h-[42px] px-4 rounded-xl bg-[#FAF1E2] text-[#241811] font-display text-xs font-extrabold cursor-pointer"
+              >
+                Annuler
+              </button>
+              <button
+                type="button"
+                data-testid="confirm-reset-brute-btn"
+                onClick={handleConfirmReset}
+                className="comic-btn min-h-[42px] px-4 rounded-xl bg-[#D94126] hover:bg-[#E84E32] text-[#FFF8EE] font-display text-xs sm:text-sm font-extrabold cursor-pointer"
+              >
+                Créer à zéro (Niv. 1)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

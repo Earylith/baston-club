@@ -1,0 +1,30 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Profils PvP asynchrones des joueurs (snapshots de combat + ELO / Ladder)
+    match /fighters/{fighterId} {
+      // Tout joueur authentifié (y compris anonyme) peut lire le ladder et les adversaires
+      allow read: if request.auth != null;
+
+      // Création / mise à jour uniquement par le propriétaire du combattant,
+      // avec bornes de sécurité sur le niveau, l'ELO et la taille des champs.
+      allow create, update: if request.auth != null
+        && request.resource.data.ownerUid == request.auth.uid
+        && (!exists(/databases/$(database)/documents/fighters/$(fighterId))
+            || resource.data.ownerUid == request.auth.uid)
+        && request.resource.data.level is int
+        && request.resource.data.level >= 1
+        && request.resource.data.level <= 75
+        && request.resource.data.elo is int
+        && request.resource.data.elo >= 600
+        && request.resource.data.elo <= 4500
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 1
+        && request.resource.data.name.size() <= 24;
+
+      allow delete: if request.auth != null
+        && resource.data.ownerUid == request.auth.uid;
+    }
+  }
+}

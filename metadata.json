@@ -1,0 +1,6 @@
+{
+  "name": "L'Arène de Fer",
+  "description": "Jeu de combat d'arène avec des graphismes illustrés, des animations dynamiques, des armes, compétences et compagnons.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

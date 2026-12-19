@@ -1,0 +1,629 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Award, Music, Play, RefreshCw, RotateCcw, Sparkles, Swords, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
+import { GEAR, PETS, SKILLS, WEAPONS } from '../game/catalog';
+import { getBruteCombatClass, getItemMinLevel, MAX_LEVEL, RARITY_META } from '../game/balance';
+import {
+  getArsenalRerollCost,
+  getLevelBaseGrowth,
+  getTrainingPoints,
+  getXpForNextLevel,
+  makeTrainingChoice,
+  TRAIN_STATS,
+} from '../game/bruteGenerator';
+import { describeGearBonuses, describeWeaponDamage, qualityLabel, slotLabel } from '../game/describe';
+import { getGearSetForItem } from '../game/gearSets';
+import { soundEngine } from '../game/soundEngine';
+import { findTalentNode } from '../game/talents';
+import { getMasteryProgress, getMasteryRankFromXp, getMasteryXp } from '../game/weaponMastery';
+import { Brute, CombatSummary, FureurState, LevelUpChoice, Rarity } from '../game/types';
+import { formatFureurCountdown, FUREUR_CONFIG, getMsUntilNextFureur } from '../game/fureur';
+import { GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
+
+interface PauseModalProps {
+  muted: boolean;
+  musicMuted: boolean;
+  onToggleMute: () => void;
+  onToggleMusic: () => void;
+  onResume: () => void;
+  onQuit: () => void;
+}
+
+export const PauseModal: React.FC<PauseModalProps> = ({
+  muted,
+  musicMuted,
+  onToggleMute,
+  onToggleMusic,
+  onResume,
+  onQuit,
+}) => {
+  const toggleRow =
+    'flex min-h-[44px] w-full items-center justify-between gap-3 rounded-xl bg-[#E8D2AC] px-4 text-left font-display text-sm font-bold text-[#241811] cursor-pointer';
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="pause-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+    >
+      <div className="parchment-panel w-full max-w-sm rounded-2xl p-6 text-center space-y-5">
+        <div>
+          <h2 id="pause-title" className="font-display text-2xl font-extrabold text-[#1E130D]">
+            Combat en Pause
+          </h2>
+          <p className="text-sm text-[#5E4736] mt-1">
+            Reprenez votre souffle avant le prochain échange.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-2" role="group" aria-label="Son">
+          <button type="button" role="switch" aria-checked={!muted} onClick={onToggleMute} className={toggleRow}>
+            <span className="inline-flex items-center gap-2">
+              {muted ? <VolumeX className="h-4 w-4 text-[#B91C1C]" /> : <Volume2 className="h-4 w-4" />}
+              Son
+            </span>
+            <span className="text-xs font-extrabold">{muted ? 'Coupé' : 'Activé'}</span>
+          </button>
+          <button type="button" role="switch" aria-checked={!musicMuted} onClick={onToggleMusic} className={toggleRow}>
+            <span className="inline-flex items-center gap-2">
+              <Music className={`h-4 w-4 ${musicMuted ? 'text-[#8E7964]' : ''}`} />
+              Musique
+            </span>
+            <span className="text-xs font-extrabold">{musicMuted ? 'Coupée' : 'Activée'}</span>
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-2.5">
+          <button
+            type="button"
+            onClick={onResume}
+            className="comic-btn min-h-[48px] w-full rounded-xl bg-[#D94126] text-[#FFF8EE] font-display text-base font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+          >
+            <Play className="w-4 h-4" />
+            <span>Reprendre</span>
+          </button>
+          <button
+            type="button"
+            onClick={onQuit}
+            className="comic-btn min-h-[46px] w-full rounded-xl bg-[#E8D2AC] text-[#241811] font-display text-sm font-bold cursor-pointer"
+          >
+            Quitter vers l’Arène
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface ResultModalProps {
+  player: Brute;
+  opponent: Brute;
+  summary: CombatSummary;
+  fureur?: FureurState;
+  nowTick?: number;
+  onRematch: () => void;
+  onBackToArena: () => void;
+  onOpenLevelUp: () => void;
+}
+
+export const ResultModal: React.FC<ResultModalProps> = ({
+  player,
+  opponent,
+  summary,
+  fureur,
+  nowTick = Date.now(),
+  onRematch,
+  onBackToArena,
+  onOpenLevelUp,
+}) => {
+  const canRematch = !fureur || fureur.current >= FUREUR_CONFIG.fightCost;
+  const rematchWait = fureur && !canRematch ? formatFureurCountdown(getMsUntilNextFureur(fureur, nowTick)) : null;
+  const won = summary.winner === 'left';
+  const isMaxLevel = player.level >= MAX_LEVEL;
+  const xpNeeded = getXpForNextLevel(player.level);
+  const canLevelUp = !isMaxLevel && player.xp >= xpNeeded;
+  // Maîtrise : la jauge du joueur est déjà à jour quand la fenêtre s'ouvre.
+  const masteryGain = summary.masteryXpGained ?? 0;
+  const masteryXp = getMasteryXp(player);
+  const mastery = getMasteryProgress(masteryXp);
+  // Écart de niveau : on dit pourquoi les gains sont plus bas ou plus hauts que d’habitude.
+  const gapMult = summary.levelGapMult;
+  const gapNote =
+    gapMult === undefined || gapMult === 1
+      ? null
+      : gapMult <= 0
+      ? 'Adversaire 5 niveaux ou plus sous le vôtre : ni XP, ni or, ni maîtrise.'
+      : gapMult < 1
+      ? `Adversaire d’un niveau inférieur : gains −${Math.round((1 - gapMult) * 100)} %.`
+      : `Adversaire d’un niveau supérieur : gains +${Math.round((gapMult - 1) * 100)} %.`;
+  const masteryRankUp = mastery.rank > getMasteryRankFromXp(Math.max(0, masteryXp - masteryGain));
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="result-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+    >
+      <div className="parchment-panel w-full max-w-md rounded-2xl p-6 space-y-5">
+        <div className="text-center">
+          <div
+            className={`mx-auto w-14 h-14 rounded-2xl border border-[#1E130D] flex items-center justify-center mb-3 ${
+              won ? 'bg-[#E6A229] text-[#1E130D]' : 'bg-[#3D2E26] text-[#F4E8D1]'
+            }`}
+          >
+            {won ? <Trophy className="w-7 h-7" /> : <Award className="w-7 h-7" />}
+          </div>
+          <h2 id="result-title" className="font-display text-3xl font-extrabold text-[#1E130D]">
+            {won ? 'Victoire !' : 'Défaite'}
+          </h2>
+          <p className="text-sm font-medium text-[#5E4736] mt-1">
+            {won
+              ? `${player.name} domine ${opponent.name} en ${summary.totalTurns} tours.`
+              : `${opponent.name} l’emporte cette fois-ci.`}
+          </p>
+        </div>
+
+        {/* 4 Clean Tabular Stat Tiles (2x2 on small phones, 4 cols on sm+) */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+          <div className="rounded-xl bg-[#EAD8B7] border border-[#2A1C14]/30 py-2.5 px-1.5">
+            <p className="text-[11px] font-bold text-[#6E5440]">Dégâts</p>
+            <p className="font-mono-num text-lg font-extrabold text-[#1E130D] mt-0.5">
+              {summary.playerDamageDealt}
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#EAD8B7] border border-[#2A1C14]/30 py-2.5 px-1.5">
+            <p className="text-[11px] font-bold text-[#6E5440]">Critiques</p>
+            <p className="font-mono-num text-lg font-extrabold text-[#B9321A] mt-0.5">
+              {summary.playerCrits}
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#EAD8B7] border border-[#2A1C14]/30 py-2.5 px-1.5">
+            <p className="text-[11px] font-bold text-[#6E5440]">XP</p>
+            <p className="font-mono-num text-lg font-extrabold text-[#15803D] mt-0.5">
+              +{summary.xpEarned}
+            </p>
+          </div>
+          <div className="rounded-xl bg-[#EAD8B7] border border-[#2A1C14]/30 py-2.5 px-1.5">
+            <p className="text-[11px] font-bold text-[#6E5440]">Or</p>
+            <p className="font-mono-num text-lg font-extrabold text-[#B45309] mt-0.5">
+              +{summary.goldEarned}
+            </p>
+          </div>
+        </div>
+
+        {/* Détail tactique & Éclats d'Acier gagnés */}
+        <div
+          data-testid="result-tactical-breakdown"
+          className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold text-[#4A3525]"
+        >
+          <span className="rounded-lg bg-[#EAD8B7]/80 border border-[#2A1C14]/20 px-2 py-1 font-mono-num">
+            Subis : {summary.opponentDamageDealt}
+          </span>
+          <span className="rounded-lg bg-[#EAD8B7]/80 border border-[#2A1C14]/20 px-2 py-1 font-mono-num">
+            Esquives : {summary.playerDodges}
+          </span>
+          {(summary.playerPerfectParries ?? 0) > 0 && (
+            <span className="rounded-lg bg-[#FEF08A]/70 border border-[#B45309]/40 px-2 py-1 font-mono-num text-[#7C2D12]">
+              Parades parfaites : {summary.playerPerfectParries}
+            </span>
+          )}
+          {(summary.playerPostureBreaks ?? 0) > 0 && (
+            <span className="rounded-lg bg-[#FECACA]/70 border border-[#B91C1C]/30 px-2 py-1 font-mono-num text-[#991B1B]">
+              Postures brisées : {summary.playerPostureBreaks}
+            </span>
+          )}
+          {won && (summary.levelGapMult ?? 1) > 0 && (
+            <span className="rounded-lg bg-[#DBEAFE] border border-[#2563EB]/30 px-2 py-1 font-mono-num text-[#1D4ED8]">
+              +{opponent.bossId ? 18 : 5} Éclats d’Acier
+            </span>
+          )}
+          {summary.eloDelta !== undefined && (
+            <span
+              data-testid="result-elo-delta"
+              className={`rounded-lg border px-2 py-1 font-mono-num ${
+                summary.eloDelta >= 0
+                  ? 'bg-[#DCFCE7] border-[#15803D]/30 text-[#15803D]'
+                  : 'bg-[#FEE2E2] border-[#B91C1C]/30 text-[#B91C1C]'
+              }`}
+            >
+              {summary.eloDelta >= 0 ? `+${summary.eloDelta}` : summary.eloDelta} ELO
+            </span>
+          )}
+        </div>
+
+        {summary.streakBonusGold && summary.streakBonusGold > 0 ? (
+          <p className="text-center text-xs font-extrabold text-[#15803D] font-mono-num">
+            Dont +{summary.streakBonusGold} Or de Bonus de Série !
+          </p>
+        ) : null}
+
+        {gapNote && (
+          <p data-testid="result-gap" className="text-center text-xs font-semibold text-[#6E5440]">{gapNote}</p>
+        )}
+
+        {masteryGain > 0 && (
+          <div data-testid="result-mastery">
+            <div className="flex items-center justify-between text-xs font-bold text-[#4A3525] mb-1">
+              <span>
+                Maîtrise · Rang {mastery.rank}
+                {masteryRankUp && <span className="ml-1.5 text-[#15803D]">Nouveau rang !</span>}
+              </span>
+              <span className="font-mono-num">
+                +{masteryGain} XP{mastery.isMax ? ' · rang maximal' : ` · ${mastery.xp} / ${mastery.nextThreshold}`}
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-[#DFC9A1] border border-[#2A1C14]/40 overflow-hidden">
+              <div className="h-full bg-[#7C2D12] transition-all duration-500" style={{ width: `${mastery.pct}%` }} />
+            </div>
+          </div>
+        )}
+
+        {/* Boss First-Clear Guaranteed Loot Callout */}
+        {summary.bossLootLabel && (
+          <div className="rounded-xl bg-[#241A15] border border-[#E6A229] px-3.5 py-2.5 text-center">
+            <p className="text-[11px] font-extrabold text-[#FACC15] tracking-wide">Butin du champion</p>
+            <p className="font-display text-sm font-extrabold text-[#FAF1E2] mt-0.5">
+              {summary.bossLootLabel}
+            </p>
+          </div>
+        )}
+
+        {/* XP Progress Bar */}
+        <div>
+          <div className="flex items-center justify-between text-xs font-bold text-[#4A3525] mb-1">
+            <span>Niveau {player.level} / {MAX_LEVEL}</span>
+            <span className="font-mono-num">
+              {isMaxLevel ? 'NIVEAU MAX' : `${player.xp} / ${xpNeeded} XP`}
+            </span>
+          </div>
+          <div className="h-3 w-full rounded-full bg-[#DFC9A1] border border-[#2A1C14]/40 overflow-hidden">
+            <div
+              className="h-full bg-[#E6A229] transition-all duration-500"
+              style={{
+                width: `${isMaxLevel ? 100 : Math.min(100, Math.round((player.xp / Math.max(1, xpNeeded)) * 100))}%`,
+              }}
+            />
+          </div>
+        </div>
+
+        {/* CTAs */}
+        <div className="flex flex-col gap-2.5">
+          {canLevelUp && (
+            <button
+              type="button"
+              onClick={onOpenLevelUp}
+              className="comic-btn min-h-[50px] w-full rounded-xl bg-[#E6A229] hover:bg-[#F3B43D] text-[#1E130D] font-display text-base font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Sparkles className="w-5 h-5" />
+              <span>Monter au Niveau {player.level + 1} !</span>
+            </button>
+          )}
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              data-start="true"
+              disabled={!canRematch}
+              onClick={onRematch}
+              className="comic-btn min-h-[48px] rounded-xl bg-[#D94126] hover:bg-[#E84E32] text-[#FFF8EE] font-display text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>{rematchWait ? `Fureur ${rematchWait}` : 'Revanche'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onBackToArena}
+              className="comic-btn min-h-[48px] rounded-xl bg-[#E8D2AC] hover:bg-[#F0DEC0] text-[#241811] font-display text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Swords className="w-4 h-4" />
+              <span>Arène</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+interface LevelUpModalProps {
+  brute: Brute;
+  nextLevel: number;
+  choices: LevelUpChoice[];
+  onPick: (choice: LevelUpChoice) => void;
+  /** relance payante des cartes d'arsenal (une par niveau) */
+  onReroll?: () => void;
+}
+
+const STAT_SHORT: Record<string, string> = {
+  hp: 'PV',
+  strength: 'Force',
+  agility: 'Agilité',
+  speed: 'Rapidité',
+  intelligence: 'Intelligence',
+};
+
+const formatDeltas = (d: Partial<Record<string, number>>) =>
+  Object.entries(d)
+    .filter(([, v]) => v)
+    .map(([k, v]) => `+${v} ${STAT_SHORT[k] ?? k}`)
+    .join(' · ');
+
+const RARITY_ORDER: Record<Rarity, number> = { commun: 0, peu_commun: 1, rare: 2, epique: 3, legendaire: 4 };
+
+/** Une carte d'arsenal : posée face cachée, elle se retourne seule (ou d'un clic). */
+const ArsenalCard: React.FC<{
+  choice: LevelUpChoice;
+  brute: Brute;
+  revealed: boolean;
+  onReveal: () => void;
+  onPick: (choice: LevelUpChoice) => void;
+}> = ({ choice, brute, revealed, onReveal, onPick }) => {
+  const classId = getBruteCombatClass(brute).id;
+  const rarity: Rarity = choice.rarity ?? 'commun';
+  const meta = RARITY_META[rarity];
+  const weapon = choice.weapon ? WEAPONS[choice.weapon] : null;
+  const gear = choice.gear ? GEAR[choice.gear] : null;
+  const skill = choice.skill ? SKILLS[choice.skill] : null;
+  const pet = choice.pet ? PETS[choice.pet] : null;
+  const kind = weapon
+    ? choice.duplicate
+      ? 'Arme améliorée'
+      : 'Arme'
+    : gear
+      ? slotLabel(gear.slot, classId, gear)
+      : pet
+        ? 'Compagnon'
+        : skill?.kind === 'active'
+          ? classId === 'arcaniste'
+            ? 'Sort'
+            : 'Technique'
+          : 'Passif';
+  const quality = weapon ? qualityLabel(choice.quality ?? 0) : null;
+  const itemLevel = weapon ? getItemMinLevel(weapon) : gear ? getItemMinLevel(gear) : 0;
+  const set = gear ? getGearSetForItem(gear.id) : null;
+
+  return (
+    <div className="flip-card" data-testid="levelup-arsenal" data-revealed={revealed ? 'true' : 'false'}>
+      <div className={`flip-inner ${revealed ? '' : 'is-hidden'}`}>
+        <button
+          type="button"
+          tabIndex={revealed ? 0 : -1}
+          aria-hidden={!revealed}
+          disabled={!revealed}
+          onClick={() => onPick(choice)}
+          className="flip-face comic-btn relative w-full h-full text-left rounded-2xl bg-[#FAF1E2] hover:bg-[#FFFBF2] overflow-hidden flex flex-col cursor-pointer disabled:opacity-100"
+        >
+          <span
+            className="flex items-center justify-between gap-2 px-3.5 py-1.5 text-[11px] font-extrabold text-[#1E130D] border-b-[2.5px] border-[#1E130D]"
+            style={{ backgroundColor: meta.hex, color: '#1E130D' }}
+          >
+            <span className="tracking-wide">{meta.label}</span>
+            <span>Arsenal · {kind}</span>
+          </span>
+          <span className="flex flex-col gap-2 p-3.5 flex-1">
+            <span className="flex items-center gap-3">
+              <span className="w-12 h-12 rounded-xl bg-[#E8D2AC] border border-[#2A1C14] flex items-center justify-center shrink-0">
+                {weapon && <WeaponIconSvg weaponId={weapon.id} size={34} />}
+                {gear && <GearIconSvg slot={gear.slot} gearId={gear.id} size={34} />}
+                {pet && <PetIconSvg petId={pet.id} size={34} />}
+                {skill &&
+                  (skill.kind === 'active' ? (
+                    <Zap className="w-6 h-6 text-[#7C2D12]" />
+                  ) : (
+                    <Sparkles className="w-6 h-6 text-[#7C2D12]" />
+                  ))}
+              </span>
+              <span className="min-w-0">
+                <span className="block font-display text-lg font-extrabold text-[#1E130D] leading-tight">{choice.title}</span>
+                {weapon && (
+                  <span className="block font-mono-num text-xs font-bold text-[#7C2D12]">
+                    {describeWeaponDamage(weapon, choice.quality ?? 0)}
+                  </span>
+                )}
+                {pet && (
+                  <span className="block font-mono-num text-xs font-bold text-[#7C2D12]">
+                    {pet.hp} PV · {pet.minDmg}–{pet.maxDmg} dégâts
+                  </span>
+                )}
+                {gear && set && <span className="block text-xs font-bold text-[#7C2D12]">{set.name}</span>}
+              </span>
+            </span>
+
+            {quality && (choice.quality ?? 0) > 0 && (
+              <span
+                className="self-start rounded-md border border-[#1E130D] px-2 py-0.5 text-[11px] font-extrabold text-[#1E130D]"
+                style={{ backgroundColor: quality.color }}
+              >
+                Qualité {quality.label} · {quality.bonus}
+              </span>
+            )}
+
+            {gear && (
+              <span className="font-mono-num text-xs font-bold text-[#15803D] leading-relaxed">
+                {describeGearBonuses(gear, 0, classId).join(' · ')}
+              </span>
+            )}
+
+            <span className="text-xs text-[#5E4736] leading-relaxed">{choice.subtitle}</span>
+
+            {choice.isFind && (
+              <span className="mt-auto text-[11px] font-bold text-[#7C2D12]">
+                Objet de niveau {itemLevel}, trouvé avant l’heure : il sert tout de suite.
+              </span>
+            )}
+          </span>
+
+          {choice.isFind && revealed && (
+            <span className="stamp-in absolute right-2.5 bottom-2.5 rounded-md border border-[#B9321A] px-2 py-0.5 font-display text-xs font-extrabold text-[#B9321A] bg-[#FAF1E2]">
+              TROUVAILLE
+            </span>
+          )}
+        </button>
+
+        <button
+          type="button"
+          tabIndex={revealed ? -1 : 0}
+          aria-hidden={revealed}
+          aria-label="Carte d’arsenal face cachée : la retourner"
+          onClick={onReveal}
+          className="flip-face flip-back w-full rounded-2xl bg-[#241A15] border border-[#1E130D] flex flex-col items-center justify-center gap-1 cursor-pointer"
+        >
+          <span className="font-display text-4xl font-extrabold text-[#E6A229] leading-none">?</span>
+          <span className="text-[11px] font-extrabold tracking-wide text-[#C8B092]">Arsenal</span>
+        </button>
+      </div>
+    </div>
+  );
+};
+
+export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, choices, onPick, onReroll }) => {
+  const base = getLevelBaseGrowth(brute, nextLevel);
+  const pts = getTrainingPoints(nextLevel);
+  const others = choices.filter((c) => c.kind !== 'train');
+  const talents = others.filter((c) => c.kind === 'talent');
+  const arsenal = useMemo(() => choices.filter((c) => c.kind === 'arsenal'), [choices]);
+  const arsenalKey = arsenal.map((c) => c.id).join('|');
+  const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+
+  // Les cartes d'arsenal se retournent l'une après l'autre ; plus l'objet est rare, plus il se fait attendre.
+  useEffect(() => {
+    setRevealed({});
+    const timers: number[] = [];
+    let delay = 520;
+    arsenal.forEach((c) => {
+      const order = RARITY_ORDER[c.rarity ?? 'commun'];
+      delay += 300 + order * 110;
+      timers.push(
+        window.setTimeout(() => {
+          setRevealed((prev) => (prev[c.id] ? prev : { ...prev, [c.id]: true }));
+          if (order >= 3 || c.isFind || (c.quality ?? 0) >= 2) soundEngine.playRelicPickup();
+          else soundEngine.playCardFlip();
+        }, delay)
+      );
+    });
+    return () => timers.forEach((t) => window.clearTimeout(t));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [arsenalKey]);
+
+  const rerollCost = getArsenalRerollCost(brute);
+  const rerollUsed = brute.rerollLevel === nextLevel;
+  const rerollShort = Math.max(0, rerollCost - brute.gold);
+  const cardBtn =
+    'comic-btn text-left rounded-2xl bg-[#FAF1E2] hover:bg-[#FFFBF2] p-4 flex flex-col gap-2 cursor-pointer min-h-[44px]';
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="levelup-title"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/80 p-3 sm:p-4 overflow-y-auto"
+    >
+      <div className="parchment-panel w-full max-w-2xl rounded-2xl p-4 sm:p-6 space-y-4 my-auto">
+        <div className="text-center">
+          <p className="text-xs font-extrabold text-[#B9321A] tracking-wide">
+            Niveau {nextLevel} / {MAX_LEVEL}
+          </p>
+          <h2 id="levelup-title" className="font-display text-2xl sm:text-3xl font-extrabold text-[#1E130D] mt-1">
+            Un choix, pour de bon
+          </h2>
+          <p className="text-xs sm:text-sm text-[#5E4736] mt-1">
+            Acquis d’office :{' '}
+            <span className="font-mono-num font-bold text-[#15803D]">
+              {formatDeltas(base)} · +{FUREUR_CONFIG.levelUpBonus} Fureur
+            </span>
+          </p>
+        </div>
+
+        {/* Entraînement : la caractéristique au choix */}
+        <section className="rounded-2xl bg-[#241A15] p-3.5 sm:p-4 text-[#FAF1E2] space-y-2.5">
+          <div className="flex items-baseline justify-between gap-2">
+            <h3 className="font-display text-base font-extrabold">Entraînement</h3>
+            <span className="text-[11px] text-[#C8B092]">+{pts} points dans une caractéristique</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+            {TRAIN_STATS.map((s) => {
+              const c = makeTrainingChoice(nextLevel, s.stat);
+              const gain = s.stat === 'hp' ? `+${c.statDeltas.hp} PV` : `+${pts}`;
+              return (
+                <button
+                  key={s.stat}
+                  type="button"
+                  data-testid={`levelup-train-${s.stat}`}
+                  onClick={() => onPick(c)}
+                  className={`min-h-[52px] rounded-xl bg-[#FAF1E2] hover:bg-white text-[#1E130D] px-3 py-2 text-left cursor-pointer active:translate-y-[2px] transition-transform ${
+                    s.stat === 'hp' ? 'col-span-2 sm:col-span-1' : ''
+                  }`}
+                >
+                  <span className="block font-display text-sm font-extrabold">{s.label}</span>
+                  <span className="block font-mono-num text-xs font-bold text-[#15803D]">
+                    {gain} <span className="text-[#8A6F55]">({brute.stats[s.stat]})</span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+
+        {others.length > 0 && <p className="text-center text-[11px] font-bold text-[#8A6F55] tracking-wide">OU</p>}
+
+        <div className={`grid grid-cols-1 gap-3 ${others.length > 1 ? 'sm:grid-cols-2' : ''}`}>
+          {talents.map((choice) => {
+            const found = choice.talentId ? findTalentNode(choice.talentId) : null;
+            const color = found?.branch.accentColor ?? '#B9321A';
+            return (
+              <button key={choice.id} type="button" data-testid="levelup-talent" onClick={() => onPick(choice)} className={cardBtn}>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold" style={{ color }}>
+                    Talent · Palier {found?.node.tier} · {found?.branch.name}
+                  </span>
+                  <Sparkles className="w-4 h-4 shrink-0" style={{ color }} />
+                </div>
+                <h3 className="font-display text-lg font-extrabold text-[#1E130D] leading-tight">{choice.title}</h3>
+                {found && <p className="font-mono-num text-xs font-bold text-[#7C2D12]">{found.node.effectLabel}</p>}
+                <p className="text-xs text-[#5E4736] leading-relaxed">{choice.subtitle}</p>
+                {talents.length > 1 && (
+                  <p className="text-[10px] text-[#8A6F55] mt-auto">Un seul talent par palier : l’autre voie se ferme.</p>
+                )}
+              </button>
+            );
+          })}
+
+          {arsenal.map((choice) => (
+            <ArsenalCard
+              key={choice.id}
+              choice={choice}
+              brute={brute}
+              revealed={Boolean(revealed[choice.id])}
+              onReveal={() => {
+                soundEngine.playCardFlip();
+                setRevealed((prev) => ({ ...prev, [choice.id]: true }));
+              }}
+              onPick={onPick}
+            />
+          ))}
+        </div>
+
+        {onReroll && arsenal.length > 0 && (
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 rounded-xl bg-[#EAD8B7] px-3.5 py-2.5">
+            <p className="text-xs text-[#4A3525] leading-snug">
+              {rerollUsed
+                ? 'Relance déjà utilisée pour ce niveau.'
+                : rerollShort > 0
+                  ? `Relancer l’arsenal coûte ${rerollCost} or : il vous en manque ${rerollShort}.`
+                  : 'L’arsenal ne vous plaît pas ? Une relance par niveau, de nouvelles cartes au hasard.'}
+            </p>
+            <button
+              type="button"
+              data-testid="levelup-reroll"
+              disabled={rerollUsed || rerollShort > 0}
+              onClick={onReroll}
+              className="comic-btn shrink-0 min-h-[44px] px-4 rounded-xl bg-[#241A15] text-[#FAF1E2] font-display text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span className="font-mono-num">Relancer · {rerollCost} or</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

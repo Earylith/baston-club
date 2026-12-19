@@ -1,0 +1,155 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-display: 'Bricolage Grotesque', system-ui, sans-serif;
+    --font-body: 'Plus Jakarta Sans', system-ui, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  }
+
+  html,
+  body,
+  #root {
+    height: 100%;
+    font-family: var(--font-body);
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+.font-display {
+  font-family: var(--font-display);
+}
+
+.font-mono-num {
+  font-family: var(--font-body);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
+}
+
+.ink-outline {
+  text-shadow:
+    -1.5px -1.5px 0 #1b120c,
+     1.5px -1.5px 0 #1b120c,
+    -1.5px  1.5px 0 #1b120c,
+     1.5px  1.5px 0 #1b120c,
+     0px    3px   0 rgba(27, 18, 12, 0.85);
+}
+
+.ink-outline-sm {
+  text-shadow:
+    -1px -1px 0 #1b120c,
+     1px -1px 0 #1b120c,
+    -1px  1px 0 #1b120c,
+     1px  1px 0 #1b120c;
+}
+
+/* Surfaces : à plat, filet fin, pas d'ombre portée. */
+
+.iron-panel {
+  background-color: #211813;
+  color: #F3E9D8;
+  border: 1px solid #33261D;
+}
+
+/* Boutons : à plat ; on les reconnaît à leur couleur, pas à une ombre. */
+.comic-btn {
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  transition: background-color 150ms ease, transform 120ms cubic-bezier(0.16, 1, 0.3, 1), opacity 150ms ease;
+}
+
+.comic-btn:active:not(:disabled) {
+  transform: scale(0.98);
+}
+
+.comic-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.comic-btn:focus-visible,
+button:focus-visible {
+  outline: 2px solid #E8B54A;
+  outline-offset: 2px;
+}
+
+/* Carte d'arsenal : posée face cachée, elle se retourne. Uniquement transform et opacity. */
+.flip-card {
+  perspective: 900px;
+}
+
+.flip-inner {
+  position: relative;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform 460ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.flip-inner.is-hidden {
+  transform: rotateY(180deg);
+}
+
+.flip-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.flip-back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
+}
+
+@keyframes stamp-in {
+  0% { transform: scale(1.7) rotate(-14deg); opacity: 0; }
+  55% { transform: scale(0.92) rotate(-6deg); opacity: 1; }
+  100% { transform: scale(1) rotate(-6deg); opacity: 1; }
+}
+
+.stamp-in {
+  animation: stamp-in 340ms cubic-bezier(0.2, 0.8, 0.2, 1) 380ms both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Thème sombre des panneaux : les anciens panneaux crème passent en sombre, sans toucher aux écrans.
+   Les couleurs pensées pour le crème sont remplacées par leur équivalent lisible sur fond sombre ;
+   le texte foncé reste foncé sur les boutons dorés. */
+.parchment-panel {
+  background-color: #211813;
+  color: #F3E9D8;
+  border: 1px solid #33261D;
+}
+:is(.parchment-panel, .theme-dark) :is([class~="text-[#1E130D]"], [class~="text-[#241811]"], [class~="text-[#2A1C14]"], [class~="text-[#1B120C]"], [class~="text-[#3B2B22]"], [class~="text-[#120C09]"]) { color: #F3E9D8; }
+:is(.parchment-panel, .theme-dark) :is([class~="text-[#5E4736]"], [class~="text-[#4A3525]"], [class~="text-[#6E5440]"], [class~="text-[#7A624B]"], [class~="text-[#8E7660]"], [class~="text-[#9C8670]"], [class~="text-[#5C4A3A]"], [class~="text-[#6B5444]"], [class~="text-[#B39B80]"], [class~="text-[#B89F84]"]) { color: #A8957D; }
+:is(.parchment-panel, .theme-dark) :is([class~="text-[#B45309]"], [class~="text-[#92400E]"], [class~="text-[#A16207]"], [class~="text-[#CA8A04]"]) { color: #F0B45A; }
+:is(.parchment-panel, .theme-dark) :is([class~="text-[#7C2D12]"], [class~="text-[#9A3412]"], [class~="text-[#B9321A]"], [class~="text-[#C2410C]"], [class~="text-[#D94126]"]) { color: #F2876A; }
+:is(.parchment-panel, .theme-dark) :is([class~="text-[#15803D]"], [class~="text-[#166534]"], [class~="text-[#16A34A]"]) { color: #4ADE80; }
+:is(.parchment-panel, .theme-dark) :is([class~="text-[#1D4ED8]"], [class~="text-[#1E40AF]"], [class~="text-[#2563EB]"]) { color: #7DB4FF; }
+:is(.parchment-panel, .theme-dark) :is([class~="text-[#B91C1C]"], [class~="text-[#991B1B]"]) { color: #F87171; }
+:is(.parchment-panel, .theme-dark) :is([class~="bg-[#FAF1E2]"], [class~="bg-[#FFFDF8]"], [class~="bg-[#FFF8EE]"], [class~="bg-[#FBF5EA]"]) { background-color: #2A1F18; }
+:is(.parchment-panel, .theme-dark) :is([class~="bg-[#F4E8D1]"], [class~="bg-[#F1E6D3]"]) { background-color: #241B15; }
+:is(.parchment-panel, .theme-dark) :is([class~="bg-[#EAD8B7]"], [class~="bg-[#E8D2AC]"], [class~="bg-[#DFC9A1]"], [class~="bg-[#E6D5BE]"], [class~="bg-[#EADBC0]"], [class~="bg-[#E9DCC4]"]) { background-color: #30241C; }
+:is(.parchment-panel, .theme-dark) :is([class~="hover:bg-[#FAF1E2]"], [class~="hover:bg-[#FFFDF8]"], [class~="hover:bg-[#F4E8D1]"], [class~="hover:bg-[#FFF8EE]"]):hover { background-color: #33271F; }
+:is(.parchment-panel, .theme-dark) :is([class~="border-[#2A1C14]"], [class~="border-[#3A2B22]"], [class~="border-[#1E130D]"], [class~="border-[#D6C2A5]"], [class~="border-[#C8B092]"], [class~="border-[#E6D5BE]"], [class~="border-[#DFC9A1]"], [class~="border-[#4A3525]"]) { border-color: #3A2C22; }
+:is(.parchment-panel, .theme-dark) :is([class~="bg-[#E6A229]"], [class~="bg-[#F3B43D]"], [class~="bg-[#FACC15]"], [class~="bg-[#F5B335]"], [class~="bg-[#FCD34D]"], [class~="bg-[#FDE68A]"], [class~="bg-[#F2B33D]"], [class~="bg-[#E8B54A]"]), .parchment-panel :is([class~="bg-[#E6A229]"], [class~="bg-[#F3B43D]"], [class~="bg-[#FACC15]"], [class~="bg-[#F5B335]"], [class~="bg-[#FCD34D]"], [class~="bg-[#FDE68A]"], [class~="bg-[#F2B33D]"], [class~="bg-[#E8B54A]"]) :is([class~="text-[#1E130D]"], [class~="text-[#241811]"], [class~="text-[#2A1C14]"], [class~="text-[#5E4736]"], [class~="text-[#4A3525]"]) { color: #1E130D; }
+:is(.parchment-panel, .theme-dark) :is([class~="border-[#2A1C14]/10"], [class~="border-[#2A1C14]/15"], [class~="border-[#2A1C14]/20"], [class~="border-[#2A1C14]/25"], [class~="border-[#2A1C14]/30"], [class~="border-[#2A1C14]/35"], [class~="border-[#2A1C14]/40"], [class~="border-[#2A1C14]/45"], [class~="border-[#2A1C14]/50"], [class~="border-[#1E130D]/10"], [class~="border-[#1E130D]/15"], [class~="border-[#1E130D]/20"], [class~="border-[#1E130D]/25"], [class~="border-[#1E130D]/30"], [class~="border-[#1E130D]/35"], [class~="border-[#1E130D]/40"], [class~="border-[#1E130D]/45"], [class~="border-[#1E130D]/50"], [class~="border-[#3A2B22]/10"], [class~="border-[#3A2B22]/15"], [class~="border-[#3A2B22]/20"], [class~="border-[#3A2B22]/25"], [class~="border-[#3A2B22]/30"], [class~="border-[#3A2B22]/35"], [class~="border-[#3A2B22]/40"], [class~="border-[#3A2B22]/45"], [class~="border-[#3A2B22]/50"]) { border-color: #33261D; }
+:is(.parchment-panel, .theme-dark) :is([class~="divide-[#2A1C14]/10"], [class~="divide-[#2A1C14]/15"], [class~="divide-[#2A1C14]/20"], [class~="divide-[#2A1C14]/25"], [class~="divide-[#2A1C14]/30"], [class~="divide-[#2A1C14]/35"], [class~="divide-[#2A1C14]/40"], [class~="divide-[#2A1C14]/45"], [class~="divide-[#2A1C14]/50"], [class~="divide-[#1E130D]/10"], [class~="divide-[#1E130D]/15"], [class~="divide-[#1E130D]/20"], [class~="divide-[#1E130D]/25"], [class~="divide-[#1E130D]/30"], [class~="divide-[#1E130D]/35"], [class~="divide-[#1E130D]/40"], [class~="divide-[#1E130D]/45"], [class~="divide-[#1E130D]/50"], [class~="divide-[#3A2B22]/10"], [class~="divide-[#3A2B22]/15"], [class~="divide-[#3A2B22]/20"], [class~="divide-[#3A2B22]/25"], [class~="divide-[#3A2B22]/30"], [class~="divide-[#3A2B22]/35"], [class~="divide-[#3A2B22]/40"], [class~="divide-[#3A2B22]/45"], [class~="divide-[#3A2B22]/50"]) > * + * { border-color: #33261D; }
+:is(.parchment-panel, .theme-dark) :is([class~="hover:border-[#2A1C14]"], [class~="hover:border-[#1E130D]"]):hover { border-color: #5A4535; }
+
+/* Défilement sans barre visible (rangées de filtres, onglets). */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Fiche qui monte du bas (mobile) et petit message de confirmation. */
+@keyframes sheet-up { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+.sheet-up { animation: sheet-up 200ms cubic-bezier(0.16, 1, 0.3, 1); }
+@keyframes toast-in { from { transform: translate(-50%, 8px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
+.toast-in { animation: toast-in 180ms ease-out; }
+
+/* Barres de défilement discrètes dans les cadres. */
+* { scrollbar-width: thin; scrollbar-color: #3A2C22 transparent; }

@@ -1,0 +1,603 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Check, Gift } from 'lucide-react';
+import { CONSUMABLE_LIST, GEAR_LIST, PET_LIST, SKILL_LIST, WEAPON_LIST } from '../game/catalog';
+import {
+  canClassUseItem,
+  computePowerRating,
+  getBruteCombatClass,
+  getItemMinLevel,
+  getMinLevelForPet,
+  getWeaponQuality,
+  WEAPON_QUALITY,
+} from '../game/balance';
+import { describeGearBonuses, describeWeaponDamage, slotLabel } from '../game/describe';
+import { CHEST_TIER_ORDER, CHEST_TIERS, getChestShopPrice } from '../game/dailyChest';
+import { computeActiveGearSets, getGearSetForItem } from '../game/gearSets';
+import { describeSpell, getSpellSpec } from '../game/spells';
+import { soundEngine } from '../game/soundEngine';
+import { Brute, ConsumableDef, GearDef, GearSlot, PetDef, Rarity, SkillDef, WeaponDef } from '../game/types';
+import { GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
+import {
+  Btn,
+  Chip,
+  DetailPane,
+  FighterPreview,
+  Gold,
+  ItemTile,
+  PanelTitle,
+  RarityDot,
+  Row,
+  Screen,
+  ScreenHeader,
+  SpellGlyph,
+  Tabs,
+  TileGrid,
+  useIsDesktop,
+} from './kit';
+
+interface ShopViewProps {
+  brute: Brute;
+  onUpdateBrute: (updated: Brute) => void;
+  onBuyColoredChest?: (rarity: Rarity) => void;
+  onGoArena: () => void;
+  onGoAtelier: () => void;
+}
+
+type ShopTab = 'gear' | 'weapons' | 'skills' | 'pets' | 'chests' | 'potions';
+type Pick =
+  | { kind: 'gear'; item: GearDef }
+  | { kind: 'weapon'; item: WeaponDef }
+  | { kind: 'skill'; item: SkillDef }
+  | { kind: 'pet'; item: PetDef }
+  | { kind: 'chest'; rarity: Rarity }
+  | { kind: 'potion'; item: ConsumableDef };
+
+const SLOTS: GearSlot[] = ['helm', 'shoulders', 'armor', 'gloves', 'amulet', 'shield'];
+export const SLOT_NAME: Record<GearSlot, string> = {
+  helm: 'Casque',
+  shoulders: 'Épaulières',
+  armor: 'Plastron',
+  gloves: 'Gantelets',
+  amulet: 'Amulette',
+  shield: 'Bouclier',
+};
+const SOON = 10;
+
+/** Trois groupes : ce qu'on peut prendre maintenant (le meilleur d'abord), ce qui arrive bientôt, le reste. */
+function bands<T>(list: T[], level: number, lvlOf: (x: T) => number) {
+  const now = list.filter((x) => lvlOf(x) <= level).sort((a, b) => lvlOf(b) - lvlOf(a));
+  const soon = list.filter((x) => lvlOf(x) > level && lvlOf(x) <= level + SOON).sort((a, b) => lvlOf(a) - lvlOf(b));
+  const later = list.filter((x) => lvlOf(x) > level + SOON).sort((a, b) => lvlOf(a) - lvlOf(b));
+  return { now, soon, later };
+}
+
+export const ShopView: React.FC<ShopViewProps> = ({ brute, onUpdateBrute, onBuyColoredChest }) => {
+  const desktop = useIsDesktop();
+  const cls = useMemo(() => getBruteCombatClass(brute), [brute]);
+  const power = useMemo(() => computePowerRating(brute), [brute]);
+  const [tab, setTab] = useState<ShopTab>('gear');
+  const [slot, setSlot] = useState<'all' | GearSlot>('all');
+  const [showLater, setShowLater] = useState(false);
+  const [pick, setPick] = useState<Pick | null>(null);
+  const [flex, setFlex] = useState(0);
+  const [toast, setToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!toast) return;
+    const t = window.setTimeout(() => setToast(null), 2400);
+    return () => window.clearTimeout(t);
+  }, [toast]);
+
+  const ownedGear = brute.ownedGear ?? [];
+  const equipped = brute.equippedGear ?? {};
+  const consumables = brute.consumables ?? {};
+
+  const gear = useMemo(
+    () => GEAR_LIST.filter((g) => canClassUseItem(g, cls.id) && (slot === 'all' || g.slot === slot)),
+    [cls.id, slot]
+  );
+  const weapons = useMemo(() => WEAPON_LIST.filter((w) => canClassUseItem(w, cls.id)), [cls.id]);
+  const skills = useMemo(() => SKILL_LIST.filter((s) => canClassUseItem(s, cls.id)), [cls.id]);
+
+  const changeTab = (t: ShopTab) => {
+    soundEngine.playClick();
+    setTab(t);
+    setShowLater(false);
+    setPick(null);
+  };
+  const choose = (p: Pick) => {
+    soundEngine.playClick();
+    setPick(p);
+  };
+
+  /* ---------- actions ---------- */
+  const say = (m: string) => setToast(m);
+  const gearAction = (g: GearDef) => {
+    soundEngine.unlock();
+    if (equipped[g.slot] === g.id) {
+      soundEngine.playClick();
+      onUpdateBrute({ ...brute, equippedGear: { ...equipped, [g.slot]: null } });
+      return say(`${g.name} retiré`);
+    }
+    const owned = ownedGear.includes(g.id);
+    if (!owned && (brute.level < getItemMinLevel(g) || brute.gold < g.price)) return;
+    const next: Brute = {
+      ...brute,
+      gold: owned ? brute.gold : brute.gold - g.price,
+      ownedGear: owned ? ownedGear : [...ownedGear, g.id],
+      equippedGear: { ...equipped, [g.slot]: g.id },
+    };
+    const set = getGearSetForItem(g.id);
+    const before = set ? computeActiveGearSets(brute).find((s) => s.set.id === set.id)?.equippedCount ?? 0 : 0;
+    const after = set ? computeActiveGearSets(next).find((s) => s.set.id === set.id)?.equippedCount ?? 0 : 0;
+    const tier = set?.bonuses.find((t) => t.requiredPieces > before && t.requiredPieces <= after);
+    if (owned) soundEngine.playClick();
+    else soundEngine.playQuestClaim();
+    setFlex((f) => f + 1);
+    onUpdateBrute(next);
+    say(tier ? `Panoplie ${set!.shortName} : bonus à ${tier.requiredPieces} pièces activé` : owned ? `${g.name} équipé` : `${g.name} acheté et équipé`);
+  };
+  const weaponAction = (w: WeaponDef) => {
+    soundEngine.unlock();
+    if (brute.weapons.includes(w.id)) {
+      soundEngine.playClick();
+      setFlex((f) => f + 1);
+      onUpdateBrute({ ...brute, favoriteWeapon: w.id });
+      return say(`${w.name} en main`);
+    }
+    if (brute.level < getItemMinLevel(w) || brute.gold < w.price) return;
+    soundEngine.playQuestClaim();
+    setFlex((f) => f + 1);
+    onUpdateBrute({ ...brute, gold: brute.gold - w.price, weapons: [...brute.weapons, w.id], favoriteWeapon: w.id });
+    say(`${w.name} achetée`);
+  };
+  const skillAction = (s: SkillDef) => {
+    if (brute.skills.includes(s.id) || brute.level < getItemMinLevel(s) || brute.gold < s.price) return;
+    soundEngine.unlock();
+    soundEngine.playQuestClaim();
+    onUpdateBrute({ ...brute, gold: brute.gold - s.price, skills: [...brute.skills, s.id] });
+    say(`${s.name} appris`);
+  };
+  const petAction = (p: PetDef) => {
+    if (brute.pets.includes(p.id) || brute.level < getMinLevelForPet(p.id) || brute.gold < p.price) return;
+    soundEngine.unlock();
+    soundEngine.playQuestClaim();
+    onUpdateBrute({ ...brute, gold: brute.gold - p.price, pets: [...brute.pets, p.id] });
+    say(`${p.name} vous rejoint`);
+  };
+  const potionAction = (c: ConsumableDef) => {
+    const q = consumables[c.id] ?? 0;
+    if (q >= 5 || brute.gold < c.price) return;
+    soundEngine.unlock();
+    soundEngine.playRelicPickup();
+    onUpdateBrute({ ...brute, gold: brute.gold - c.price, consumables: { ...consumables, [c.id]: q + 1 } });
+    say(`${c.name} : ${q + 1}/5 dans la sacoche`);
+  };
+
+  /* ---------- tuiles ---------- */
+  const priceFoot = (price: number, lvl: number, owned: boolean, label = 'Possédé') =>
+    owned ? (
+      <span className="text-[#6B5A48]">{label}</span>
+    ) : brute.level < lvl ? (
+      <span className="text-[#6B5A48]">Niv. {lvl}</span>
+    ) : (
+      <span className={brute.gold >= price ? 'text-[#E8B54A]' : 'text-[#8A5A4A]'}>{price.toLocaleString('fr-FR')} or</span>
+    );
+
+  const gearTile = (g: GearDef) => {
+    const lvl = getItemMinLevel(g);
+    const owned = ownedGear.includes(g.id);
+    const isEq = equipped[g.slot] === g.id;
+    return (
+      <ItemTile
+        key={g.id}
+        testId={`shop-gear-${g.id}`}
+        icon={<GearIconSvg slot={g.slot} gearId={g.id} size={44} />}
+        rarity={g.rarity}
+        name={g.name}
+        selected={pick?.kind === 'gear' && pick.item.id === g.id}
+        state={isEq ? 'equipped' : owned ? 'owned' : brute.level < lvl ? 'locked' : 'buy'}
+        footer={priceFoot(g.price, lvl, owned)}
+        onClick={() => choose({ kind: 'gear', item: g })}
+      />
+    );
+  };
+  const weaponTile = (w: WeaponDef) => {
+    const lvl = getItemMinLevel(w);
+    const owned = brute.weapons.includes(w.id);
+    const inHand = (brute.favoriteWeapon ?? brute.weapons[0]) === w.id;
+    return (
+      <ItemTile
+        key={w.id}
+        testId={`shop-weapon-${w.id}`}
+        icon={<WeaponIconSvg weaponId={w.id} size={44} />}
+        rarity={w.rarity}
+        name={w.name}
+        selected={pick?.kind === 'weapon' && pick.item.id === w.id}
+        state={inHand ? 'equipped' : owned ? 'owned' : brute.level < lvl ? 'locked' : 'buy'}
+        footer={priceFoot(w.price, lvl, owned)}
+        onClick={() => choose({ kind: 'weapon', item: w })}
+      />
+    );
+  };
+  const skillTile = (s: SkillDef) => {
+    const lvl = getItemMinLevel(s);
+    const owned = brute.skills.includes(s.id);
+    return (
+      <ItemTile
+        key={s.id}
+        testId={`shop-skill-${s.id}`}
+        icon={<SpellGlyph skill={s} size={44} />}
+        rarity={s.rarity}
+        name={s.name}
+        selected={pick?.kind === 'skill' && pick.item.id === s.id}
+        state={owned ? 'owned' : brute.level < lvl ? 'locked' : 'buy'}
+        corner={owned ? <Check className="w-4 h-4 text-[#4ADE80]" /> : undefined}
+        footer={priceFoot(s.price, lvl, owned, 'Appris')}
+        onClick={() => choose({ kind: 'skill', item: s })}
+      />
+    );
+  };
+
+  function banded<T>(items: T[], lvlOf: (x: T) => number, tile: (x: T) => React.ReactNode) {
+    const b = bands(items, brute.level, lvlOf);
+    return (
+      <div className="space-y-5">
+        {b.now.length > 0 && (
+          <div className="space-y-2">
+            <PanelTitle>À votre niveau · {b.now.length}</PanelTitle>
+            <TileGrid>{b.now.map(tile)}</TileGrid>
+          </div>
+        )}
+        {b.soon.length > 0 && (
+          <div className="space-y-2">
+            <PanelTitle>Dans les {SOON} prochains niveaux · {b.soon.length}</PanelTitle>
+            <TileGrid>{b.soon.map(tile)}</TileGrid>
+          </div>
+        )}
+        {b.later.length > 0 &&
+          (showLater ? (
+            <div className="space-y-2">
+              <PanelTitle>Plus tard · {b.later.length}</PanelTitle>
+              <TileGrid>{b.later.map(tile)}</TileGrid>
+            </div>
+          ) : (
+            <Btn kind="quiet" size="sm" onClick={() => setShowLater(true)}>
+              Voir les {b.later.length} objets des niveaux suivants
+            </Btn>
+          ))}
+      </div>
+    );
+  }
+
+  /* ---------- liste ---------- */
+  const list = (
+    <>
+      {tab === 'gear' && (
+        <>
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+            <Chip active={slot === 'all'} onClick={() => setSlot('all')}>
+              Tout
+            </Chip>
+            {SLOTS.map((s) => (
+              <Chip key={s} active={slot === s} onClick={() => setSlot(s)}>
+                {s === 'shield' ? slotLabel('shield', cls.id) : SLOT_NAME[s]}
+              </Chip>
+            ))}
+          </div>
+          {banded(gear, getItemMinLevel, gearTile)}
+        </>
+      )}
+      {tab === 'weapons' && banded(weapons, getItemMinLevel, weaponTile)}
+      {tab === 'skills' && banded(skills, getItemMinLevel, skillTile)}
+      {tab === 'pets' && (
+        <TileGrid min={110}>
+          {PET_LIST.map((p) => {
+            const lvl = getMinLevelForPet(p.id);
+            const owned = brute.pets.includes(p.id);
+            return (
+              <ItemTile
+                key={p.id}
+                testId={`shop-pet-${p.id}`}
+                icon={<PetIconSvg petId={p.id} size={48} />}
+                rarity="rare"
+                name={p.name}
+                selected={pick?.kind === 'pet' && pick.item.id === p.id}
+                state={owned ? 'owned' : brute.level < lvl ? 'locked' : 'buy'}
+                footer={priceFoot(p.price, lvl, owned, 'Dompté')}
+                onClick={() => choose({ kind: 'pet', item: p })}
+              />
+            );
+          })}
+        </TileGrid>
+      )}
+      {tab === 'chests' && (
+        <div data-testid="shop-chests-panel">
+          <TileGrid min={120}>
+            {CHEST_TIER_ORDER.map((r) => {
+              const t = CHEST_TIERS[r];
+              const shopPrice = getChestShopPrice(r, brute.level);
+              return (
+                <ItemTile
+                  key={r}
+                  testId={`shop-chest-${r}`}
+                  icon={<Gift className="w-10 h-10" style={{ color: t.glowHex }} />}
+                  rarity={r}
+                  name={t.name}
+                  selected={pick?.kind === 'chest' && pick.rarity === r}
+                  footer={priceFoot(shopPrice, 1, false)}
+                  onClick={() => choose({ kind: 'chest', rarity: r })}
+                />
+              );
+            })}
+          </TileGrid>
+        </div>
+      )}
+      {tab === 'potions' && (
+        <TileGrid min={120}>
+          {CONSUMABLE_LIST.map((c) => {
+            const q = consumables[c.id] ?? 0;
+            return (
+              <ItemTile
+                key={c.id}
+                testId={`shop-item-${c.id}`}
+                icon={<PotionGlyph c={c} />}
+                rarity="commun"
+                name={c.name}
+                selected={pick?.kind === 'potion' && pick.item.id === c.id}
+                corner={<span className="text-[10px] font-bold text-[#C9B59C]">{q}/5</span>}
+                footer={priceFoot(c.price, 1, false)}
+                onClick={() => choose({ kind: 'potion', item: c })}
+              />
+            );
+          })}
+        </TileGrid>
+      )}
+    </>
+  );
+
+  /* ---------- fiche ---------- */
+  const buyButton = (price: number, lvl: number, onBuy: () => void, label: string, disabled?: boolean) => {
+    if (brute.level < lvl)
+      return (
+        <Btn kind="ghost" block size="lg" disabled>
+          Disponible au niveau {lvl}
+        </Btn>
+      );
+    if (brute.gold < price)
+      return (
+        <Btn kind="ghost" block size="lg" disabled>
+          Il manque {(price - brute.gold).toLocaleString('fr-FR')} or
+        </Btn>
+      );
+    return (
+      <Btn kind="gold" block size="lg" onClick={onBuy} disabled={disabled} data-testid="shop-buy">
+        {label} · {price.toLocaleString('fr-FR')} or
+      </Btn>
+    );
+  };
+  const done = (label: string) => (
+    <Btn kind="ghost" block size="lg" disabled>
+      {label}
+    </Btn>
+  );
+
+  const renderDetail = () => {
+    if (!pick) return null;
+    let head: React.ReactNode = null;
+    let body: React.ReactNode = null;
+    let action: React.ReactNode = null;
+    let preview: React.ReactNode = null;
+
+    if (pick.kind === 'gear') {
+      const g = pick.item;
+      const lvl = getItemMinLevel(g);
+      const owned = ownedGear.includes(g.id);
+      const isEq = equipped[g.slot] === g.id;
+      const tryOn = { ...equipped, [g.slot]: g.id };
+      const after = computePowerRating({ ...brute, ownedGear: owned ? ownedGear : [...ownedGear, g.id], equippedGear: tryOn });
+      const delta = after - power;
+      const cur = equipped[g.slot] ? GEAR_LIST.find((x) => x.id === equipped[g.slot]) : null;
+      const set = getGearSetForItem(g.id);
+      const setCount = set ? computeActiveGearSets({ ...brute, equippedGear: tryOn }).find((s) => s.set.id === set.id)?.equippedCount ?? 0 : 0;
+      preview = <FighterPreview brute={brute} gear={tryOn} flex={flex} className="h-40 lg:h-44" />;
+      head = <HeadLine icon={<GearIconSvg slot={g.slot} gearId={g.id} size={40} />} name={g.name} rarity={g.rarity} sub={`${slotLabel(g.slot, cls.id, g)} · niveau ${lvl}`} />;
+      body = (
+        <>
+          <Bonuses lines={describeGearBonuses(g, 0, cls.id)} />
+          <div className="pt-2">
+            <Row label="Puissance" value={isEq ? 'équipé' : `${delta >= 0 ? '+' : ''}${delta} IP`} tone={isEq ? undefined : delta >= 0 ? 'up' : 'down'} />
+            {cur && !isEq && <Row label="Remplace" value={cur.name} />}
+          </div>
+          {set && (
+            <div className="pt-3 space-y-1.5">
+              <PanelTitle right={<span className="text-xs font-mono-num text-[#A8957D]">{setCount} portée{setCount > 1 ? 's' : ''}</span>}>
+                Panoplie {set.shortName}
+              </PanelTitle>
+              {set.bonuses.map((t) => (
+                <p key={t.requiredPieces} className={`text-xs leading-snug ${setCount >= t.requiredPieces ? 'text-[#4ADE80]' : 'text-[#7A6753]'}`}>
+                  <span className="font-mono-num font-bold">{t.requiredPieces} p.</span> {t.passiveTitle ? `${t.passiveTitle} : ` : ''}
+                  {t.label}
+                </p>
+              ))}
+            </div>
+          )}
+          <p className="pt-3 text-xs text-[#7A6753] leading-relaxed">{g.description}</p>
+        </>
+      );
+      action = isEq ? (
+        <Btn kind="ghost" block size="lg" onClick={() => gearAction(g)}>
+          Retirer
+        </Btn>
+      ) : owned ? (
+        <Btn kind="gold" block size="lg" onClick={() => gearAction(g)}>
+          Équiper
+        </Btn>
+      ) : (
+        buyButton(g.price, lvl, () => gearAction(g), 'Acheter et équiper')
+      );
+    } else if (pick.kind === 'weapon') {
+      const w = pick.item;
+      const lvl = getItemMinLevel(w);
+      const owned = brute.weapons.includes(w.id);
+      const inHand = (brute.favoriteWeapon ?? brute.weapons[0]) === w.id;
+      const q = owned ? getWeaponQuality(brute, w.id) : 0;
+      const after = computePowerRating({ ...brute, weapons: owned ? brute.weapons : [...brute.weapons, w.id], favoriteWeapon: w.id });
+      preview = <FighterPreview brute={brute} weapon={w.id} flex={flex} className="h-40 lg:h-44" />;
+      head = <HeadLine icon={<WeaponIconSvg weaponId={w.id} size={40} />} name={w.name} rarity={w.rarity} sub={`Arme · niveau ${lvl}`} />;
+      body = (
+        <>
+          <Row label="Dégâts" value={describeWeaponDamage(w, q)} />
+          {owned && <Row label="Qualité" value={<span style={{ color: WEAPON_QUALITY[q].color }}>{WEAPON_QUALITY[q].label}</span>} />}
+          {!owned && <Row label="Puissance" value={`${after - power >= 0 ? '+' : ''}${after - power} IP`} tone={after >= power ? 'up' : 'down'} />}
+          <p className="pt-3 text-xs text-[#7A6753] leading-relaxed">{w.description}</p>
+        </>
+      );
+      action = inHand ? done('En main') : owned ? (
+        <Btn kind="gold" block size="lg" onClick={() => weaponAction(w)}>
+          Prendre en main
+        </Btn>
+      ) : (
+        buyButton(w.price, lvl, () => weaponAction(w), 'Acheter')
+      );
+    } else if (pick.kind === 'skill') {
+      const s = pick.item;
+      const lvl = getItemMinLevel(s);
+      const owned = brute.skills.includes(s.id);
+      const spec = getSpellSpec(s.id);
+      const kind = s.kind === 'active' ? (cls.id === 'arcaniste' ? 'Sort' : 'Technique') : 'Passif';
+      head = <HeadLine icon={<SpellGlyph skill={s} size={40} />} name={s.name} rarity={s.rarity} sub={`${kind} · niveau ${lvl}`} />;
+      body = (
+        <>
+          <p className="text-sm text-[#E6D5BE] leading-relaxed">{spec ? describeSpell(spec) : s.description}</p>
+          {spec && <p className="pt-2 text-xs text-[#7A6753] leading-relaxed">{s.description}</p>}
+        </>
+      );
+      action = owned ? done('Déjà appris') : buyButton(s.price, lvl, () => skillAction(s), 'Apprendre');
+    } else if (pick.kind === 'pet') {
+      const p = pick.item;
+      const lvl = getMinLevelForPet(p.id);
+      const owned = brute.pets.includes(p.id);
+      head = <HeadLine icon={<PetIconSvg petId={p.id} size={40} />} name={p.name} sub={`Compagnon · niveau ${lvl}`} />;
+      body = (
+        <>
+          <Row label="Points de vie" value={p.hp} />
+          <Row label="Dégâts" value={`${p.minDmg}–${p.maxDmg}`} />
+          <Row label="Agilité" value={p.agility} />
+          <Row label="Rapidité" value={p.speed} />
+          <p className="pt-3 text-xs text-[#7A6753] leading-relaxed">{p.description}</p>
+        </>
+      );
+      action = owned ? done('Déjà dompté') : buyButton(p.price, lvl, () => petAction(p), 'Dompter');
+    } else if (pick.kind === 'chest') {
+      const r = pick.rarity;
+      const t = CHEST_TIERS[r];
+      const shopPrice = getChestShopPrice(r, brute.level);
+      head = <HeadLine icon={<Gift className="w-8 h-8" style={{ color: t.glowHex }} />} name={t.name} rarity={r} sub={`${t.cards} cartes de butin`} />;
+      body = (
+        <>
+          <p className="text-sm text-[#E6D5BE] leading-relaxed">{t.subtitle}</p>
+          <p className="pt-2 text-xs text-[#7A6753] leading-relaxed">Le butin est tiré pour votre classe (avec Éclats d’Acier en boutique). Environ une carte sur six monte d’une rareté.</p>
+        </>
+      );
+      action = buyButton(shopPrice, 1, () => onBuyColoredChest?.(r), 'Ouvrir', !onBuyColoredChest);
+    } else {
+      const c = pick.item;
+      const q = consumables[c.id] ?? 0;
+      head = <HeadLine icon={<PotionGlyph c={c} />} name={c.name} sub={`Dans la sacoche : ${q}/5`} />;
+      body = <p className="text-sm text-[#E6D5BE] leading-relaxed">{c.description}</p>;
+      action = q >= 5 ? done('Sacoche pleine') : buyButton(c.price, 1, () => potionAction(c), 'Acheter');
+    }
+
+    return (
+      <div className="flex-1 min-h-0 flex flex-col">
+        {preview && <div className="shrink-0 border-b border-[#33261D]">{preview}</div>}
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
+          {head}
+          <div>{body}</div>
+        </div>
+        <div className="shrink-0 p-3 border-t border-[#33261D] pb-[max(0.75rem,env(safe-area-inset-bottom))]">{action}</div>
+      </div>
+    );
+  };
+
+  const counts = {
+    gear: GEAR_LIST.filter((g) => canClassUseItem(g, cls.id) && getItemMinLevel(g) <= brute.level && !ownedGear.includes(g.id)).length,
+    weapons: weapons.filter((w) => getItemMinLevel(w) <= brute.level && !brute.weapons.includes(w.id)).length,
+    skills: skills.filter((s) => getItemMinLevel(s) <= brute.level && !brute.skills.includes(s.id)).length,
+  };
+
+  return (
+    <Screen testId="shop-view">
+      <ScreenHeader
+        title="Boutique"
+        subtitle={`Objets de ${cls.name.toLowerCase()} et objets communs`}
+        right={<Gold value={brute.gold} className="text-base" />}
+      />
+      <Tabs<ShopTab>
+        value={tab}
+        onChange={changeTab}
+        tabs={[
+          { id: 'gear', label: 'Équipement', count: counts.gear },
+          { id: 'weapons', label: 'Armes', count: counts.weapons },
+          { id: 'skills', label: cls.id === 'arcaniste' ? 'Sorts' : 'Techniques', count: counts.skills },
+          { id: 'pets', label: 'Compagnons' },
+          { id: 'chests', label: 'Coffres' },
+          { id: 'potions', label: 'Potions' },
+        ]}
+      />
+      <div className="flex-1 min-h-0 flex gap-4">
+        <div className="flex-1 min-w-0 min-h-0 lg:overflow-y-auto lg:pr-1 space-y-3 pb-2">{list}</div>
+        <DetailPane
+          desktop={desktop}
+          open={!!pick}
+          onClose={() => setPick(null)}
+          testId="shop-detail"
+          empty="Choisissez un objet pour voir ce qu’il apporte, l’essayer et l’acheter."
+        >
+          {renderDetail()}
+        </DetailPane>
+      </div>
+      {toast && (
+        <div
+          role="status"
+          className="fixed z-[60] left-1/2 -translate-x-1/2 bottom-20 lg:bottom-6 px-4 h-10 rounded-full bg-[#F3E9D8] text-[#18120E] text-sm font-semibold flex items-center shadow-lg shadow-black/40 toast-in"
+        >
+          {toast}
+        </div>
+      )}
+    </Screen>
+  );
+};
+
+const PotionGlyph: React.FC<{ c: ConsumableDef }> = ({ c }) => (
+  <span
+    className="w-10 h-10 rounded-full flex items-center justify-center text-lg font-bold"
+    style={{ backgroundColor: `${c.accentColor}33`, color: c.accentColor }}
+  >
+    {c.shortName.slice(0, 1)}
+  </span>
+);
+
+const HeadLine: React.FC<{ icon: React.ReactNode; name: string; rarity?: Rarity; sub: string }> = ({ icon, name, rarity, sub }) => (
+  <div className="flex items-center gap-3 pr-8 lg:pr-0">
+    <span className="w-14 h-14 rounded-lg bg-[#18120E] border border-[#33261D] flex items-center justify-center shrink-0">{icon}</span>
+    <div className="min-w-0">
+      <h2 className="font-display text-lg font-bold text-[#F3E9D8] leading-tight">{name}</h2>
+      <p className="text-xs text-[#A8957D] mt-0.5 flex items-center gap-2 flex-wrap">
+        {rarity && <RarityDot rarity={rarity} withLabel />}
+        <span>{sub}</span>
+      </p>
+    </div>
+  </div>
+);
+
+const Bonuses: React.FC<{ lines: string[] }> = ({ lines }) => (
+  <ul className="flex flex-wrap gap-1.5">
+    {lines.map((l) => (
+      <li key={l} className="px-2 h-7 rounded-md bg-[#2A1F18] text-xs font-semibold text-[#E6D5BE] inline-flex items-center">
+        {l}
+      </li>
+    ))}
+  </ul>
+);

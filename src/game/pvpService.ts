@@ -1,0 +1,438 @@
+import { initializeApp, getApps, FirebaseApp } from 'firebase/app';
+import { getAnalytics } from 'firebase/analytics';
+import { getAuth, signInAnonymously, Auth } from 'firebase/auth';
+import {
+  collection,
+  doc,
+  getDocs,
+  getFirestore,
+  limit,
+  orderBy,
+  query,
+  setDoc,
+  where,
+  Firestore,
+} from 'firebase/firestore';
+import { computePowerRating, exportPvpSnapshot, getBruteCombatClass } from './balance';
+import { generateArenaOpponents, generateRivalBrute } from './bruteGenerator';
+import { Brute, BuildClassId, PvpBruteSnapshot } from './types';
+
+export const DEFAULT_ELO = 1000;
+export const MIN_ELO = 600;
+export const MAX_ELO = 4500;
+
+export interface LadderTier {
+  id: string;
+  label: string;
+  minElo: number;
+  color: string;
+}
+
+export const LADDER_TIERS: readonly LadderTier[] = [
+  { id: 'fer', label: 'Fer', minElo: 0, color: '#9CA3AF' },
+  { id: 'bronze', label: 'Bronze', minElo: 950, color: '#D97706' },
+  { id: 'argent', label: 'Argent', minElo: 1100, color: '#CBD5E1' },
+  { id: 'or', label: 'Or', minElo: 1300, color: '#FACC15' },
+  { id: 'platine', label: 'Platine', minElo: 1550, color: '#2DD4BF' },
+  { id: 'diamant', label: 'Diamant', minElo: 1800, color: '#38BDF8' },
+  { id: 'legende', label: 'Légende', minElo: 2100, color: '#F43F5E' },
+];
+
+export function getLadderTier(elo = DEFAULT_ELO): LadderTier {
+  let current = LADDER_TIERS[0];
+  for (const t of LADDER_TIERS) {
+    if (elo >= t.minElo) current = t;
+  }
+  return current;
+}
+
+/**
+ * Calcul ELO compétitif (K = 28, plancher 600, victoire garantie >= +6, défaite >= -36).
+ */
+export function computeEloDelta(playerElo: number, opponentElo: number, won: boolean): number {
+  const k = 28;
+  const expected = 1 / (1 + Math.pow(10, (opponentElo - playerElo) / 400));
+  const raw = Math.round(k * ((won ? 1 : 0) - expected));
+  if (won) return Math.max(6, Math.min(45, raw));
+  return Math.min(-4, Math.max(-36, raw));
+}
+
+export function applyEloDelta(currentElo: number, delta: number): number {
+  return Math.max(MIN_ELO, Math.min(MAX_ELO, Math.round(currentElo + delta)));
+}
+
+export interface OnlineFighterRecord {
+  id: string;
+  ownerUid: string;
+  name: string;
+  originId: BuildClassId;
+  level: number;
+  powerRating: number;
+  elo: number;
+  wins: number;
+  losses: number;
+  streak: number;
+  isRealPlayer: boolean;
+  updatedAt: number;
+  snapshot: PvpBruteSnapshot;
+}
+
+export interface MatchmakingResult {
+  opponents: Brute[];
+  realPlayerCount: number;
+  online: boolean;
+}
+
+export interface LeaderboardResult {
+  entries: OnlineFighterRecord[];
+  playerRank: number | null;
+  online: boolean;
+}
+
+/* ============================================================================
+ * Configuration Firebase (active automatiquement dès que VITE_FIREBASE_* est défini)
+ * ========================================================================== */
+
+function getFirebaseConfig() {
+  const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
+  const apiKey = env.VITE_FIREBASE_API_KEY?.trim();
+  const projectId = env.VITE_FIREBASE_PROJECT_ID?.trim();
+  if (!apiKey || !projectId) return null;
+  return {
+    apiKey,
+    authDomain: env.VITE_FIREBASE_AUTH_DOMAIN?.trim() || `${projectId}.firebaseapp.com`,
+    projectId,
+    storageBucket: env.VITE_FIREBASE_STORAGE_BUCKET?.trim() || `${projectId}.appspot.com`,
+    messagingSenderId: env.VITE_FIREBASE_MESSAGING_SENDER_ID?.trim() || '',
+    appId: env.VITE_FIREBASE_APP_ID?.trim() || '',
+    measurementId: env.VITE_FIREBASE_MEASUREMENT_ID?.trim() || undefined,
+  };
+}
+
+export function isFirebaseConfigured(): boolean {
+  return getFirebaseConfig() !== null;
+}
+
+let cachedApp: FirebaseApp | null = null;
+let cachedAuth: Auth | null = null;
+let cachedDb: Firestore | null = null;
+let cachedUid: string | null = null;
+
+async function ensureFirebase(): Promise<{ db: Firestore; uid: string } | null> {
+  const cfg = getFirebaseConfig();
+  if (!cfg) return null;
+  try {
+    if (!cachedApp) {
+      cachedApp = getApps().length > 0 ? getApps()[0] : initializeApp(cfg);
+      cachedAuth = getAuth(cachedApp);
+      cachedDb = getFirestore(cachedApp);
+      if (typeof window !== 'undefined' && cfg.measurementId) {
+        try {
+          getAnalytics(cachedApp);
+        } catch {
+          // Analytics indisponible en mode restreint / bloqueur de pub
+        }
+      }
+    }
+    if (!cachedUid && cachedAuth) {
+      if (cachedAuth.currentUser) {
+        cachedUid = cachedAuth.currentUser.uid;
+      } else {
+        const cred = await signInAnonymously(cachedAuth);
+        cachedUid = cred.user.uid;
+      }
+    }
+    if (!cachedDb || !cachedUid) return null;
+    return { db: cachedDb, uid: cachedUid };
+  } catch {
+    return null;
+  }
+}
+
+/* ============================================================================
+ * Conversion Snapshot <-> Brute jouable dans le moteur de combat
+ * ========================================================================== */
+
+export function snapshotToBrute(record: OnlineFighterRecord): Brute {
+  const s = record.snapshot;
+  const cls = getBruteCombatClass({ originId: s.originId });
+  return {
+    id: record.id,
+    name: s.name,
+    originId: s.originId ?? cls.id,
+    archetype: cls.name,
+    level: s.level,
+    xp: 0,
+    gold: 0,
+    wins: record.wins,
+    losses: record.losses,
+    streak: record.streak,
+    bestStreak: record.streak,
+    stats: { ...s.stats },
+    weapons: [...s.weapons],
+    weaponUpgrades: { ...(s.weaponUpgrades ?? {}) },
+    weaponMastery: { ...(s.weaponMastery ?? {}) },
+    masteryXp: s.masteryXp,
+    weaponQuality: { ...(s.weaponQuality ?? {}) },
+    favoriteWeapon: s.favoriteWeapon ?? s.weapons[0] ?? null,
+    ownedGear: Object.values(s.equippedGear ?? {}).filter((v): v is string => Boolean(v)),
+    equippedGear: { ...(s.equippedGear ?? {}) },
+    gearUpgrades: { ...(s.gearUpgrades ?? {}) },
+    gearGems: { ...(s.gearGems ?? {}) },
+    gearEnchants: { ...(s.gearEnchants ?? {}) },
+    selectedTalents: { ...(s.selectedTalents ?? {}) },
+    talents: s.talents ? [...s.talents] : undefined,
+    skills: [...s.skills],
+    equippedSpells: s.equippedSpells ? [...s.equippedSpells] : undefined,
+    pets: [...s.pets],
+    defeatedBosses: [],
+    appearance: { ...s.appearance },
+    seed: Math.abs(record.id.split('').reduce((a, c) => ((a << 5) - a + c.charCodeAt(0)) | 0, 17)),
+    elo: record.elo,
+    isRealPlayer: record.isRealPlayer,
+    onlineElo: record.elo,
+  };
+}
+
+export function bruteToOnlineRecord(
+  brute: Brute,
+  ownerUid: string,
+  isRealPlayer = true
+): OnlineFighterRecord {
+  const snapshot = exportPvpSnapshot(brute);
+  const cls = getBruteCombatClass(brute);
+  return {
+    id: brute.id,
+    ownerUid,
+    name: brute.name,
+    originId: cls.id,
+    level: brute.level,
+    powerRating: snapshot.powerRating,
+    elo: brute.elo ?? DEFAULT_ELO,
+    wins: brute.wins,
+    losses: brute.losses,
+    streak: brute.streak,
+    isRealPlayer,
+    updatedAt: Date.now(),
+    snapshot,
+  };
+}
+
+/* ============================================================================
+ * Fallback local (fonctionne hors-ligne / avant configuration Firebase)
+ * ========================================================================== */
+
+const LOCAL_POOL_KEY = 'la_brute_pvp_local_pool_v1';
+
+function readLocalPool(): OnlineFighterRecord[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(LOCAL_POOL_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalPool(records: OnlineFighterRecord[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(LOCAL_POOL_KEY, JSON.stringify(records.slice(0, 60)));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function upsertLocalPool(record: OnlineFighterRecord): void {
+  const pool = readLocalPool().filter((r) => r.id !== record.id);
+  pool.unshift(record);
+  writeLocalPool(pool);
+}
+
+/** Bots saisonniers déterministes pour peupler le Ladder tant que la base joueurs démarre. */
+const SEASON_LADDER_BOTS: { name: string; level: number; elo: number; classId: BuildClassId }[] = [
+  { name: 'Aurelius', level: 68, elo: 2240, classId: 'gladiateur' },
+  { name: 'Vexia', level: 62, elo: 2060, classId: 'arcaniste' },
+  { name: 'Kragor', level: 55, elo: 1890, classId: 'berserker' },
+  { name: 'Sylphide', level: 48, elo: 1740, classId: 'archer' },
+  { name: 'Nyx', level: 42, elo: 1620, classId: 'assassin' },
+  { name: 'Drusus', level: 34, elo: 1470, classId: 'gladiateur' },
+  { name: 'Pyra', level: 28, elo: 1350, classId: 'arcaniste' },
+  { name: 'Torvald', level: 22, elo: 1240, classId: 'berserker' },
+  { name: 'Lyralei', level: 16, elo: 1140, classId: 'archer' },
+  { name: 'Ombrelame', level: 11, elo: 1060, classId: 'assassin' },
+  { name: 'Crixus', level: 7, elo: 990, classId: 'gladiateur' },
+  { name: 'Bram', level: 3, elo: 940, classId: 'berserker' },
+];
+
+function buildSeasonalBotRecords(): OnlineFighterRecord[] {
+  return SEASON_LADDER_BOTS.map((b, i) => {
+    const brute = generateRivalBrute(b.name, b.level, 900 + i * 31, b.classId);
+    brute.elo = b.elo;
+    return bruteToOnlineRecord(brute, `bot_season_${i}`, false);
+  });
+}
+
+/* ============================================================================
+ * API Publique Online : Publication, Matchmaking (Joueurs > Bots), Classement
+ * ========================================================================== */
+
+/**
+ * Publie le snapshot à jour du combattant sur Firestore (et dans le cache local).
+ */
+export async function publishBruteSnapshot(brute: Brute): Promise<boolean> {
+  const localRec = bruteToOnlineRecord(brute, 'local', true);
+  upsertLocalPool(localRec);
+
+  const fb = await ensureFirebase();
+  if (!fb) return false;
+  try {
+    const rec = bruteToOnlineRecord(brute, fb.uid, true);
+    await setDoc(doc(fb.db, 'fighters', rec.id), rec, { merge: true });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Matchmaking asynchrone :
+ * - Cherche en priorité de vrais joueurs dans [niveau - 2 .. niveau + 3] (hors compte courant).
+ * - S'il n'y a pas encore 6 vrais joueurs dans la tranche, complète proprement avec des bots.
+ * - Dès qu'il y a assez de vrais joueurs, le tableau est 100 % composé de vrais joueurs.
+ */
+export async function fetchMatchmakingOpponents(
+  player: Brute,
+  refreshNonce = 0
+): Promise<MatchmakingResult> {
+  const targetCount = 6;
+  const minLvl = Math.max(1, player.level - 2);
+  const maxLvl = Math.min(75, player.level + 3);
+  const playerElo = player.elo ?? DEFAULT_ELO;
+
+  let realCandidates: OnlineFighterRecord[] = [];
+  let online = false;
+
+  const fb = await ensureFirebase();
+  if (fb) {
+    online = true;
+    try {
+      const q = query(
+        collection(fb.db, 'fighters'),
+        where('level', '>=', minLvl),
+        where('level', '<=', maxLvl),
+        limit(30)
+      );
+      const snap = await getDocs(q);
+      snap.forEach((d) => {
+        const data = d.data() as OnlineFighterRecord;
+        if (!data || !data.snapshot || data.id === player.id || data.ownerUid === fb.uid) return;
+        realCandidates.push({ ...data, isRealPlayer: true });
+      });
+    } catch {
+      online = false;
+    }
+  }
+
+  // Tri par proximité d'ELO et de niveau (avec légère rotation selon refreshNonce)
+  realCandidates.sort((a, b) => {
+    const distA = Math.abs(a.elo - playerElo) + Math.abs(a.level - player.level) * 65;
+    const distB = Math.abs(b.elo - playerElo) + Math.abs(b.level - player.level) * 65;
+    return distA - distB;
+  });
+
+  if (realCandidates.length > targetCount) {
+    const offset = (refreshNonce * 3) % realCandidates.length;
+    realCandidates = [
+      ...realCandidates.slice(offset),
+      ...realCandidates.slice(0, offset),
+    ];
+  }
+
+  const chosenReal = realCandidates.slice(0, targetCount).map(snapshotToBrute);
+
+  // Complète avec des bots si moins de 6 vrais joueurs disponibles dans cette tranche
+  const neededBots = Math.max(0, targetCount - chosenReal.length);
+  const bots =
+    neededBots > 0
+      ? generateArenaOpponents(player.level, refreshNonce)
+          .slice(0, neededBots)
+          .map((bot) => {
+            const botElo = Math.max(
+              850,
+              Math.round(playerElo + (bot.level - player.level) * 35 + ((bot.seed % 60) - 30))
+            );
+            return { ...bot, elo: botElo, onlineElo: botElo, isRealPlayer: false };
+          })
+      : [];
+
+  return {
+    opponents: [...chosenReal, ...bots],
+    realPlayerCount: chosenReal.length,
+    online,
+  };
+}
+
+/**
+ * Classement général (Ladder) trié par ELO décroissant (Top 50).
+ * Affiche en priorité tous les vrais joueurs, complété par des bots saisonniers au lancement.
+ */
+export async function fetchLeaderboard(
+  player: Brute,
+  limitCount = 50
+): Promise<LeaderboardResult> {
+  let online = false;
+  const byId = new Map<string, OnlineFighterRecord>();
+
+  const fb = await ensureFirebase();
+  if (fb) {
+    online = true;
+    try {
+      const q = query(
+        collection(fb.db, 'fighters'),
+        orderBy('elo', 'desc'),
+        limit(limitCount)
+      );
+      const snap = await getDocs(q);
+      snap.forEach((d) => {
+        const data = d.data() as OnlineFighterRecord;
+        if (data && data.snapshot) {
+          byId.set(data.id, { ...data, isRealPlayer: true });
+        }
+      });
+    } catch {
+      online = false;
+    }
+  }
+
+  // Inclure les profils locaux si hors-ligne
+  if (!online) {
+    for (const rec of readLocalPool()) {
+      byId.set(rec.id, rec);
+    }
+  }
+
+  // S'assurer que le joueur actif apparaît avec ses chiffres à jour
+  const selfRec = bruteToOnlineRecord(player, fb?.uid ?? 'local', true);
+  byId.set(player.id, selfRec);
+
+  // Si peu de vrais joueurs au lancement (< 12), compléter avec des bots saisonniers
+  if (byId.size < 12) {
+    for (const botRec of buildSeasonalBotRecords()) {
+      if (!byId.has(botRec.id)) byId.set(botRec.id, botRec);
+    }
+  }
+
+  const entries = Array.from(byId.values())
+    .sort((a, b) => b.elo - a.elo || b.powerRating - a.powerRating)
+    .slice(0, limitCount);
+
+  const idx = entries.findIndex((e) => e.id === player.id);
+  return {
+    entries,
+    playerRank: idx >= 0 ? idx + 1 : null,
+    online,
+  };
+}
