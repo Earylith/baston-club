@@ -41,6 +41,7 @@ import { GameGuideModal } from './GameGuideModal';
 
 interface CharacterCreatorProps {
   sponsorMaster?: { id: string; name: string; level: number } | null;
+  pendingChallenge?: { name: string; level: number } | null;
   onComplete: (name: string, classId: BuildClassId, appearance: BruteAppearance) => void;
   onBackToTitle?: () => void;
   onOpenAuth?: () => void;
@@ -75,6 +76,7 @@ type CreatorTab = 'class' | 'look';
 
 export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
   sponsorMaster = null,
+  pendingChallenge = null,
   onComplete,
   onBackToTitle,
   onOpenAuth,
@@ -330,6 +332,14 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
         >
           🥋 Vous rejoignez le Dojo de <span className="underline">{sponsorMaster.name}</span> (Niv. {sponsorMaster.level}) — Bonus de bienvenue :{' '}
           <span className="text-[#4ADE80]">+120 Or, +3 Fureur &amp; 1 Coffre Rare offerts</span> !
+        </div>
+      )}
+      {pendingChallenge && (
+        <div
+          data-testid="challenge-welcome-banner"
+          className="border-b border-[#D94126]/60 bg-gradient-to-r from-[#3A1410] via-[#521A14] to-[#3A1410] px-4 py-2.5 text-center text-xs sm:text-sm font-bold text-[#FFF1E6]"
+        >
+          ⚔️ Défi direct reçu de <span className="underline text-[#FACC15]">{pendingChallenge.name}</span> (Niv. {pendingChallenge.level}) ! Créez votre combattant ou connectez-vous pour l’affronter.
         </div>
       )}
       <main className="mx-auto flex w-full max-w-6xl flex-1 flex-col lg:flex-row gap-4 sm:gap-6 px-4 py-4 sm:px-6 sm:py-6 pb-28 lg:pb-8">

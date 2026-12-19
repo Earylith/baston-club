@@ -424,18 +424,25 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   const [rosterOpen, setRosterOpen] = useState(false);
   const [guideTab, setGuideTab] = useState<'classes' | 'stats' | null>(null);
   const [copiedChallenge, setCopiedChallenge] = useState(false);
+  const [challengeToast, setChallengeToast] = useState<string | null>(null);
 
   const handleShareChallenge = async () => {
     soundEngine.playClick();
-    void publishBruteSnapshot(brute);
     const url = buildChallengeUrl(brute.id);
     try {
       await navigator.clipboard.writeText(url);
       setCopiedChallenge(true);
-      setTimeout(() => setCopiedChallenge(false), 2400);
+      setTimeout(() => setCopiedChallenge(false), 2600);
     } catch {
       window.prompt('Partagez ce lien de défi à vos amis :', url);
     }
+    const published = await publishBruteSnapshot(brute);
+    setChallengeToast(
+      published
+        ? 'Lien de défi copié ! Partagez-le à vos amis pour qu’ils affrontent ce combattant.'
+        : 'Lien copié ! Connectez votre compte (bouton Compte) pour que votre ami puisse vous affronter en ligne.'
+    );
+    window.setTimeout(() => setChallengeToast(null), 5000);
   };
 
   return (
@@ -444,6 +451,21 @@ export const FighterCell: React.FC<FighterCellProps> = ({
       className="w-full max-w-[1280px] mx-auto px-3 sm:px-5 lg:px-6 pt-3 lg:pt-5 pb-20 lg:pb-5 lg:h-dvh flex flex-col gap-3 lg:gap-4"
     >
       {/* En-tête : la brute active, et le sélecteur de brutes */}
+      {challengeToast && (
+        <div
+          role="status"
+          className="rounded-xl bg-[#261B14] border border-[#E8B54A]/50 px-3.5 py-2 text-xs text-[#FEF08A] flex items-center justify-between gap-2 shrink-0"
+        >
+          <span>{challengeToast}</span>
+          <button
+            type="button"
+            onClick={() => setChallengeToast(null)}
+            className="text-[#A8957D] hover:text-[#FAF1E2] font-bold cursor-pointer shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
         <div className="min-w-0 flex-1 basis-[170px]">
           <div className="flex flex-wrap items-center gap-2">

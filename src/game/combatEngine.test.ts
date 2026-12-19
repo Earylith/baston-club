@@ -140,6 +140,7 @@ import {
   fetchLeaderboard,
   fetchMatchmakingOpponents,
   getLadderTier,
+  parseChallengeIdFromInput,
   snapshotToBrute,
 } from './pvpService';
 import {
@@ -1666,6 +1667,13 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
   const lv10Stats = getScaledPetCombatStats('loup', 10, 45);
   assert.equal(lv10Stats.isAlpha, true);
   assert.ok(lv10Stats.critBonus > 0 && lv10Stats.damageReduction > 0 && lv10Stats.doubleBiteChance > 0);
+
+  // Défi direct : génération + extraction d'ID depuis URL complète ou identifiant brut
+  const chUrl = buildChallengeUrl('brute_abc123');
+  assert.ok(chUrl.includes('?defi=brute_abc123'));
+  assert.equal(parseChallengeIdFromInput(chUrl), 'brute_abc123');
+  assert.equal(parseChallengeIdFromInput('brute_abc123'), 'brute_abc123');
+  assert.equal(parseChallengeIdFromInput('Kaelen'), null);
 
   // Verrou anti-farm revanche : max 2 victoires contre le même adversaire, débloqué seulement quand les DEUX évoluent
   let heroAF = createStarterBrute('AntiFarmHero', 303, 'gladiateur');

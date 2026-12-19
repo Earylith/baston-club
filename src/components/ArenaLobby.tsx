@@ -132,6 +132,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
   const [loadingDefenses, setLoadingDefenses] = useState(false);
   const [revengeBusyId, setRevengeBusyId] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [inviteHint, setInviteHint] = useState<string | null>(null);
   const [inspectedProfile, setInspectedProfile] = useState<{
     fighter: Brute;
     rank?: number | null;
@@ -153,15 +154,22 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
 
   const handleCopyChallengeLink = async () => {
     soundEngine.playClick();
-    await publishBruteSnapshot(player);
     const url = buildChallengeUrl(player.id);
+    // Copier immédiatement dans le geste utilisateur (indispensable sur mobile Safari/Chrome)
     try {
       await navigator.clipboard.writeText(url);
       setCopiedInvite(true);
-      setTimeout(() => setCopiedInvite(false), 2400);
+      setTimeout(() => setCopiedInvite(false), 2600);
     } catch {
       window.prompt('Partagez ce lien de défi à vos amis :', url);
     }
+    const published = await publishBruteSnapshot(player);
+    setInviteHint(
+      published
+        ? 'Lien de défi copié ! Envoyez-le à un ami sur Discord ou WhatsApp.'
+        : 'Lien copié ! Connectez votre compte (bouton Compte) pour que votre ami puisse vous affronter en ligne.'
+    );
+    window.setTimeout(() => setInviteHint(null), 5000);
   };
 
   const handleRevenge = async (entry: DefenseLogEntry) => {
@@ -541,7 +549,8 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     <div className="max-w-xl space-y-3" data-testid="arena-search-players">
       <form onSubmit={handleCustomChallenge} className="space-y-2.5">
         <p className="text-xs sm:text-sm text-[#A8957D]">
-          Recherchez un <strong className="text-[#FAF1E2]">vrai joueur</strong> inscrit en ligne par son pseudo (aucun bot généré).
+          Recherchez un <strong className="text-[#FAF1E2]">vrai joueur</strong> par son pseudo ou collez un{' '}
+          <strong className="text-[#FEF08A]">lien de défi (?defi=…)</strong>.
         </p>
         <div className="flex gap-2">
           <div className="relative flex-1">
@@ -549,8 +558,8 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
             <input
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
-              placeholder="Pseudo d’un vrai joueur…"
-              maxLength={18}
+              placeholder="Pseudo ou lien de défi (?defi=…)"
+              maxLength={140}
               className="w-full h-10 rounded-lg bg-[#18120E] border border-[#33261D] pl-9 pr-3 text-sm text-[#F3E9D8] placeholder:text-[#6B5A48] focus:outline-none focus:border-[#E8B54A]"
             />
           </div>
@@ -919,6 +928,21 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
           </div>
         }
       />
+      {inviteHint && (
+        <div
+          role="status"
+          className="rounded-xl bg-[#261B14] border border-[#E8B54A]/50 px-3.5 py-2 text-xs text-[#FEF08A] flex items-center justify-between gap-2"
+        >
+          <span>{inviteHint}</span>
+          <button
+            type="button"
+            onClick={() => setInviteHint(null)}
+            className="text-[#A8957D] hover:text-[#FAF1E2] font-bold cursor-pointer shrink-0"
+          >
+            ✕
+          </button>
+        </div>
+      )}
       {fureur && !canFight && (
         <div
           data-testid="fureur-empty-banner"

@@ -133,14 +133,30 @@ export function createCustomizedSave(
   prevPrefs?: Pick<SaveData, 'muted' | 'musicMuted' | 'combatMode' | 'speedMultiplier'>
 ): SaveData {
   const cleanedName = name.trim().slice(0, MAX_PSEUDO_LENGTH) || 'Kaelen';
-  const fresh = createDefaultSave(originId, cleanedName, true);
+  const uniqueSeed =
+    ((Date.now() % 2147483647) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0 || 1337;
+  const slot = createCharacterSlot(originId, cleanedName, uniqueSeed);
   const customizedBrute: Brute = {
-    ...fresh.player,
+    ...slot.brute,
     name: cleanedName,
     appearance: { ...appearance },
   };
-  fresh.player = customizedBrute;
-  fresh.roster = [{ ...fresh.roster[0], brute: customizedBrute }];
+  const fresh: SaveData = {
+    roster: [{ ...slot, brute: customizedBrute }],
+    activeCharacterId: slot.id,
+    player: customizedBrute,
+    history: slot.history,
+    questProgress: slot.questProgress,
+    dailyChest: slot.dailyChest,
+    minigameStats: slot.minigameStats,
+    fureur: slot.fureur,
+    selectedArena: 'colosseum',
+    combatMode: 'manual',
+    muted: false,
+    musicMuted: false,
+    speedMultiplier: 1,
+    onboarded: true,
+  };
   if (prevPrefs) {
     fresh.muted = prevPrefs.muted;
     fresh.musicMuted = prevPrefs.musicMuted;

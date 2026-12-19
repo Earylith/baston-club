@@ -114,6 +114,28 @@ export function buildChallengeUrl(fighterId: string): string {
   return `${base}/?defi=${encodeURIComponent(fighterId)}`;
 }
 
+/** Extrait l'ID d'un combattant depuis un lien complet (`?defi=...`) ou un identifiant `brute_...`. */
+export function parseChallengeIdFromInput(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    if (trimmed.includes('defi=')) {
+      const normalized = trimmed.startsWith('http')
+        ? trimmed
+        : `https://baston-club.vercel.app/${trimmed.replace(/^\/+/, '')}`;
+      const url = new URL(normalized);
+      const id = url.searchParams.get('defi')?.trim();
+      return id && id.length >= 3 && id.length <= 80 ? id : null;
+    }
+  } catch {
+    // fallback direct ID check below
+  }
+  if (/^brute_[a-zA-Z0-9_-]{3,70}$/.test(trimmed)) {
+    return trimmed;
+  }
+  return null;
+}
+
 /* ============================================================================
  * Configuration Firebase (active automatiquement dès que VITE_FIREBASE_* est défini)
  * ========================================================================== */
@@ -134,6 +156,9 @@ async function ensureFirestore(): Promise<{ db: Firestore; uid: string | null } 
   try {
     if (!cachedDb) cachedDb = getFirestore(app);
     const auth = getSharedFirebaseAuth();
+    if (auth && typeof auth.authStateReady === 'function') {
+      await auth.authStateReady();
+    }
     const uid = auth?.currentUser && !auth.currentUser.isAnonymous ? auth.currentUser.uid : null;
     return { db: cachedDb, uid };
   } catch {
@@ -299,8 +324,21 @@ export async function searchRealFightersByName(
   rawQuery: string,
   excludeFighterId?: string
 ): Promise<{ results: OnlineFighterRecord[]; online: boolean }> {
-  const needle = rawQuery.trim().toLowerCase();
+  const trimmed = rawQuery.trim();
+  const needle = trimmed.toLowerCase();
   if (needle.length < 2) return { results: [], online: false };
+
+  // Si l'utilisateur colle un lien ?defi=... ou un ID brute_..., recherche directe par ID !
+  const directId = parseChallengeIdFromInput(trimmed);
+  if (directId) {
+    const directRec = await fetchFighterById(directId);
+    if (directRec) {
+      return {
+        results: excludeFighterId && directRec.id === excludeFighterId ? [] : [directRec],
+        online: true,
+      };
+    }
+  }
 
   const byId = new Map<string, OnlineFighterRecord>();
   let online = false;

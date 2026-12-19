@@ -115,8 +115,10 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
       >
         {isDirectChallenge && (
           <div className="bg-gradient-to-r from-[#B91C1C] via-[#D94126] to-[#B91C1C] px-4 py-2 text-center text-xs font-extrabold uppercase tracking-wider text-[#FFF8EE] flex items-center justify-center gap-2">
-            <Swords className="w-4 h-4" />
-            Défi direct reçu ! Prêt à entrer dans l’arène ?
+            <Swords className="w-4 h-4 shrink-0" />
+            {isSelf
+              ? 'Voici votre lien de défi actif ! Envoyez-le à un ami pour qu’il vous affronte.'
+              : 'Défi direct reçu ! Prêt à entrer dans l’arène ?'}
           </div>
         )}
 

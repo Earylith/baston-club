@@ -116,6 +116,9 @@ export default function App() {
   const [screen, setScreen] = useState<AppScreen>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
+      if (params.get('defi')) {
+        return save.onboarded === false ? 'onboarding' : 'arena';
+      }
       if (params.get('autostart') === '1') return 'cell';
     }
     return 'title';
@@ -140,6 +143,8 @@ export default function App() {
     return raw ? raw.trim().slice(0, 80) : null;
   });
   const [directChallengeTarget, setDirectChallengeTarget] = useState<Brute | null>(null);
+  const [loadingChallenge, setLoadingChallenge] = useState<boolean>(false);
+  const [challengeError, setChallengeError] = useState<string | null>(null);
   const [pendingSponsorId, setPendingSponsorId] = useState<string | null>(() => {
     if (typeof window === 'undefined') return null;
     const raw = new URLSearchParams(window.location.search).get('parrain');
@@ -248,10 +253,6 @@ export default function App() {
   // Résolution automatique des liens de défi direct (?defi=<fighterId>)
   useEffect(() => {
     if (!pendingChallengeId) return;
-    if (save.onboarded === false) {
-      if (screen === 'title') setScreen('onboarding');
-      return;
-    }
     if (handledChallengeRef.current === pendingChallengeId) return;
     handledChallengeRef.current = pendingChallengeId;
     const targetId = pendingChallengeId;
@@ -260,15 +261,31 @@ export default function App() {
       url.searchParams.delete('defi');
       window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
-    void fetchFighterById(targetId).then((rec) => {
-      setPendingChallengeId(null);
-      if (!rec) return;
-      const targetBrute = snapshotToBrute(rec);
-      if (targetBrute.id === save.player.id) return;
-      setDirectChallengeTarget(targetBrute);
-      setScreen((prev) => (prev === 'title' ? 'arena' : prev));
-    });
-  }, [pendingChallengeId, save.onboarded, save.player.id, screen]);
+    setLoadingChallenge(true);
+    setChallengeError(null);
+    void fetchFighterById(targetId)
+      .then((rec) => {
+        setPendingChallengeId(null);
+        setLoadingChallenge(false);
+        if (!rec) {
+          setChallengeError(
+            'Défi introuvable : demandez à votre ami de connecter son compte (bouton Compte) puis de renvoyer son lien.'
+          );
+          return;
+        }
+        const targetBrute = snapshotToBrute(rec);
+        setDirectChallengeTarget(targetBrute);
+        setScreen((prev) => {
+          if (save.onboarded === false) return 'onboarding';
+          return prev === 'title' ? 'arena' : prev;
+        });
+      })
+      .catch(() => {
+        setPendingChallengeId(null);
+        setLoadingChallenge(false);
+        setChallengeError('Impossible de charger le lien de défi pour le moment. Réessayez.');
+      });
+  }, [pendingChallengeId, save.onboarded]);
 
   // Résolution des liens de parrainage Dojo (?parrain=<masterId>)
   useEffect(() => {
@@ -973,6 +990,14 @@ export default function App() {
       <>
         <CharacterCreator
           sponsorMaster={sponsorMaster}
+          pendingChallenge={
+            directChallengeTarget
+              ? {
+                  name: directChallengeTarget.name,
+                  level: directChallengeTarget.level,
+                }
+              : null
+          }
           onComplete={handleCompleteOnboarding}
           onBackToTitle={() => {
             soundEngine.playClick();
@@ -1366,17 +1391,56 @@ export default function App() {
         />
       )}
 
+      {loadingChallenge && (
+        <div
+          role="status"
+          className="fixed inset-x-0 top-14 lg:top-4 z-50 flex justify-center px-3 pointer-events-none"
+        >
+          <div className="rounded-xl border border-[#E8B54A]/60 bg-[#1B130E]/95 px-4 py-2 text-xs font-bold text-[#FEF08A] shadow-xl">
+            ⚔️ Chargement du défi direct…
+          </div>
+        </div>
+      )}
+
+      {challengeError && (
+        <div
+          role="alert"
+          data-testid="challenge-error-banner"
+          className="fixed inset-x-0 bottom-[76px] lg:bottom-4 z-50 flex justify-center px-3"
+        >
+          <div className="max-w-lg w-full rounded-xl border border-[#EF4444]/60 bg-[#251311] px-4 py-3 text-xs text-[#FECACA] shadow-2xl flex items-start gap-3">
+            <p className="flex-1 leading-snug">{challengeError}</p>
+            <button
+              type="button"
+              onClick={() => setChallengeError(null)}
+              className="shrink-0 rounded-lg bg-[#3A1E1B] px-2.5 py-1 font-bold text-[#FFF8EE] cursor-pointer"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+
       {directChallengeTarget && (
         <FighterProfileModal
           fighter={directChallengeTarget}
+          isSelf={directChallengeTarget.id === save.player.id}
           isDirectChallenge
           hasFureur={save.fureur.current >= FUREUR_CONFIG.fightCost}
-          lockReason={getRematchLockStatus(save.player, directChallengeTarget).reason}
-          onChallenge={(target) => {
-            setDirectChallengeTarget(null);
-            soundEngine.playClick();
-            startBattleAgainst(target);
-          }}
+          lockReason={
+            directChallengeTarget.id === save.player.id
+              ? null
+              : getRematchLockStatus(save.player, directChallengeTarget).reason
+          }
+          onChallenge={
+            directChallengeTarget.id === save.player.id
+              ? undefined
+              : (target) => {
+                  setDirectChallengeTarget(null);
+                  soundEngine.playClick();
+                  startBattleAgainst(target);
+                }
+          }
           onClose={() => setDirectChallengeTarget(null)}
         />
       )}
