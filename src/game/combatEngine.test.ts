@@ -93,6 +93,11 @@ import {
   VICTORY_CHEST_WINS_TARGET,
 } from './dailyChest';
 import {
+  canFightOpponent,
+  getRematchLockStatus,
+  recordOpponentWin,
+} from './antiFarm';
+import {
   getMaxPetLevelForBrute,
   getPetLevel,
   getScaledPetCombatStats,
@@ -1610,4 +1615,26 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
   const lv10Stats = getScaledPetCombatStats('loup', 10, 45);
   assert.equal(lv10Stats.isAlpha, true);
   assert.ok(lv10Stats.critBonus > 0 && lv10Stats.damageReduction > 0 && lv10Stats.doubleBiteChance > 0);
+
+  // Verrou anti-farm revanche : max 2 victoires contre le même adversaire, débloqué seulement quand les DEUX évoluent
+  let heroAF = createStarterBrute('AntiFarmHero', 303, 'gladiateur');
+  heroAF.level = 5;
+  const rivalAF = generateRivalBrute('CibleFarm', 5, 0, 'berserker');
+  rivalAF.isRealPlayer = true;
+
+  assert.equal(canFightOpponent(heroAF, rivalAF), true);
+  heroAF = recordOpponentWin(heroAF, rivalAF); // Victoire 1
+  assert.equal(canFightOpponent(heroAF, rivalAF), true);
+  heroAF = recordOpponentWin(heroAF, rivalAF); // Victoire 2 -> verrouillé !
+  assert.equal(canFightOpponent(heroAF, rivalAF), false);
+  assert.ok(Boolean(getRematchLockStatus(heroAF, rivalAF).reason));
+
+  // Un seul évolue -> toujours verrouillé
+  const heroLvUp = { ...heroAF, level: 6 };
+  assert.equal(canFightOpponent(heroLvUp, rivalAF), false);
+  const rivalLvUp = { ...rivalAF, level: 6 };
+  assert.equal(canFightOpponent(heroAF, rivalLvUp), false);
+
+  // Les DEUX évoluent -> débloqué !
+  assert.equal(canFightOpponent(heroLvUp, rivalLvUp), true);
 });

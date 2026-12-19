@@ -83,6 +83,7 @@ import {
   switchActiveCharacter,
   syncActiveSlot,
 } from './game/storage';
+import { canFightOpponent, getRematchLockStatus, recordOpponentWin } from './game/antiFarm';
 import { applyMasteryXpGains } from './game/weaponMastery';
 import {
   AppScreen,
@@ -420,6 +421,7 @@ export default function App() {
 
   const launchBattleNow = useCallback(
     (opponent: Brute, arenaOverride?: ArenaId) => {
+      if (!canFightOpponent(save.player, opponent)) return;
       const now = Date.now();
       const nextFureur = consumeFureur(save.fureur, FUREUR_CONFIG.fightCost, now);
       if (!nextFureur) return;
@@ -439,17 +441,18 @@ export default function App() {
       setBattleSummary(null);
       setScreen('battle');
     },
-    [save.fureur]
+    [save.fureur, save.player]
   );
 
   const startBattleAgainst = useCallback(
     (opponent: Brute, arenaOverride?: ArenaId) => {
       if (save.fureur.current < FUREUR_CONFIG.fightCost) return;
+      if (!canFightOpponent(save.player, opponent)) return;
       soundEngine.unlock();
       soundEngine.playClick();
       setPendingBattle({ opponent, arenaOverride });
     },
-    [save.fureur.current]
+    [save.fureur.current, save.player]
   );
 
   const handleConfirmPreBattle = useCallback(
@@ -639,9 +642,10 @@ export default function App() {
         };
         const loot = firstClear && bossDef ? rollBossLoot(prev.player, bossDef) : null;
         const lootedPlayer = loot ? applyBossLoot(baseUpdatedPlayer, loot) : baseUpdatedPlayer;
-        const updatedPlayer = finalSummary.masteryXpGained
+        const masteryPlayer = finalSummary.masteryXpGained
           ? applyMasteryXpGains(lootedPlayer, finalSummary.masteryXpGained)
           : lootedPlayer;
+        const updatedPlayer = won && opp && !bossDef ? recordOpponentWin(masteryPlayer, opp) : masteryPlayer;
 
         const updatedQuestProgress = {
           ...prev.questProgress,
@@ -1394,6 +1398,7 @@ export default function App() {
           fighter={directChallengeTarget}
           isDirectChallenge
           hasFureur={save.fureur.current >= FUREUR_CONFIG.fightCost}
+          lockReason={getRematchLockStatus(save.player, directChallengeTarget).reason}
           onChallenge={(target) => {
             setDirectChallengeTarget(null);
             soundEngine.playClick();

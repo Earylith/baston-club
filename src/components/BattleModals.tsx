@@ -15,6 +15,7 @@ import { getGearSetForItem } from '../game/gearSets';
 import { soundEngine } from '../game/soundEngine';
 import { findTalentNode } from '../game/talents';
 import { getMasteryProgress, getMasteryRankFromXp, getMasteryXp } from '../game/weaponMastery';
+import { getRematchLockStatus } from '../game/antiFarm';
 import { getStatAffinity } from '../game/statAffinity';
 import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { getShowStatHints, setShowStatHints } from '../game/uiPrefs';
@@ -120,8 +121,10 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   onBackToArena,
   onOpenLevelUp,
 }) => {
-  const canRematch = !fureur || fureur.current >= FUREUR_CONFIG.fightCost;
-  const rematchWait = fureur && !canRematch ? formatFureurCountdown(getMsUntilNextFureur(fureur, nowTick)) : null;
+  const hasFureurForRematch = !fureur || fureur.current >= FUREUR_CONFIG.fightCost;
+  const rematchLock = getRematchLockStatus(player, opponent);
+  const canRematch = hasFureurForRematch && !rematchLock.locked;
+  const rematchWait = fureur && !hasFureurForRematch ? formatFureurCountdown(getMsUntilNextFureur(fureur, nowTick)) : null;
   const won = summary.winner === 'left';
   const isMaxLevel = player.level >= MAX_LEVEL;
   const xpNeeded = getXpForNextLevel(player.level);
@@ -313,10 +316,21 @@ export const ResultModal: React.FC<ResultModalProps> = ({
               data-start="true"
               disabled={!canRematch}
               onClick={onRematch}
-              className="comic-btn min-h-[48px] rounded-xl bg-[#D94126] hover:bg-[#E84E32] text-[#FFF8EE] font-display text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+              title={rematchLock.locked ? rematchLock.reason : undefined}
+              className={`min-h-[48px] rounded-xl font-display text-sm font-extrabold flex items-center justify-center gap-1.5 px-2 ${
+                canRematch
+                  ? 'comic-btn bg-[#D94126] hover:bg-[#E84E32] text-[#FFF8EE] cursor-pointer'
+                  : 'bg-[#D7C3A1] text-[#6E5440] border border-[#2A1C14]/25 cursor-not-allowed'
+              }`}
             >
-              <RotateCcw className="w-4 h-4" />
-              <span>{rematchWait ? `Fureur ${rematchWait}` : 'Revanche'}</span>
+              <RotateCcw className="w-4 h-4 shrink-0" />
+              <span className="truncate">
+                {rematchLock.locked
+                  ? '🔒 2/2 V (Évoluez)'
+                  : rematchWait
+                  ? `Fureur ${rematchWait}`
+                  : 'Revanche'}
+              </span>
             </button>
             <button
               type="button"

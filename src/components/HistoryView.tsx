@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { RotateCcw, Swords } from 'lucide-react';
+import { getRematchLockStatus } from '../game/antiFarm';
 import { ARENAS } from '../game/catalog';
 import { generateRivalBrute } from '../game/bruteGenerator';
 import { soundEngine } from '../game/soundEngine';
@@ -69,6 +70,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ player, history, onRem
           <div className="rounded-xl bg-[#211813] border border-[#33261D] overflow-hidden lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
             {shown.map((rec, idx) => {
               const arenaName = ARENAS[rec.arenaId]?.name ?? 'Arène';
+              const rivalPreview = generateRivalBrute(rec.opponentName, rec.opponentLevel, 0);
+              const lock = rec.wasBoss ? { locked: false, reason: undefined } : getRematchLockStatus(player, rivalPreview);
               return (
                 <div key={rec.id} className={`flex items-center gap-3 px-3 py-2.5 ${idx % 2 ? 'bg-[#1C1511]' : ''}`}>
                   <span className="w-1 self-stretch rounded-full shrink-0" style={{ backgroundColor: rec.won ? '#4CC38A' : '#E2553B' }} />
@@ -91,6 +94,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ player, history, onRem
                   <Btn
                     size="sm"
                     kind="ghost"
+                    disabled={lock.locked}
+                    title={lock.reason}
                     aria-label={`Revanche contre ${rec.opponentName}`}
                     onClick={() => {
                       soundEngine.playClick();

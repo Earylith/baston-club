@@ -259,6 +259,14 @@ export type EnchantId =
   | 'rune_epines'
   | 'rune_surcharge';
 
+export interface RematchWinLock {
+  wins: number;
+  playerLevel: number;
+  opponentLevel: number;
+  opponentPower: number;
+  updatedAt?: number;
+}
+
 export interface Brute {
   id: string;
   name: string;
@@ -269,6 +277,8 @@ export interface Brute {
   masterName?: string;
   /** Paliers Dojo déjà réclamés par ce Maître : clés `${padawanId}:${milestoneId}` */
   claimedDojoRewards?: string[];
+  /** Verrous anti-farm : max 2 victoires par adversaire tant que les deux n'ont pas évolué */
+  rematchWinLocks?: Record<string, RematchWinLock>;
   bossId?: string;
   level: number;
   xp: number;

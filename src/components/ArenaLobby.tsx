@@ -16,6 +16,7 @@ import {
   Trophy,
   User,
 } from 'lucide-react';
+import { getRematchLockStatus } from '../game/antiFarm';
 import { ARENA_LIST, BOSSES, LEAGUES, PETS, SKILLS, WEAPONS } from '../game/catalog';
 import { computeFightRewards, computePowerRating, getBruteCombatClass, getPowerMatchupLabel, RARITY_META } from '../game/balance';
 import { computeStreakGoldBonus } from '../game/quests';
@@ -305,18 +306,30 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
   const MATCH_HEX: Record<string, string> = { Favorable: '#4ADE80', 'Équilibré': '#E8B54A', 'Défi': '#F2876A', Redoutable: '#F87171' };
   const canFight = !fureur || fureur.current >= FUREUR_CONFIG.fightCost;
   const nextFureurMs = fureur ? getMsUntilNextFureur(fureur, nowTick) : 0;
-  const fightBtn = (label: string, onClick: () => void, aria: string, kind: 'primary' | 'gold' = 'primary') => (
+  const fightBtn = (
+    label: string,
+    onClick: () => void,
+    aria: string,
+    kind: 'primary' | 'gold' = 'primary',
+    lockReason?: string
+  ) => (
     <Btn
       kind={kind}
       size="sm"
-      disabled={!canFight}
+      disabled={!canFight || Boolean(lockReason)}
       onClick={onClick}
       aria-label={aria}
-      title={canFight ? undefined : `Fureur épuisée · +1 dans ${formatFureurCountdown(nextFureurMs)}`}
+      title={
+        lockReason
+          ? lockReason
+          : canFight
+          ? undefined
+          : `Fureur épuisée · +1 dans ${formatFureurCountdown(nextFureurMs)}`
+      }
       className="shrink-0"
     >
       <Swords className="w-4 h-4" />
-      {label}
+      {lockReason ? '🔒 2/2 V' : label}
     </Btn>
   );
 
@@ -471,10 +484,16 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                 </span>
               ))}
             </div>
-            {fightBtn('Défier', () => {
-              soundEngine.playClick();
-              onChallenge(rival);
-            }, `Défier ${rival.name}`)}
+            {fightBtn(
+              'Défier',
+              () => {
+                soundEngine.playClick();
+                onChallenge(rival);
+              },
+              `Défier ${rival.name}`,
+              'primary',
+              getRematchLockStatus(player, rival).reason
+            )}
           </article>
         );
       })}
@@ -595,10 +614,16 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                   >
                     <Eye className="w-3.5 h-3.5" />
                   </button>
-                  {fightBtn('Défier', () => {
-                    soundEngine.playClick();
-                    onChallenge(bruteTarget);
-                  }, `Défier ${entry.name}`)}
+                  {fightBtn(
+                    'Défier',
+                    () => {
+                      soundEngine.playClick();
+                      onChallenge(bruteTarget);
+                    },
+                    `Défier ${entry.name}`,
+                    'primary',
+                    getRematchLockStatus(player, bruteTarget).reason
+                  )}
                 </div>
               </article>
             );
@@ -721,10 +746,16 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                     <Eye className="w-3.5 h-3.5" />
                   </button>
                   {!isSelf &&
-                    fightBtn('Défier', () => {
-                      soundEngine.playClick();
-                      onChallenge(snapshotToBrute(entry));
-                    }, `Défier ${entry.name} au classement`)}
+                    fightBtn(
+                      'Défier',
+                      () => {
+                        soundEngine.playClick();
+                        onChallenge(snapshotToBrute(entry));
+                      },
+                      `Défier ${entry.name} au classement`,
+                      'primary',
+                      getRematchLockStatus(player, snapshotToBrute(entry)).reason
+                    )}
                 </div>
               </article>
             );
@@ -918,6 +949,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
           rank={inspectedProfile.rank}
           isSelf={inspectedProfile.isSelf}
           hasFureur={canFight}
+          lockReason={getRematchLockStatus(player, inspectedProfile.fighter).reason}
           onChallenge={(target) => {
             setInspectedProfile(null);
             soundEngine.playClick();

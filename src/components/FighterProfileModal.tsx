@@ -34,6 +34,7 @@ interface FighterProfileModalProps {
   isSelf?: boolean;
   isDirectChallenge?: boolean;
   hasFureur?: boolean;
+  lockReason?: string | null;
   onChallenge?: (fighter: Brute) => void;
   onClose: () => void;
 }
@@ -53,6 +54,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
   isSelf = false,
   isDirectChallenge = false,
   hasFureur = true,
+  lockReason = null,
   onChallenge,
   onClose,
 }) => {
@@ -378,16 +380,19 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
           {!isSelf && onChallenge ? (
             <button
               type="button"
-              disabled={!hasFureur}
+              disabled={!hasFureur || Boolean(lockReason)}
               data-testid="profile-challenge-btn"
+              title={lockReason ?? undefined}
               onClick={() => onChallenge(fighter)}
               className={`comic-btn min-h-[44px] flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl px-5 font-display text-sm font-extrabold ${
-                hasFureur
+                hasFureur && !lockReason
                   ? 'bg-[#D94126] hover:bg-[#E84D31] text-[#FFF8EE] cursor-pointer'
                   : 'bg-[#2C211A] text-[#7A6753] cursor-not-allowed'
               }`}
             >
-              {hasFureur ? (
+              {lockReason ? (
+                <span>🔒 {lockReason}</span>
+              ) : hasFureur ? (
                 <>
                   <Swords className="w-4 h-4" />
                   {isDirectChallenge ? 'ACCEPTER LE DÉFI' : 'DÉFIER CE COMBATTANT'}
