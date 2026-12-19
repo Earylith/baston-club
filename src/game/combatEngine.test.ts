@@ -150,6 +150,8 @@ import {
   ARENA_QUESTS,
   claimQuestReward,
   computeStreakGoldBonus,
+  getQuestCurrentValue,
+  getQuestsForBrute,
   isQuestClaimable,
 } from './quests';
 import { Brute, QuestProgress } from './types';
@@ -1596,8 +1598,38 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', ()
   assert.equal(getDailyChestRarityForDay(4), 'rare');
   assert.equal(getDailyChestRarityForDay(6), 'epique');
   assert.equal(getDailyChestRarityForDay(7), 'legendaire');
-  assert.ok(ARENA_QUESTS.length >= 20);
+  assert.ok(ARENA_QUESTS.length >= 70);
   assert.ok(ARENA_QUESTS.every((q) => q.rewardGold <= 300));
+  assert.ok(ARENA_QUESTS.some((q) => q.metric === 'level' && q.target === 75));
+
+  // Défis exclusifs par classe (5 par classe) + récompenses d'Éclats + isolation par classe
+  for (const cid of ['gladiateur', 'berserker', 'archer', 'arcaniste', 'assassin'] as const) {
+    const clsQuests = ARENA_QUESTS.filter((q) => q.classId === cid);
+    assert.equal(clsQuests.length, 5, `classe ${cid} doit avoir 5 défis dédiés`);
+    const sampleBrute = createStarterBrute(`Test_${cid}`, 900, cid);
+    const available = getQuestsForBrute(sampleBrute);
+    assert.ok(available.every((q) => !q.classId || q.classId === cid));
+    assert.equal(available.filter((q) => q.classId === cid).length, 5);
+  }
+  const berzBrute = createStarterBrute('BerzQuest', 901, 'berserker');
+  berzBrute.level = 75;
+  berzBrute.shards = 10;
+  const emptyProgress: QuestProgress = {
+    manualWins: 0,
+    totalCrits: 0,
+    perfectParries: 20,
+    postureBreaks: 0,
+    totalDamage: 20000,
+    totalDodges: 0,
+    claimedQuestIds: [],
+  };
+  // Un Berserker ne peut pas réclamer un défi exclusif au Gladiateur
+  assert.equal(claimQuestReward('quest_cls_glad_1', berzBrute, emptyProgress), null);
+  // Mais il peut réclamer son défi Niv. 75 et reçoit l'or + les Éclats d'Acier
+  assert.equal(getQuestCurrentValue(berzBrute, emptyProgress, 'totalDamage'), 20000);
+  const claimedBerz75 = claimQuestReward('quest_cls_berz_5', berzBrute, emptyProgress);
+  assert.ok(claimedBerz75 !== null);
+  assert.equal(claimedBerz75!.brute.shards, 10 + (claimedBerz75!.quest.rewardShards ?? 0));
 
   // Montée en puissance des compagnons (Niv. 1 -> 10)
   const tamer = createStarterBrute('Dresseur', 888, 'archer');

@@ -656,6 +656,10 @@ export default function App() {
             (prev.questProgress.perfectParries ?? 0) + (finalSummary.playerPerfectParries ?? 0),
           postureBreaks:
             (prev.questProgress.postureBreaks ?? 0) + (finalSummary.playerPostureBreaks ?? 0),
+          totalDamage:
+            (prev.questProgress.totalDamage ?? 0) + Math.max(0, Math.round(finalSummary.playerDamageDealt)),
+          totalDodges:
+            (prev.questProgress.totalDodges ?? 0) + Math.max(0, finalSummary.playerDodges ?? 0),
         };
 
         const newRecord: FightRecord | null = opp
@@ -893,11 +897,11 @@ export default function App() {
       const claimed = claimQuestReward(questId, prev.player, prev.questProgress);
       if (!claimed) return prev;
       soundEngine.playQuestClaim();
-      return {
+      return syncActiveSlot({
         ...prev,
         player: claimed.brute,
         questProgress: claimed.progress,
-      };
+      });
     });
   }, []);
 

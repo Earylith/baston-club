@@ -632,6 +632,12 @@ export interface QuestDef {
   target: number;
   rewardGold: number;
   rewardXp: number;
+  /** Éclats d'Acier bonus accordés sur les défis avancés ou de classe. */
+  rewardShards?: number;
+  /** Si défini, défi exclusif à cette classe de combattant. */
+  classId?: BuildClassId;
+  /** Palier indicatif affiché dans l'UI (ex. 'Niv. 1–12', 'Niv. 35–75', 'Classe'). */
+  tierLabel?: string;
   metric:
     | 'wins'
     | 'manualWins'
@@ -641,7 +647,15 @@ export interface QuestDef {
     | 'totalCrits'
     | 'petsCount'
     | 'perfectParries'
-    | 'postureBreaks';
+    | 'postureBreaks'
+    | 'level'
+    | 'elo'
+    | 'masteryRank'
+    | 'gearCount'
+    | 'talentsCount'
+    | 'petMaxLevel'
+    | 'totalDamage'
+    | 'dodges';
 }
 
 export interface QuestProgress {
@@ -649,6 +663,8 @@ export interface QuestProgress {
   totalCrits: number;
   perfectParries?: number;
   postureBreaks?: number;
+  totalDamage?: number;
+  totalDodges?: number;
   claimedQuestIds: string[];
 }
 

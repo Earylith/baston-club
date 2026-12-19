@@ -53,8 +53,8 @@ import {
 import { drawPet, FighterPose, PetPose } from '../game/fighterArt';
 import { drawBruteFrontInk } from '../game/ink/front';
 import {
-  ARENA_QUESTS,
   getQuestCurrentValue,
+  getQuestsForBrute,
   isQuestClaimable,
 } from '../game/quests';
 import { soundEngine } from '../game/soundEngine';
@@ -111,7 +111,9 @@ interface FighterCellProps {
 type CellInfoTab = 'stats' | 'stuff' | 'spells' | 'pets';
 
 /** Défis affichés d'office dans le bloc Progression ; les autres se déplient. */
-const QUESTS_SHOWN = 3;
+const QUESTS_SHOWN = 4;
+
+type QuestFilter = 'all' | 'class' | 'general';
 
 const CELL_INFO_TABS: { id: CellInfoTab; label: string }[] = [
   { id: 'stats', label: 'Stats' },
@@ -146,6 +148,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   const [previewWeaponIdx, setPreviewWeaponIdx] = useState(0);
   const [infoTab, setInfoTab] = useState<CellInfoTab>('stats');
   const [showAllQuests, setShowAllQuests] = useState(false);
+  const [questFilter, setQuestFilter] = useState<QuestFilter>('all');
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newName, setNewName] = useState('');
   const [selectedStatKey, setSelectedStatKey] = useState<string | null>(null);
@@ -180,16 +183,34 @@ export const FighterCell: React.FC<FighterCellProps> = ({
     Math.round((dailyChest.victoryWinsProgress / VICTORY_CHEST_WINS_TARGET) * 100)
   );
 
-  // Défis non réclamés : d'abord ceux à réclamer, puis les plus avancés ; trois au plus.
-  const questRatio = (q: (typeof ARENA_QUESTS)[number]) =>
-    Math.min(1, getQuestCurrentValue(brute, questProgress, q.metric) / Math.max(1, q.target));
-  const sortedQuests = ARENA_QUESTS.filter((q) => !questProgress.claimedQuestIds.includes(q.id)).sort(
-    (a, b) => {
-      const ac = isQuestClaimable(a, brute, questProgress) ? 0 : 1;
-      const bc = isQuestClaimable(b, brute, questProgress) ? 0 : 1;
-      return ac - bc || questRatio(b) - questRatio(a);
-    }
+  // Défis applicables au combattant (généraux + défis exclusifs à sa classe)
+  const availableQuests = getQuestsForBrute(brute);
+  const claimedAvailableCount = availableQuests.filter((q) =>
+    questProgress.claimedQuestIds.includes(q.id)
+  ).length;
+  const classQuestsRemaining = availableQuests.filter(
+    (q) => Boolean(q.classId) && !questProgress.claimedQuestIds.includes(q.id)
   );
+  const classQuestsClaimable = classQuestsRemaining.some((q) =>
+    isQuestClaimable(q, brute, questProgress)
+  );
+  const generalQuestsRemaining = availableQuests.filter(
+    (q) => !q.classId && !questProgress.claimedQuestIds.includes(q.id)
+  );
+
+  const questRatio = (q: (typeof availableQuests)[number]) =>
+    Math.min(1, getQuestCurrentValue(brute, questProgress, q.metric) / Math.max(1, q.target));
+  const filteredUnclaimedQuests = availableQuests.filter((q) => {
+    if (questProgress.claimedQuestIds.includes(q.id)) return false;
+    if (questFilter === 'class') return Boolean(q.classId);
+    if (questFilter === 'general') return !q.classId;
+    return true;
+  });
+  const sortedQuests = filteredUnclaimedQuests.sort((a, b) => {
+    const ac = isQuestClaimable(a, brute, questProgress) ? 0 : 1;
+    const bc = isQuestClaimable(b, brute, questProgress) ? 0 : 1;
+    return ac - bc || questRatio(b) - questRatio(a);
+  });
   const visibleQuests = showAllQuests ? sortedQuests : sortedQuests.slice(0, QUESTS_SHOWN);
   const nextLeague = LEAGUES.find((l) => l.minLevel > brute.level) ?? null;
 
@@ -842,7 +863,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             <PanelTitle
               right={
                 <span className="text-xs font-mono-num text-[#A8957D]">
-                  {questProgress.claimedQuestIds.length}/{ARENA_QUESTS.length}
+                  {claimedAvailableCount}/{availableQuests.length}
                 </span>
               }
             >
@@ -851,38 +872,118 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             <p className="mt-1 text-xs text-[#6B5A48]">
               {nextLeague ? `Prochaine ligue : ${nextLeague.name}, niveau ${nextLeague.minLevel}` : 'Ligue maximale atteinte'}
             </p>
+            <div className="mt-2.5 flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrer les défis">
+              {(
+                [
+                  {
+                    id: 'all' as const,
+                    label: `Tous (${classQuestsRemaining.length + generalQuestsRemaining.length})`,
+                    dot: false,
+                  },
+                  {
+                    id: 'class' as const,
+                    label: `${combatClass.name} (${classQuestsRemaining.length})`,
+                    dot: classQuestsClaimable,
+                  },
+                  {
+                    id: 'general' as const,
+                    label: `Généraux (${generalQuestsRemaining.length})`,
+                    dot: false,
+                  },
+                ]
+              ).map((tab) => {
+                const active = questFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setQuestFilter(tab.id);
+                      setShowAllQuests(false);
+                    }}
+                    className={`relative px-2.5 py-1 rounded-full text-[11px] font-semibold transition-colors cursor-pointer ${
+                      active
+                        ? 'bg-[#E8B54A] text-[#1A130F]'
+                        : 'bg-[#2A2018] text-[#B8A58E] hover:text-[#F3E9D8]'
+                    }`}
+                  >
+                    {tab.label}
+                    {tab.dot && !active && (
+                      <span
+                        aria-hidden="true"
+                        className="inline-block ml-1.5 w-1.5 h-1.5 rounded-full bg-[#4ADE80] align-middle"
+                      />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
             <div className="mt-3 space-y-3">
               {visibleQuests.length === 0 ? (
-                <p className="text-sm text-[#4ADE80]">Tous les défis sont accomplis.</p>
+                <p className="text-sm text-[#4ADE80]">
+                  {questFilter === 'class'
+                    ? `Tous les défis ${combatClass.name} sont accomplis !`
+                    : 'Tous les défis de cette catégorie sont accomplis !'}
+                </p>
               ) : (
                 visibleQuests.map((q) => {
                   const cur = Math.min(q.target, getQuestCurrentValue(brute, questProgress, q.metric));
                   const claimable = isQuestClaimable(q, brute, questProgress);
+                  const isClassQuest = Boolean(q.classId);
                   return (
-                    <div key={q.id} className="flex items-center gap-3">
+                    <div key={q.id} className="flex items-center gap-2.5">
                       <div className="min-w-0 flex-1">
                         <div className="flex items-baseline justify-between gap-2">
-                          <p className="text-sm font-semibold text-[#F3E9D8] leading-snug" title={q.description}>
-                            {q.title}
-                          </p>
+                          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                            <p className="text-sm font-semibold text-[#F3E9D8] leading-snug" title={q.description}>
+                              {q.title}
+                            </p>
+                            {isClassQuest ? (
+                              <span
+                                className="px-1.5 py-0.5 rounded text-[10px] font-bold leading-none shrink-0"
+                                style={{
+                                  backgroundColor: `${combatClass.accentColor}24`,
+                                  color: combatClass.accentColor,
+                                  border: `1px solid ${combatClass.accentColor}55`,
+                                }}
+                              >
+                                {q.tierLabel ?? combatClass.name}
+                              </span>
+                            ) : q.tierLabel ? (
+                              <span className="px-1.5 py-0.5 rounded bg-[#2D221A] text-[10px] font-semibold text-[#A8957D] leading-none shrink-0">
+                                {q.tierLabel}
+                              </span>
+                            ) : null}
+                          </div>
                           <span className="text-xs font-mono-num text-[#A8957D] shrink-0">
-                            {cur}/{q.target}
+                            {cur.toLocaleString('fr-FR')}/{q.target.toLocaleString('fr-FR')}
                           </span>
                         </div>
                         <p className="text-xs text-[#9A8670] leading-snug mt-0.5">{q.description}</p>
                         <div className="mt-1.5 h-1 rounded-full bg-[#33261D] overflow-hidden">
                           <div
                             className="h-full rounded-full"
-                            style={{ width: `${Math.round((cur / q.target) * 100)}%`, backgroundColor: claimable ? '#4ADE80' : '#E8B54A' }}
+                            style={{
+                              width: `${Math.round((cur / q.target) * 100)}%`,
+                              backgroundColor: claimable ? '#4ADE80' : isClassQuest ? combatClass.accentColor : '#E8B54A',
+                            }}
                           />
                         </div>
                       </div>
                       {claimable ? (
                         <Btn kind="gold" size="sm" onClick={() => onClaimQuest(q.id)}>
-                          +{q.rewardGold} or
+                          Réclamer
                         </Btn>
                       ) : (
-                        <span className="w-16 text-right text-xs font-mono-num text-[#E8B54A] shrink-0">+{q.rewardGold} or</span>
+                        <div className="text-right shrink-0 leading-tight">
+                          <div className="text-xs font-mono-num text-[#E8B54A]">+{q.rewardGold} or</div>
+                          {q.rewardShards ? (
+                            <div className="text-[11px] font-mono-num text-[#7DD3FC]">+{q.rewardShards} écl.</div>
+                          ) : null}
+                        </div>
                       )}
                     </div>
                   );
