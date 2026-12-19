@@ -16,6 +16,8 @@ import { soundEngine } from '../game/soundEngine';
 import { findTalentNode } from '../game/talents';
 import { getMasteryProgress, getMasteryRankFromXp, getMasteryXp } from '../game/weaponMastery';
 import { getStatAffinity } from '../game/statAffinity';
+import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
+import { getShowStatHints, setShowStatHints } from '../game/uiPrefs';
 import { Brute, CombatSummary, FureurState, LevelUpChoice, Rarity } from '../game/types';
 import { formatFureurCountdown, FUREUR_CONFIG, getMsUntilNextFureur } from '../game/fureur';
 import { GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
@@ -490,6 +492,15 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, ch
   const arsenal = useMemo(() => choices.filter((c) => c.kind === 'arsenal'), [choices]);
   const arsenalKey = arsenal.map((c) => c.id).join('|');
   const [revealed, setRevealed] = useState<Record<string, boolean>>({});
+  const [showStatHints, setShowStatHintsState] = useState<boolean>(() => getShowStatHints());
+  const toggleStatHints = () => {
+    soundEngine.playClick();
+    setShowStatHintsState((prev) => {
+      const next = !prev;
+      setShowStatHints(next);
+      return next;
+    });
+  };
 
   // Les cartes d'arsenal se retournent l'une après l'autre ; plus l'objet est rare, plus il se fait attendre.
   useEffect(() => {
@@ -542,16 +553,27 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, ch
 
         {/* Entraînement : les 5 caractéristiques libres avec affinités de classe */}
         <section className="rounded-2xl bg-[#241A15] p-3.5 sm:p-4 text-[#FAF1E2] space-y-2.5">
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <h3 className="font-display text-base font-extrabold">Entraînement libre (Theory-Building)</h3>
-            <span className="text-[11px] text-[#C8B092]">
-              ★ Optimisée = <strong className="text-[#4ADE80]">+1 pt bonus</strong> · ○ Hybride = build libre
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="font-display text-base font-extrabold">Entraînement libre (Theory-Building)</h3>
+              <span className="text-[11px] text-[#C8B092]">
+                ★ Optimisée = <strong className="text-[#4ADE80]">+1 pt bonus</strong> · ○ Hybride = build libre
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={toggleStatHints}
+              data-testid="toggle-levelup-stat-hints"
+              className="rounded-full border border-[#4A3828] bg-[#18110D] hover:border-[#E8B54A] px-2.5 py-1 text-[11px] font-bold text-[#FEF08A] cursor-pointer shrink-0"
+            >
+              {showStatHints ? '✕ Masquer les infos' : '? Afficher les infos stats'}
+            </button>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          <div className={`grid gap-2 ${showStatHints ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-5' : 'grid-cols-2 sm:grid-cols-5'}`}>
             {TRAIN_STATS.map((s) => {
               const classId = getBruteCombatClass(brute).id;
               const aff = getStatAffinity(classId, s.stat);
+              const statInfo = STAT_GUIDE_BY_KEY[s.stat];
               const c = makeTrainingChoice(nextLevel, s.stat, classId);
               const statGain = c.statDeltas[s.stat] ?? pts;
               const gain = s.stat === 'hp' ? `+${c.statDeltas.hp} PV` : `+${statGain}`;
@@ -562,14 +584,14 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, ch
                   data-testid={`levelup-train-${s.stat}`}
                   title={aff.buildTip}
                   onClick={() => onPick(c)}
-                  className={`min-h-[64px] rounded-xl bg-[#FAF1E2] hover:bg-white text-[#1E130D] px-2.5 py-2 text-left cursor-pointer active:translate-y-[2px] transition-transform border-2 ${
+                  className={`min-h-[64px] rounded-xl bg-[#FAF1E2] hover:bg-white text-[#1E130D] px-2.5 py-2 text-left flex flex-col cursor-pointer active:translate-y-[2px] transition-transform border-2 ${
                     aff.tier === 'optimal' ? 'border-[#15803D]' : 'border-transparent'
-                  } ${s.stat === 'hp' ? 'col-span-2 sm:col-span-1' : ''}`}
+                  } ${!showStatHints && s.stat === 'hp' ? 'col-span-2 sm:col-span-1' : ''}`}
                 >
-                  <span className="flex items-center justify-between gap-1">
+                  <span className="flex items-center justify-between gap-1 w-full">
                     <span className="font-display text-sm font-extrabold">{s.label}</span>
                     <span
-                      className="text-[9px] font-extrabold rounded px-1 py-0.5 bg-[#241A15]"
+                      className="text-[9px] font-extrabold rounded px-1 py-0.5 bg-[#241A15] shrink-0"
                       style={{ color: aff.color }}
                     >
                       {aff.shortBadge}
@@ -578,6 +600,12 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, ch
                   <span className="block font-mono-num text-xs font-bold text-[#15803D] mt-0.5">
                     {gain} <span className="text-[#8A6F55]">({brute.stats[s.stat]})</span>
                   </span>
+                  {showStatHints && (
+                    <span className="mt-1.5 pt-1.5 border-t border-[#2A1C14]/15 space-y-1 text-[10px] leading-snug text-[#4A3525]">
+                      <span className="block font-semibold text-[#1E130D]">{statInfo.summary}</span>
+                      <span className="block text-[#7C2D12]">{aff.buildTip}</span>
+                    </span>
+                  )}
                 </button>
               );
             })}

@@ -74,6 +74,8 @@ import {
   MAX_MASTERY_RANK,
 } from '../game/weaponMastery';
 import { getStatAffinity } from '../game/statAffinity';
+import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
+import { getShowStatHints, setShowStatHints } from '../game/uiPrefs';
 import {
   Brute,
   BruteAppearance,
@@ -118,6 +120,15 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
   const [nameInput, setNameInput] = useState(brute.name);
   const [nameError, setNameError] = useState('');
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
+  const [showStatHints, setShowStatHintsState] = useState<boolean>(() => getShowStatHints());
+  const toggleStatHints = () => {
+    soundEngine.playClick();
+    setShowStatHintsState((prev) => {
+      const next = !prev;
+      setShowStatHints(next);
+      return next;
+    });
+  };
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const swingTimerRef = useRef(0);
@@ -942,13 +953,23 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
 
           {activeTab === 'camp' && (
             <div className="space-y-3">
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="text-[13px] text-[#C9B59C]">
                   Séances disponibles au niveau {brute.level} :{' '}
                   <span className="font-mono-num font-semibold text-[#F3E9D8]">{remainingTraining}</span>
                   <span className="text-[#8A765F]"> / {maxTraining}</span>
                 </p>
-                <span className="hidden sm:inline text-[11px] text-[#8A765F]">+2 par niveau gagné</span>
+                <div className="flex items-center gap-2">
+                  <span className="hidden sm:inline text-[11px] text-[#8A765F]">+2 par niveau gagné</span>
+                  <button
+                    type="button"
+                    onClick={toggleStatHints}
+                    data-testid="toggle-camp-stat-hints"
+                    className="rounded-full border border-[#4A3828] bg-[#18110D] hover:border-[#E8B54A] px-2.5 py-1 text-[11px] font-bold text-[#FEF08A] cursor-pointer"
+                  >
+                    {showStatHints ? '✕ Masquer les infos' : '? Infos stats'}
+                  </button>
+                </div>
               </div>
               <div className="h-1.5 rounded-full bg-[#2A1F18] overflow-hidden">
                 <div className="h-full bg-[#E8B54A]" style={{ width: `${maxTraining ? Math.min(100, (usedTraining / maxTraining) * 100) : 0}%` }} />
@@ -980,7 +1001,16 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                             {aff.tier === 'optimal' ? ' · -15% Or' : ''}
                           </span>
                         </div>
-                        <div className="text-[11px] text-[#A8957D] leading-snug mt-0.5">{aff.buildTip}</div>
+                        {showStatHints && (
+                          <div className="mt-1 space-y-0.5">
+                            <div className="text-[11px] text-[#E6D5BE] leading-snug">
+                              {STAT_GUIDE_BY_KEY[item.key].summary}
+                            </div>
+                            <div className="text-[11px] text-[#A8957D] leading-snug">
+                              {aff.buildTip}
+                            </div>
+                          </div>
+                        )}
                       </div>
                       <span className="font-mono-num text-lg font-semibold w-12 text-right shrink-0" style={{ color: item.color }}>{item.eff}</span>
                       <button
