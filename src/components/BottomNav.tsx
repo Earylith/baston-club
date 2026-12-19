@@ -290,7 +290,8 @@ export const SideNav: React.FC<SideNavProps> = ({
       className="fixed inset-y-0 left-0 z-40 w-60 bg-[#140F0B] border-r border-[#2A1F18] flex flex-col"
     >
       <div className="px-5 pt-5 pb-4">
-        <p className="font-display text-[15px] font-extrabold tracking-tight text-[#F3E9D8]">L’Arène de Fer</p>
+        <p className="font-display text-[16px] font-extrabold tracking-tight text-[#F3E9D8]">Baston Club</p>
+        <p className="text-[11px] font-semibold text-[#9A8670]">L’Arène de Fer</p>
       </div>
 
       <button

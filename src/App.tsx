@@ -55,6 +55,7 @@ import {
   signOutAccount,
   subscribeAuthState,
 } from './game/authService';
+import { loadCloudSaveData, pickRicherSave, saveCloudSaveData } from './game/cloudSave';
 import { claimQuestReward, computeStreakGoldBonus } from './game/quests';
 import { soundEngine } from './game/soundEngine';
 import {
@@ -116,12 +117,28 @@ export default function App() {
   const [authModalReason, setAuthModalReason] = useState<'level5' | 'manual' | null>(null);
   const [pendingLevelUpAfterAuth, setPendingLevelUpAfterAuth] = useState(false);
 
-  // Écoute de l'état de connexion Firebase (Google / Email)
+  // Écoute de l'état de connexion Firebase (Google / Email) + restauration Cloud multi-appareils
   useEffect(() => {
     return subscribeAuthState((user) => {
       setAuthUser(user);
+      if (user && !user.isAnonymous) {
+        void loadCloudSaveData(user.uid).then((cloud) => {
+          if (!cloud) return;
+          setSave((local) => pickRicherSave(local, cloud));
+        });
+      }
     });
   }, []);
+
+  // Sauvegarde Cloud automatique dans Firestore users/{uid} quand connecté (multi-appareils PC <-> Mobile)
+  useEffect(() => {
+    if (!authUser || authUser.isAnonymous) return;
+    const uid = authUser.uid;
+    const timer = window.setTimeout(() => {
+      void saveCloudSaveData(uid, save);
+    }, 2500);
+    return () => window.clearTimeout(timer);
+  }, [authUser, save]);
 
   // Recharge passive de la Fureur (1 point toutes les 24 min = 10 combats / 4h)
   useEffect(() => {
@@ -572,6 +589,22 @@ export default function App() {
     [save.player, save.dailyChest]
   );
 
+  const handleBuyFureurGold = useCallback((amount: number, goldCost: number) => {
+    if (amount <= 0 || goldCost <= 0) return;
+    const now = Date.now();
+    soundEngine.unlock();
+    soundEngine.playQuestClaim();
+    setNowTick(now);
+    setSave((prev) => {
+      if (prev.player.gold < goldCost) return prev;
+      return syncActiveSlot({
+        ...prev,
+        player: { ...prev.player, gold: prev.player.gold - goldCost },
+        fureur: grantFureur(prev.fureur, amount, now),
+      });
+    });
+  }, []);
+
   const handleMiniGameReward = useCallback((payload: MiniGameRewardPayload) => {
     setSave((prev) => {
       const today = getLocalDateKey();
@@ -925,8 +958,11 @@ export default function App() {
         {screen === 'shop' && (
           <ShopView
             brute={save.player}
+            fureur={save.fureur}
+            nowTick={nowTick}
             onUpdateBrute={handleUpdateBrute}
             onBuyColoredChest={handleBuyColoredChest}
+            onBuyFureurGold={handleBuyFureurGold}
             onGoAtelier={() => {
               soundEngine.playClick();
               setScreen('forge');

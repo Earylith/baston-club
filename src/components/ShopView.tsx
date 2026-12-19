@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Gift } from 'lucide-react';
+import { Check, Flame, Gift } from 'lucide-react';
 import { CONSUMABLE_LIST, GEAR_LIST, PET_LIST, SKILL_LIST, WEAPON_LIST } from '../game/catalog';
 import {
   canClassUseItem,
@@ -12,11 +12,13 @@ import {
 } from '../game/balance';
 import { describeGearBonuses, describeWeaponDamage, slotLabel } from '../game/describe';
 import { CHEST_TIER_ORDER, CHEST_TIERS, getChestShopPrice } from '../game/dailyChest';
+import { FUREUR_SHOP_PACKS, FureurShopPack, getGoldFureurPackPrice } from '../game/fureur';
 import { computeActiveGearSets, getGearSetForItem } from '../game/gearSets';
 import { describeSpell, getSpellSpec } from '../game/spells';
 import { soundEngine } from '../game/soundEngine';
-import { Brute, ConsumableDef, GearDef, GearSlot, PetDef, Rarity, SkillDef, WeaponDef } from '../game/types';
+import { Brute, ConsumableDef, FureurState, GearDef, GearSlot, PetDef, Rarity, SkillDef, WeaponDef } from '../game/types';
 import { GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
+import { FureurBadge } from './FureurBadge';
 import {
   Btn,
   Chip,
@@ -37,20 +39,24 @@ import {
 
 interface ShopViewProps {
   brute: Brute;
+  fureur?: FureurState;
+  nowTick?: number;
   onUpdateBrute: (updated: Brute) => void;
   onBuyColoredChest?: (rarity: Rarity) => void;
+  onBuyFureurGold?: (amount: number, goldCost: number) => void;
   onGoArena: () => void;
   onGoAtelier: () => void;
 }
 
-type ShopTab = 'gear' | 'weapons' | 'skills' | 'pets' | 'chests' | 'potions';
+type ShopTab = 'gear' | 'weapons' | 'skills' | 'pets' | 'chests' | 'potions' | 'fureur';
 type Pick =
   | { kind: 'gear'; item: GearDef }
   | { kind: 'weapon'; item: WeaponDef }
   | { kind: 'skill'; item: SkillDef }
   | { kind: 'pet'; item: PetDef }
   | { kind: 'chest'; rarity: Rarity }
-  | { kind: 'potion'; item: ConsumableDef };
+  | { kind: 'potion'; item: ConsumableDef }
+  | { kind: 'fureur'; pack: FureurShopPack };
 
 const SLOTS: GearSlot[] = ['helm', 'shoulders', 'armor', 'gloves', 'amulet', 'shield'];
 export const SLOT_NAME: Record<GearSlot, string> = {
@@ -71,7 +77,14 @@ function bands<T>(list: T[], level: number, lvlOf: (x: T) => number) {
   return { now, soon, later };
 }
 
-export const ShopView: React.FC<ShopViewProps> = ({ brute, onUpdateBrute, onBuyColoredChest }) => {
+export const ShopView: React.FC<ShopViewProps> = ({
+  brute,
+  fureur,
+  nowTick = Date.now(),
+  onUpdateBrute,
+  onBuyColoredChest,
+  onBuyFureurGold,
+}) => {
   const desktop = useIsDesktop();
   const cls = useMemo(() => getBruteCombatClass(brute), [brute]);
   const power = useMemo(() => computePowerRating(brute), [brute]);
@@ -353,6 +366,43 @@ export const ShopView: React.FC<ShopViewProps> = ({ brute, onUpdateBrute, onBuyC
           })}
         </TileGrid>
       )}
+      {tab === 'fureur' && (
+        <div className="space-y-3" data-testid="shop-fureur-panel">
+          {fureur && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-[#211813] border border-[#33261D] px-3.5 py-2.5">
+              <FureurBadge fureur={fureur} now={nowTick} />
+              <span className="text-xs text-[#A8957D]">
+                La Fureur achetée peut dépasser le stock naturel (15) sans jamais être perdue.
+              </span>
+            </div>
+          )}
+          <TileGrid min={140}>
+            {FUREUR_SHOP_PACKS.map((pack) => {
+              const goldCost = getGoldFureurPackPrice(brute.level);
+              return (
+                <ItemTile
+                  key={pack.id}
+                  testId={`shop-fureur-${pack.id}`}
+                  icon={<Flame className="w-10 h-10" style={{ color: pack.accentColor }} />}
+                  rarity={pack.currency === 'gold' ? 'peu_commun' : pack.fureurAmount >= 100 ? 'legendaire' : pack.fureurAmount >= 40 ? 'epique' : 'rare'}
+                  name={`${pack.name} (+${pack.fureurAmount})`}
+                  selected={pick?.kind === 'fureur' && pick.pack.id === pack.id}
+                  footer={
+                    pack.currency === 'gold' ? (
+                      priceFoot(goldCost, 1, false)
+                    ) : (
+                      <span className="text-xs font-mono-num font-bold text-[#FACC15]">
+                        {pack.eurPriceLabel}
+                      </span>
+                    )
+                  }
+                  onClick={() => choose({ kind: 'fureur', pack })}
+                />
+              );
+            })}
+          </TileGrid>
+        </div>
+      )}
     </>
   );
 
@@ -501,6 +551,40 @@ export const ShopView: React.FC<ShopViewProps> = ({ brute, onUpdateBrute, onBuyC
         </>
       );
       action = buyButton(shopPrice, 1, () => onBuyColoredChest?.(r), 'Ouvrir', !onBuyColoredChest);
+    } else if (pick.kind === 'fureur') {
+      const p = pick.pack;
+      const goldCost = getGoldFureurPackPrice(brute.level);
+      head = (
+        <HeadLine
+          icon={<Flame className="w-8 h-8" style={{ color: p.accentColor }} />}
+          name={`${p.name} · +${p.fureurAmount} Fureur`}
+          sub={p.badge ?? ''}
+        />
+      );
+      body = (
+        <div className="space-y-2">
+          <p className="text-sm text-[#E6D5BE] leading-relaxed">{p.description}</p>
+          {p.currency === 'eur' && (
+            <p className="text-xs text-[#9A8670] leading-relaxed">
+              Le paiement sécurisé (Stripe) arrive bientôt. En attendant, utilisez la Recharge Rapide en Or ou le bonus +3 Fureur à chaque niveau !
+            </p>
+          )}
+        </div>
+      );
+      action =
+        p.currency === 'gold'
+          ? buyButton(
+              goldCost,
+              1,
+              () => {
+                if (!onBuyFureurGold) return;
+                onBuyFureurGold(p.fureurAmount, goldCost);
+                setToast(`+${p.fureurAmount} Fureur ajoutés !`);
+              },
+              `Acheter +${p.fureurAmount} Fureur`,
+              !onBuyFureurGold
+            )
+          : done(`Bientôt · ${p.eurPriceLabel}`);
     } else {
       const c = pick.item;
       const q = consumables[c.id] ?? 0;
@@ -544,6 +628,7 @@ export const ShopView: React.FC<ShopViewProps> = ({ brute, onUpdateBrute, onBuyC
           { id: 'pets', label: 'Compagnons' },
           { id: 'chests', label: 'Coffres' },
           { id: 'potions', label: 'Potions' },
+          { id: 'fureur', label: 'Fureur' },
         ]}
       />
       <div className="flex-1 min-h-0 flex gap-4">

@@ -1,6 +1,5 @@
 {
-  "name": "L'Arène de Fer",
-  "description": "Jeu de combat d'arène avec des graphismes illustrés, des animations dynamiques, des armes, compétences et compagnons.",
-  "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "name": "Baston Club — L'Arène de Fer",
+  "description": "Baston Club : jeu de combat d'arène PvP asynchrone avec 5 classes, armes légendaires, compagnons, Fureur et classement ELO.",
+  "requestFramePermissions": []
 }

@@ -93,10 +93,14 @@ import {
   createDefaultFureurState,
   formatFureurCountdown,
   FUREUR_CONFIG,
+  FUREUR_SHOP_PACKS,
+  getGoldFureurPackPrice,
   getMsUntilNextFureur,
   grantFureur,
   syncFureur,
 } from './fureur';
+import { pickRicherSave } from './cloudSave';
+import { createDefaultSave } from './storage';
 import {
   applyEloDelta,
   bruteToOnlineRecord,
@@ -1460,4 +1464,23 @@ test('compte requis après le niveau 5 : libre jusqu’au niveau 5 en invité, d
   assert.equal(hasPermanentAccount(googleUser), true);
   assert.equal(requiresAccountForNextLevel(5, googleUser), false);
   assert.equal(requiresAccountForNextLevel(20, googleUser), false);
+});
+
+test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', () => {
+  // Packs Fureur : 1 pack en Or + 3 packs boutique prêts pour Stripe
+  const goldPack = FUREUR_SHOP_PACKS.find((p) => p.currency === 'gold');
+  const eurPacks = FUREUR_SHOP_PACKS.filter((p) => p.currency === 'eur');
+  assert.ok(goldPack && goldPack.fureurAmount === 5);
+  assert.equal(eurPacks.length, 3);
+  assert.ok(getGoldFureurPackPrice(1) >= 60);
+  assert.ok(getGoldFureurPackPrice(40) > getGoldFureurPackPrice(1));
+
+  // pickRicherSave conserve toujours le perso le plus avancé (évite d'écraser un compte avancé)
+  const localSave = createDefaultSave('gladiateur', 'LocalHero');
+  const cloudSave = createDefaultSave('arcaniste', 'CloudHero');
+  cloudSave.roster[0].brute.level = 12;
+  cloudSave.roster[0].brute.wins = 35;
+  cloudSave.player = cloudSave.roster[0].brute;
+  assert.equal(pickRicherSave(localSave, cloudSave).player.name, 'CloudHero');
+  assert.equal(pickRicherSave(cloudSave, localSave).player.name, 'CloudHero');
 });
