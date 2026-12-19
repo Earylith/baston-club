@@ -13,7 +13,6 @@ import { FighterCell } from './components/FighterCell';
 import { FighterProfileModal } from './components/FighterProfileModal';
 import { ForgeStudio } from './components/ForgeStudio';
 import { HistoryView } from './components/HistoryView';
-import { MiniGameRewardPayload, MiniGamesView } from './components/MiniGamesView';
 import { PreBattleModal } from './components/PreBattleModal';
 import { ShopView } from './components/ShopView';
 import { TitleScreen } from './components/TitleScreen';
@@ -35,7 +34,6 @@ import {
   CHEST_TIERS,
   getChestInventory,
   getChestShopPrice,
-  getLocalDateKey,
   getTotalStoredChests,
   openColoredChest,
   openDailyChest,
@@ -849,63 +847,6 @@ export default function App() {
     });
   }, []);
 
-  const handleMiniGameReward = useCallback((payload: MiniGameRewardPayload) => {
-    setSave((prev) => {
-      const today = getLocalDateKey();
-      const curStats = prev.minigameStats;
-      const sameDay = curStats.lastPlayDate === today;
-      const nextStats = {
-        lastPlayDate: today,
-        playsToday: (sameDay ? curStats.playsToday : 0) + (payload.rewarded ? 1 : 0),
-        totalWins: curStats.totalWins + (payload.score > 0 ? 1 : 0),
-        bestAnvilScore:
-          payload.game === 'anvil'
-            ? Math.max(curStats.bestAnvilScore, payload.score)
-            : curStats.bestAnvilScore,
-        bestTargetScore:
-          payload.game === 'targets'
-            ? Math.max(curStats.bestTargetScore, payload.score)
-            : curStats.bestTargetScore,
-        bestDiceScore:
-          payload.game === 'dice'
-            ? Math.max(curStats.bestDiceScore, payload.score)
-            : curStats.bestDiceScore,
-      };
-
-      if (!payload.rewarded) {
-        return syncActiveSlot({ ...prev, minigameStats: nextStats });
-      }
-
-      let nextPlayer: Brute = {
-        ...prev.player,
-        gold: prev.player.gold + payload.gold,
-      };
-      if (payload.masteryXp && payload.masteryXp > 0) {
-        nextPlayer = applyMasteryXpGains(nextPlayer, payload.masteryXp);
-      }
-      if (payload.consumableId) {
-        const curQty = nextPlayer.consumables?.[payload.consumableId] ?? 0;
-        nextPlayer = {
-          ...nextPlayer,
-          consumables: {
-            ...(nextPlayer.consumables ?? {}),
-            [payload.consumableId]: Math.min(5, curQty + 1),
-          },
-        };
-      }
-      const nextChestState = payload.chestRarity
-        ? awardColoredChest(prev.dailyChest, payload.chestRarity, 1)
-        : prev.dailyChest;
-
-      return syncActiveSlot({
-        ...prev,
-        player: nextPlayer,
-        dailyChest: nextChestState,
-        minigameStats: nextStats,
-      });
-    });
-  }, []);
-
   const handleClaimQuest = useCallback((questId: string) => {
     setSave((prev) => {
       const claimed = claimQuestReward(questId, prev.player, prev.questProgress);
@@ -1300,16 +1241,6 @@ export default function App() {
             onJoinMaster={handleJoinMaster}
             onClaimMilestone={handleClaimDojoMilestone}
             onChallenge={startBattleAgainst}
-          />
-        )}
-
-        {screen === 'minigames' && (
-          <MiniGamesView
-            brute={save.player}
-            stats={save.minigameStats}
-            onClaimReward={handleMiniGameReward}
-            onGoArena={() => setScreen('arena')}
-            onGoCell={() => setScreen('cell')}
           />
         )}
 

@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Ellipsis,
-  Gamepad2,
   Hammer,
   LogIn,
   Music,
@@ -23,7 +22,7 @@ import { getXpForNextLevel } from '../game/bruteGenerator';
 import { BrutePortraitSvg } from './BrutePortraitSvg';
 import { FureurBadge } from './FureurBadge';
 
-type NavTarget = 'cell' | 'forge' | 'shop' | 'arena' | 'ladder' | 'dojo' | 'minigames' | 'history';
+type NavTarget = 'cell' | 'forge' | 'shop' | 'arena' | 'ladder' | 'dojo' | 'history';
 
 interface BottomNavProps {
   activeScreen: AppScreen;
@@ -47,8 +46,8 @@ interface NavTab {
 /**
  * Navigation principale.
  * Mobile : quatre onglets (Cellule, Atelier, Arène, Boutique) et un menu « Plus »
- * qui regroupe la Taverne, le Journal, le son et la musique.
- * Ordinateur : les six onglets, puis le son et la musique en icônes à droite.
+ * qui regroupe le Ladder, le Dojo, le Journal, le son et la musique.
+ * Ordinateur : les onglets principaux dans la barre latérale.
  */
 export const BottomNav: React.FC<BottomNavProps> = ({
   activeScreen,
@@ -100,7 +99,6 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   const extraTabs: NavTab[] = [
     { id: 'ladder', label: 'Ladder', hint: 'Classement ELO Top 50', Icon: Trophy },
     { id: 'dojo', label: 'Dojo', hint: 'Maître, Padawans & parrainage', Icon: Users },
-    { id: 'minigames', label: 'Taverne', hint: 'Mini-jeux et or', Icon: Gamepad2 },
     { id: 'history', label: 'Journal', hint: 'Vos derniers combats', Icon: ScrollText },
   ];
   const isTabActive = (id: NavTarget) =>
@@ -286,7 +284,6 @@ export const SideNav: React.FC<SideNavProps> = ({
     { id: 'ladder', label: 'Ladder', Icon: Trophy },
     { id: 'dojo', label: 'Dojo', Icon: Users },
     { id: 'shop', label: 'Boutique', Icon: ShoppingBag },
-    { id: 'minigames', label: 'Taverne', Icon: Gamepad2 },
     { id: 'history', label: 'Journal', Icon: ScrollText },
   ];
   const go = (id: NavTarget) => {
