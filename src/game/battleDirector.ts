@@ -2753,8 +2753,8 @@ export class BattleDirector {
     const scaleX = canvasW / this.worldW;
     const scaleY = canvasH / this.worldH;
     const fitScale = Math.min(scaleX, scaleY);
-    const isPortrait = canvasW < canvasH;
-    this.portraitStage = isPortrait;
+    const isCompact = canvasW < 640 || canvasW < canvasH;
+    this.portraitStage = isCompact;
 
     const shakeMag = this.trauma * this.trauma * 18;
     const dirKick = this.shakeDirX * shakeMag * 0.55 * Math.cos(this.elapsed * 55);
@@ -2767,7 +2767,7 @@ export class BattleDirector {
     setInkShadow(this.arenaId === 'dojo' ? 'rgba(12,10,32,.45)' : this.arenaId === 'canyon' ? 'rgba(95,35,18,.36)' : 'rgba(80,45,20,.32)');
     // Lock fighter boots directly onto the painted sand/stone plane of the upper arena stage
     // (command deck is docked cleanly below the canvas, so characters get full stage visibility!)
-    const targetGroundRatio = isPortrait ? 0.81 : 0.85;
+    const targetGroundRatio = isCompact ? 0.86 : 0.85;
     const parallaxOffsetX = (500 - this.camX) * 0.16 * (canvasW / this.worldW);
     const layout = computeStageGroundLayout({
       canvasW,
@@ -2872,13 +2872,14 @@ export class BattleDirector {
     ctx.fillStyle = topScrim;
     ctx.fillRect(0, 0, canvasW, canvasH * 0.25);
 
-    const actorSpan = Math.abs(this.rightPose.x - this.leftPose.x) + 210;
-    const portraitSafeScale = canvasW / Math.max(460, actorSpan);
-    const worldScale = isPortrait
-      ? Math.min(canvasH / 320, portraitSafeScale, Math.max(fitScale * 1.32, canvasW / 480)) * this.camZoom
+    // Caméra adaptative mobile : personnages bien grands (~2× plus lisibles) tout en gardant les deux dans le cadre
+    const actorSpan = Math.abs(this.rightPose.x - this.leftPose.x) + 165;
+    const mobileSafeScale = canvasW / Math.max(340, actorSpan);
+    const worldScale = isCompact
+      ? Math.min(canvasH / 230, mobileSafeScale, Math.max(fitScale * 1.9, canvasW / 380)) * this.camZoom
       : fitScale * this.camZoom;
-    const dynamicCenterX = isPortrait
-      ? (this.leftPose.x + this.rightPose.x) * 0.5 * 0.58 + this.camX * 0.42
+    const dynamicCenterX = isCompact
+      ? (this.leftPose.x + this.rightPose.x) * 0.5 * 0.62 + this.camX * 0.38
       : this.camX;
     ctx.translate(canvasW / 2 + shakeX, layout.screenGroundY + shakeY);
     ctx.scale(worldScale, worldScale);
