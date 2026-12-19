@@ -168,6 +168,7 @@ function accentOnDark(hex: string): string {
 
 const Gauge: React.FC<{
   label: string;
+  shortLabel?: string;
   value: number;
   max: number;
   color: string;
@@ -175,12 +176,21 @@ const Gauge: React.FC<{
   title: string;
   valueText: string;
   emphasis?: boolean;
-}> = ({ label, value, max, color, mirrored, title, valueText, emphasis = false }) => {
+}> = ({ label, shortLabel, value, max, color, mirrored, title, valueText, emphasis = false }) => {
   const pct = Math.max(0, Math.min(100, Math.round((value / Math.max(1, max)) * 100)));
   return (
     <div className="min-w-0" title={title}>
-      <div className={`flex items-baseline justify-between gap-1 leading-none ${mirrored ? 'flex-row-reverse' : ''}`}>
-        <span className="text-[10px] font-bold text-[#C8B092]">{label}</span>
+      <div className={`flex items-baseline justify-between gap-1 leading-none whitespace-nowrap ${mirrored ? 'flex-row-reverse' : ''}`}>
+        <span className="text-[10px] font-bold text-[#C8B092]">
+          {shortLabel ? (
+            <>
+              <span className="sm:hidden">{shortLabel}</span>
+              <span className="hidden sm:inline">{label}</span>
+            </>
+          ) : (
+            label
+          )}
+        </span>
         <span
           className={`font-mono-num text-[10px] font-bold ${emphasis ? '' : 'text-[#C8B092]'}`}
           style={emphasis ? { color } : undefined}
@@ -235,10 +245,10 @@ const FighterHud: React.FC<FighterHudProps> = (p) => {
         size={44}
         className="hidden shrink-0 sm:block"
       />
-      <div className="min-w-0 flex-1 rounded-xl bg-[#140D09]/75 px-2 py-1.5 sm:px-2.5">
-        <div className={`flex items-baseline justify-between gap-2 ${right ? 'flex-row-reverse' : ''}`}>
+      <div className="min-w-0 flex-1 rounded-lg sm:rounded-xl bg-[#1C130E] sm:bg-[#140D09]/75 px-2 py-1 sm:px-2.5 sm:py-1.5">
+        <div className={`flex items-baseline justify-between gap-1.5 ${right ? 'flex-row-reverse' : ''}`}>
           <div className={`flex min-w-0 items-baseline gap-1.5 ${right ? 'flex-row-reverse' : ''}`}>
-            <span className="truncate font-display text-[13px] font-extrabold text-[#FAF1E2] sm:text-base">
+            <span className="truncate font-display text-xs font-extrabold text-[#FAF1E2] sm:text-base">
               {p.brute.name}
             </span>
             <span className="hidden shrink-0 text-[10px] font-bold sm:inline sm:text-[11px]" style={{ color: accentOnDark(p.classDef.accentColor) }}>
@@ -257,7 +267,7 @@ const FighterHud: React.FC<FighterHudProps> = (p) => {
           aria-valuemin={0}
           aria-valuemax={p.maxHp}
           aria-valuenow={p.hp}
-          className="relative mt-1 h-3 overflow-hidden rounded-full bg-[#0F0A07] sm:h-3.5"
+          className="relative mt-0.5 sm:mt-1 h-2.5 overflow-hidden rounded-full bg-[#0F0A07] sm:h-3.5"
         >
           <div
             className={`absolute inset-y-0 ${anchor} bg-[#FACC15]/80 transition-[width] duration-700 ease-out`}
@@ -292,9 +302,10 @@ const FighterHud: React.FC<FighterHudProps> = (p) => {
           </span>
         </div>
 
-        <div className="mt-1.5 grid grid-cols-2 gap-x-2.5">
+        <div className="mt-1 sm:mt-1.5 grid grid-cols-2 gap-x-2 sm:gap-x-2.5">
           <Gauge
             label="Furie"
+            shortLabel="Fur."
             value={p.rage}
             max={100}
             color={rageFull ? '#F97316' : '#B45309'}
@@ -304,11 +315,12 @@ const FighterHud: React.FC<FighterHudProps> = (p) => {
                 ? 'Furie pleine : coup dévastateur au prochain tour'
                 : 'Furie : se remplit en frappant et en encaissant'
             }
-            valueText={rageFull ? 'PLEINE' : `${Math.round(p.rage)} %`}
+            valueText={rageFull ? 'MAX' : `${Math.round(p.rage)}%`}
             emphasis={rageFull}
           />
           <Gauge
             label="Posture"
+            shortLabel="Post."
             value={p.posture}
             max={p.maxPosture}
             color="#D6C2A0"
@@ -319,14 +331,14 @@ const FighterHud: React.FC<FighterHudProps> = (p) => {
         </div>
 
         <div
-          className={`mt-1.5 flex flex-wrap items-center gap-1 text-[10px] font-semibold sm:text-[11px] ${
+          className={`mt-1 sm:mt-1.5 flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar items-center gap-1 text-[10px] font-semibold sm:text-[11px] ${
             right ? 'flex-row-reverse' : ''
           }`}
         >
           <span
             data-testid={`${p.side}-class-resource`}
             title={`${p.classDef.resourceName} : ${p.charges}/${p.maxCharges}`}
-            className={chip}
+            className={`${chip} shrink-0`}
           >
             <span className="font-bold text-[#FAF1E2]">{p.classDef.resourceShort}</span>
             {Array.from({ length: p.maxCharges }).map((_, i) => (
@@ -337,7 +349,7 @@ const FighterHud: React.FC<FighterHudProps> = (p) => {
               />
             ))}
           </span>
-          <span className={`${chip} text-[#FAF1E2]`}>
+          <span className={`hidden sm:inline-flex ${chip.replace('inline-flex ', '')} text-[#FAF1E2]`}>
             {p.weaponId ? (
               <>
                 <WeaponIconSvg weaponId={p.weaponId} size={12} />
@@ -351,13 +363,13 @@ const FighterHud: React.FC<FighterHudProps> = (p) => {
             )}
           </span>
           {p.petMaxHp > 0 && (
-            <span className={`${chip} font-mono-num text-[#FCD34D]`} title="Points de vie du compagnon">
+            <span className={`${chip} shrink-0 font-mono-num text-[#FCD34D]`} title="Points de vie du compagnon">
               <PawPrint className="h-3 w-3" />
               {p.petHp}/{p.petMaxHp}
             </span>
           )}
           {p.statuses.map((st) => (
-            <span key={st.text} className={`${chip} font-bold ${st.color}`}>
+            <span key={st.text} className={`${chip} shrink-0 font-bold ${st.color}`}>
               {st.text}
             </span>
           ))}
@@ -662,198 +674,200 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
   return (
     <div className="fixed inset-0 z-30 flex flex-col bg-[#1A110C] overflow-hidden select-none">
-      {/* Scène : le canevas occupe seulement cette zone, la console d’actions est en dessous. */}
-      <div ref={stageRef} data-testid="battle-stage" className="relative flex-1 min-h-0 w-full overflow-hidden">
-        <canvas ref={canvasRef} data-testid="battle-canvas" className="block h-full w-full" />
+      {/* HUD + Barre d'outils : AU-DESSUS du canevas sur mobile (zéro recouvrement des combattants), overlay sur desktop */}
+      <div className="relative z-20 shrink-0 border-b border-[#33261D] bg-[#140D09] p-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] sm:pointer-events-none sm:absolute sm:inset-x-0 sm:top-0 sm:border-b-0 sm:bg-transparent sm:p-3">
+        <div className="mx-auto w-full max-w-6xl">
+          <div className="grid grid-cols-2 items-start gap-1.5 sm:gap-6">
+            <FighterHud
+              side="left"
+              brute={player}
+              classDef={leftClassDef}
+              hp={hud.leftHp}
+              maxHp={hud.leftMaxHp}
+              manaShield={hud.leftManaShield}
+              rage={hud.leftRage}
+              posture={hud.leftPosture}
+              maxPosture={hud.leftMaxPosture}
+              charges={hud.leftClassCharges}
+              maxCharges={hud.leftClassMaxCharges}
+              resource={hud.leftStatus.resource}
+              resourceKind={hud.leftStatus.resourceKind}
+              weaponId={hud.leftWeapon}
+              petHp={hud.leftPetHp}
+              petMaxHp={hud.leftPetMaxHp}
+              statuses={leftStatuses}
+            >
+              {hud.comboStreak >= 2 && (
+                <span className="inline-flex shrink-0 items-center rounded-md bg-[#0F0A07]/80 px-1.5 py-0.5 font-bold text-[#FACC15]">
+                  Combo ×{hud.comboStreak}
+                </span>
+              )}
+            </FighterHud>
 
-        <div className="pointer-events-none absolute inset-x-0 top-0 p-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] sm:p-3">
-          <div className="mx-auto w-full max-w-6xl">
-            <div className="grid grid-cols-2 items-start gap-1.5 sm:gap-6">
-              <FighterHud
-                side="left"
-                brute={player}
-                classDef={leftClassDef}
-                hp={hud.leftHp}
-                maxHp={hud.leftMaxHp}
-                manaShield={hud.leftManaShield}
-                rage={hud.leftRage}
-                posture={hud.leftPosture}
-                maxPosture={hud.leftMaxPosture}
-                charges={hud.leftClassCharges}
-                maxCharges={hud.leftClassMaxCharges}
-                resource={hud.leftStatus.resource}
-                resourceKind={hud.leftStatus.resourceKind}
-                weaponId={hud.leftWeapon}
-                petHp={hud.leftPetHp}
-                petMaxHp={hud.leftPetMaxHp}
-                statuses={leftStatuses}
-              >
-                {hud.comboStreak >= 2 && (
-                  <span className="inline-flex items-center rounded-md bg-[#0F0A07]/80 px-1.5 py-0.5 font-bold text-[#FACC15]">
-                    Combo ×{hud.comboStreak}
-                  </span>
-                )}
-              </FighterHud>
-
-              <FighterHud
-                side="right"
-                brute={opponent}
-                classDef={rightClassDef}
-                hp={hud.rightHp}
-                maxHp={hud.rightMaxHp}
-                manaShield={hud.rightManaShield}
-                rage={hud.rightRage}
-                posture={hud.rightPosture}
-                maxPosture={hud.rightMaxPosture}
-                charges={hud.rightClassCharges}
-                maxCharges={hud.rightClassMaxCharges}
-                resource={hud.rightStatus.resource}
-                resourceKind={hud.rightStatus.resourceKind}
-                weaponId={hud.rightWeapon}
-                petHp={hud.rightPetHp}
-                petMaxHp={hud.rightPetMaxHp}
-                statuses={rightStatuses}
-              >
-                {!isFinished && (
-                  <div className="pointer-events-auto relative inline-block">
-                    <button
-                      type="button"
-                      tabIndex={-1}
-                      data-testid="enemy-intent"
-                      onClick={(e) => {
-                        e.currentTarget.blur();
-                        setShowIntentTip((v) => !v);
-                      }}
-                      aria-expanded={showIntentTip}
-                      className="inline-flex items-center gap-1 rounded-md bg-[#0F0A07]/85 px-2 py-0.5 font-bold cursor-pointer border border-white/10"
-                      style={{ color: intentMeta.color }}
+            <FighterHud
+              side="right"
+              brute={opponent}
+              classDef={rightClassDef}
+              hp={hud.rightHp}
+              maxHp={hud.rightMaxHp}
+              manaShield={hud.rightManaShield}
+              rage={hud.rightRage}
+              posture={hud.rightPosture}
+              maxPosture={hud.rightMaxPosture}
+              charges={hud.rightClassCharges}
+              maxCharges={hud.rightClassMaxCharges}
+              resource={hud.rightStatus.resource}
+              resourceKind={hud.rightStatus.resourceKind}
+              weaponId={hud.rightWeapon}
+              petHp={hud.rightPetHp}
+              petMaxHp={hud.rightPetMaxHp}
+              statuses={rightStatuses}
+            >
+              {!isFinished && (
+                <div className="pointer-events-auto relative inline-block shrink-0">
+                  <button
+                    type="button"
+                    tabIndex={-1}
+                    data-testid="enemy-intent"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setShowIntentTip((v) => !v);
+                    }}
+                    aria-expanded={showIntentTip}
+                    className="inline-flex items-center gap-1 rounded-md bg-[#0F0A07]/85 px-1.5 sm:px-2 py-0.5 font-bold cursor-pointer border border-white/10 whitespace-nowrap"
+                    style={{ color: intentMeta.color }}
+                  >
+                    <IntentIcon className="h-3 w-3 shrink-0" />
+                    <span className="hidden sm:inline">Prépare : </span>
+                    {hud.rightIntent.label}
+                  </button>
+                  {showIntentTip && (
+                    <div
+                      role="tooltip"
+                      className="absolute right-0 top-full z-30 mt-1 w-52 rounded-lg border border-[#4A372B] bg-[#160F0B]/95 p-2 text-left text-[11px] leading-snug text-[#F3E9D8] shadow-lg"
                     >
-                      <IntentIcon className="h-3 w-3 shrink-0" />
-                      Prépare : {hud.rightIntent.label}
-                    </button>
-                    {showIntentTip && (
-                      <div
-                        role="tooltip"
-                        className="absolute right-0 top-full z-30 mt-1 w-52 rounded-lg border border-[#4A372B] bg-[#160F0B]/95 p-2 text-left text-[11px] leading-snug text-[#F3E9D8] shadow-lg"
-                      >
-                        {hud.rightIntent.detail}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </FighterHud>
-            </div>
+                      {hud.rightIntent.detail}
+                    </div>
+                  )}
+                </div>
+              )}
+            </FighterHud>
+          </div>
 
-            {/* Barre d’outils : mode, vitesse, son, pause, passer. */}
-            <div className="pointer-events-auto mt-1.5 flex items-center justify-between gap-2">
+          {/* Barre d’outils : mode, vitesse, son, pause, passer. */}
+          <div className="pointer-events-auto mt-1 sm:mt-1.5 flex items-center justify-between gap-1.5 sm:gap-2">
+            <button
+              type="button"
+              tabIndex={-1}
+              role="switch"
+              aria-checked={!manual}
+              data-testid="toggle-combat-mode"
+              onClick={(e) => {
+                e.currentTarget.blur();
+                soundEngine.unlock();
+                onToggleCombatMode();
+              }}
+              aria-label={`Mode de combat : ${manual ? 'manuel' : 'automatique'}. Toucher pour changer.`}
+              className="inline-flex min-h-[32px] sm:min-h-[36px] items-center rounded-lg bg-[#241913] sm:bg-[#140D09]/85 p-0.5 font-display text-[11px] sm:text-xs font-extrabold cursor-pointer"
+            >
+              <span
+                className={`inline-flex items-center gap-1 rounded-md px-2 sm:px-2.5 py-1 sm:py-1.5 ${
+                  manual ? 'bg-[#E6A229] text-[#1E130D]' : 'text-[#C8B092]'
+                }`}
+              >
+                <Gamepad2 className="h-3.5 w-3.5" />
+                Manuel
+              </span>
+              <span
+                className={`inline-flex items-center gap-1 rounded-md px-2 sm:px-2.5 py-1 sm:py-1.5 ${
+                  manual ? 'text-[#C8B092]' : 'bg-[#E6A229] text-[#1E130D]'
+                }`}
+              >
+                <Bot className="h-3.5 w-3.5" />
+                Auto
+              </span>
+            </button>
+
+            <span className="hidden min-w-0 flex-1 items-center gap-1.5 truncate rounded-lg bg-[#140D09]/70 px-2.5 py-1.5 text-xs font-semibold text-[#FDE68A] lg:inline-flex">
+              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#FACC15]" />
+              <span className="truncate">
+                {arenaDef.effectName} : {arenaDef.effectDesc}
+              </span>
+            </span>
+
+            <div className="flex items-center gap-1 sm:gap-1.5">
               <button
                 type="button"
                 tabIndex={-1}
-                role="switch"
-                aria-checked={!manual}
-                data-testid="toggle-combat-mode"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleSpeed();
+                }}
+                aria-label={`Vitesse ${speedMultiplier}×. Toucher pour changer.`}
+                className={`${toolBtn} !min-h-[32px] sm:!min-h-[36px] font-mono-num text-xs font-bold`}
+              >
+                <FastForward className="h-3.5 w-3.5 text-[#E6A229]" />
+                {speedMultiplier}×
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
                 onClick={(e) => {
                   e.currentTarget.blur();
                   soundEngine.unlock();
-                  onToggleCombatMode();
+                  onToggleMusic();
                 }}
-                aria-label={`Mode de combat : ${manual ? 'manuel' : 'automatique'}. Toucher pour changer.`}
-                className="inline-flex min-h-[36px] items-center rounded-lg bg-[#140D09]/85 p-0.5 font-display text-xs font-extrabold cursor-pointer"
+                aria-label={musicMuted ? 'Activer la musique' : 'Couper la musique'}
+                title={musicMuted ? 'Activer la musique' : 'Couper la musique'}
+                className={`${toolBtn.replace('inline-flex ', '')} hidden sm:inline-flex`}
               >
-                <span
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 ${
-                    manual ? 'bg-[#E6A229] text-[#1E130D]' : 'text-[#C8B092]'
-                  }`}
-                >
-                  <Gamepad2 className="h-3.5 w-3.5" />
-                  Manuel
-                </span>
-                <span
-                  className={`inline-flex items-center gap-1 rounded-md px-2.5 py-1.5 ${
-                    manual ? 'text-[#C8B092]' : 'bg-[#E6A229] text-[#1E130D]'
-                  }`}
-                >
-                  <Bot className="h-3.5 w-3.5" />
-                  Auto
-                </span>
+                <Music className={`h-4 w-4 ${musicMuted || muted ? 'text-[#7A624B]' : 'text-[#FACC15]'}`} />
               </button>
-
-              <span className="hidden min-w-0 flex-1 items-center gap-1.5 truncate rounded-lg bg-[#140D09]/70 px-2.5 py-1.5 text-xs font-semibold text-[#FDE68A] lg:inline-flex">
-                <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#FACC15]" />
-                <span className="truncate">
-                  {arenaDef.effectName} : {arenaDef.effectDesc}
-                </span>
-              </span>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onToggleSpeed();
-                  }}
-                  aria-label={`Vitesse ${speedMultiplier}×. Toucher pour changer.`}
-                  className={`${toolBtn} font-mono-num text-xs font-bold`}
-                >
-                  <FastForward className="h-3.5 w-3.5 text-[#E6A229]" />
-                  {speedMultiplier}×
-                </button>
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    soundEngine.unlock();
-                    onToggleMusic();
-                  }}
-                  aria-label={musicMuted ? 'Activer la musique' : 'Couper la musique'}
-                  title={musicMuted ? 'Activer la musique' : 'Couper la musique'}
-                  className={`${toolBtn.replace('inline-flex ', '')} hidden sm:inline-flex`}
-                >
-                  <Music className={`h-4 w-4 ${musicMuted || muted ? 'text-[#7A624B]' : 'text-[#FACC15]'}`} />
-                </button>
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onToggleMute();
-                  }}
-                  aria-label={muted ? 'Activer le son' : 'Couper le son'}
-                  title={muted ? 'Activer le son' : 'Couper le son'}
-                  className={toolBtn}
-                >
-                  {muted ? <VolumeX className="h-4 w-4 text-[#F87171]" /> : <Volume2 className="h-4 w-4" />}
-                </button>
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={(e) => {
-                    e.currentTarget.blur();
-                    onTogglePause();
-                  }}
-                  aria-label="Mettre en pause"
-                  title="Pause"
-                  className={toolBtn}
-                >
-                  <Pause className="h-4 w-4" />
-                </button>
-                <button
-                  type="button"
-                  tabIndex={-1}
-                  onClick={handleSkipClick}
-                  aria-label="Passer le combat"
-                  title="Passer le combat"
-                  className={`${toolBtn} font-display text-xs font-bold`}
-                >
-                  <SkipForward className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Passer</span>
-                </button>
-              </div>
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onToggleMute();
+                }}
+                aria-label={muted ? 'Activer le son' : 'Couper le son'}
+                title={muted ? 'Activer le son' : 'Couper le son'}
+                className={`${toolBtn} !min-h-[32px] !min-w-[32px] sm:!min-h-[36px] sm:!min-w-[36px]`}
+              >
+                {muted ? <VolumeX className="h-4 w-4 text-[#F87171]" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  onTogglePause();
+                }}
+                aria-label="Mettre en pause"
+                title="Pause"
+                className={`${toolBtn} !min-h-[32px] !min-w-[32px] sm:!min-h-[36px] sm:!min-w-[36px]`}
+              >
+                <Pause className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                tabIndex={-1}
+                onClick={handleSkipClick}
+                aria-label="Passer le combat"
+                title="Passer le combat"
+                className={`${toolBtn} !min-h-[32px] !min-w-[32px] sm:!min-h-[36px] font-display text-xs font-bold`}
+              >
+                <SkipForward className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Passer</span>
+              </button>
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Scène : 100 % dégagée sur mobile entre le HUD en haut et la console d'actions en bas. */}
+      <div ref={stageRef} data-testid="battle-stage" className="relative flex-1 min-h-[210px] w-full overflow-hidden">
+        <canvas ref={canvasRef} data-testid="battle-canvas" className="block h-full w-full" />
 
         {/* Parade parfaite : réflexe proposé pendant le coup adverse avec jauge de timing. */}
         {hud.parryWindowOpen && !paused && (
@@ -1000,7 +1014,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                   );
                 })}
               </div>
-              <p className="mt-1 px-0.5 text-[10px] leading-tight text-[#C8B092] sm:text-[11px]">
+              <p className="hidden sm:block mt-1 px-0.5 text-[10px] leading-tight text-[#C8B092] sm:text-[11px]">
                 <span className="font-bold text-[#FAF1E2]">Posture {stanceDef.label.toLowerCase()} :</span>{' '}
                 {stanceDef.effect}
               </p>
@@ -1047,7 +1061,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
           {manual ? (
             <div
               data-testid="manual-command-deck"
-              className={`grid grid-cols-3 gap-1.5 transition-opacity duration-150 sm:grid-cols-4 lg:grid-cols-6 ${
+              className={`grid grid-cols-2 gap-1.5 max-h-[36dvh] overflow-y-auto sm:max-h-none sm:overflow-visible transition-opacity duration-150 sm:grid-cols-4 lg:grid-cols-6 ${
                 hud.awaitingManualInput ? 'opacity-100' : 'opacity-60'
               }`}
             >
@@ -1077,7 +1091,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                     disabled={!isReady}
                     title={spellDef?.description ?? (special ? leftClassDef.specialDesc : undefined)}
                     onClick={(e) => handleManualAction(action, e)}
-                    className={`flex min-h-[50px] min-w-0 flex-col justify-center gap-0.5 rounded-lg border px-2 py-1.5 text-left transition-[transform,background-color,border-color] duration-100 active:translate-y-px ${
+                    className={`flex min-h-[42px] sm:min-h-[50px] min-w-0 flex-col justify-center gap-0.5 rounded-lg border px-2 py-1 sm:py-1.5 text-left transition-[transform,background-color,border-color] duration-100 active:translate-y-px ${
                       !isReady
                         ? 'cursor-not-allowed border-[#33261D] bg-[#1F1611] text-[#7A6552]'
                         : filled
@@ -1128,7 +1142,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
                     disabled={!canUse}
                     title={`${CONSUMABLES[item.id].name} : ${CONSUMABLES[item.id].description} (action libre)`}
                     onClick={(e) => handleUseConsumable(item.id, e)}
-                    className={`flex min-h-[50px] min-w-0 flex-col justify-center gap-0.5 rounded-lg border border-dashed px-2 py-1.5 text-left ${
+                    className={`flex min-h-[42px] sm:min-h-[50px] min-w-0 flex-col justify-center gap-0.5 rounded-lg border border-dashed px-2 py-1 sm:py-1.5 text-left ${
                       canUse
                         ? 'cursor-pointer border-[#6B5240] bg-[#241913] text-[#FAF1E2] hover:bg-[#2F2119]'
                         : 'cursor-not-allowed border-[#33261D] bg-[#1F1611] text-[#7A6552]'
