@@ -33,10 +33,12 @@ import {
   getRemainingTrainingForLevel,
   getScaledGearStats,
   getWeaponQuality,
+  getWeaponQualityInfo,
   getWeaponQualityMult,
   MAX_LEVEL,
   MAX_WEAPON_QUALITY,
-  WEAPON_QUALITY,
+  MIN_WEAPON_QUALITY,
+  WEAPON_QUALITY_ALL,
 } from './balance';
 import { MASTERY_RANK_XP, MAX_MASTERY_RANK } from './weaponMastery';
 import { KIT_REV } from './classContent';
@@ -908,10 +910,10 @@ function weightedPick<T>(rng: () => number, list: readonly T[], weight: (x: T) =
   return list[list.length - 1];
 }
 
-/** Qualité d'une arme trouvée : Normale le plus souvent, Mythique très rarement. */
-export function rollWeaponQuality(rng: () => number, minQuality = 0): number {
-  const pool = WEAPON_QUALITY.filter((q) => q.id >= minQuality);
-  return weightedPick(rng, pool, (q) => q.weight)?.id ?? minQuality;
+/** Qualité d'une arme trouvée : peut tomber Rouillée (-16 %) comme Mythique (+25 %) ou Divine (+35 %) ! */
+export function rollWeaponQuality(rng: () => number, minQuality = MIN_WEAPON_QUALITY): number {
+  const pool = WEAPON_QUALITY_ALL.filter((q) => q.id >= minQuality);
+  return weightedPick(rng, pool, (q) => q.weight)?.id ?? Math.max(minQuality, 0);
 }
 
 /**
@@ -1010,43 +1012,58 @@ export function generateLevelUpChoices(brute: Brute): LevelUpChoice[] {
     });
   }
 
-  // Arme de sa classe, de qualité variable. Quand il les a toutes, l'une des siennes gagne en qualité.
+  // Arme de sa classe, de qualité totalement aléatoire (-2 Rouillée à +4 Divine !).
   const classWeapons = WEAPON_LIST.filter((w) => canClassUseItem(w, cls.id));
   const weaponDraw = drawLoot(rng, classWeapons.filter((w) => !brute.weapons.includes(w.id)), nextLvl);
   if (weaponDraw) {
     const w = weaponDraw.item;
-    const quality = rollWeaponQuality(rng);
+    const quality = rollWeaponQuality(rng, MIN_WEAPON_QUALITY);
+    const qInfo = getWeaponQualityInfo(quality);
+    const flavour =
+      quality === -2
+        ? `Arme rouillée (-16 % dégâts) : tirage poisseux ! Relancez ou gardez-la pour la collection.`
+        : quality === -1
+        ? `Lame émoussée (-8 % dégâts) : pas la plus affûtée, mais reste utilisable.`
+        : quality === 4
+        ? `⚡ TIRAGE DIVIN (+35 % dégâts) ! Relique ultra-rare — ${w.description}`
+        : quality === 3
+        ? `★ TIRAGE MYTHIQUE (+25 % dégâts) ! ${w.description}`
+        : w.description;
     arsenal.push({
       id: `lvl_${nextLvl}_weapon_${w.id}`,
       kind: 'arsenal',
       title: w.name,
-      subtitle: w.description,
+      subtitle: flavour,
       statDeltas: {},
       weapon: w.id,
       rarity: w.rarity,
       quality,
       isFind: weaponDraw.isFind,
+      isJackpot: quality >= 3,
     });
   } else {
     const upgradable = brute.weapons.filter((id) => WEAPONS[id] && getWeaponQuality(brute, id) < MAX_WEAPON_QUALITY);
     if (upgradable.length > 0) {
       const id = brute.favoriteWeapon && upgradable.includes(brute.favoriteWeapon) && rng() < 0.6 ? brute.favoriteWeapon : pick(rng, upgradable);
-      const quality = getWeaponQuality(brute, id) + 1;
+      const quality = Math.min(MAX_WEAPON_QUALITY, getWeaponQuality(brute, id) + 1);
+      const qInfo = getWeaponQualityInfo(quality);
+      const pct = Math.round((qInfo.mult - 1) * 100);
       arsenal.push({
         id: `lvl_${nextLvl}_qualite_${id}`,
         kind: 'arsenal',
         title: WEAPONS[id].name,
-        subtitle: `Votre arme passe en qualité ${WEAPON_QUALITY[quality].label} : +${Math.round((WEAPON_QUALITY[quality].mult - 1) * 100)} % de dégâts.`,
+        subtitle: `Votre arme passe en qualité ${qInfo.label} (${pct >= 0 ? `+${pct}` : pct} % dégâts).`,
         statDeltas: {},
         weapon: id,
         rarity: WEAPONS[id].rarity,
         quality,
         duplicate: true,
+        isJackpot: quality >= 3,
       });
     }
   }
 
-  // Pièce d'équipement de sa classe.
+  // Pièce d'équipement de sa classe — peut tomber déjà pré-forgée en +1 ou +2 !
   const gearDraw = drawLoot(
     rng,
     GEAR_LIST.filter((g) => canClassUseItem(g, cls.id) && !(brute.ownedGear ?? []).includes(g.id)),
@@ -1054,16 +1071,72 @@ export function generateLevelUpChoices(brute: Brute): LevelUpChoice[] {
   );
   if (gearDraw) {
     const g = gearDraw.item;
+    const forgeRoll = rng();
+    const gearUpgradeBonus = forgeRoll < 0.07 ? 2 : forgeRoll < 0.3 ? 1 : 0;
+    const forgeNote =
+      gearUpgradeBonus === 2
+        ? ' · 🔥 Déjà forgé +2 !'
+        : gearUpgradeBonus === 1
+        ? ' · ⚡ Déjà forgé +1 !'
+        : '';
     arsenal.push({
       id: `lvl_${nextLvl}_gear_${g.id}`,
       kind: 'arsenal',
-      title: g.name,
-      subtitle: `${GEAR_SLOT_LABEL[g.slot] ?? 'Équipement'} · ${g.description}`,
+      title: gearUpgradeBonus > 0 ? `${g.name} +${gearUpgradeBonus}` : g.name,
+      subtitle: `${GEAR_SLOT_LABEL[g.slot] ?? 'Équipement'}${forgeNote} · ${g.description}`,
       statDeltas: {},
       gear: g.id,
       rarity: g.rarity,
       isFind: gearDraw.isFind,
+      gearUpgradeBonus: gearUpgradeBonus || undefined,
+      isJackpot: gearUpgradeBonus >= 2,
     });
+  }
+
+  // Carte Surprise (34 % de chance à chaque montée de niveau) : Coffre Mystère ou Trésor de la Forge !
+  const surpriseRoll = rng();
+  if (surpriseRoll < 0.34) {
+    if (surpriseRoll < 0.2) {
+      const cRoll = rng();
+      const chestRarity: Rarity =
+        cRoll < 0.06 ? 'legendaire' : cRoll < 0.24 ? 'epique' : cRoll < 0.62 ? 'rare' : 'peu_commun';
+      const chestNames: Record<Rarity, string> = {
+        commun: 'Coffre de Fer',
+        peu_commun: 'Coffre d’Émeraude',
+        rare: 'Coffre d’Azur',
+        epique: 'Coffre d’Améthyste',
+        legendaire: 'Coffre Solaire Légendaire',
+      };
+      const bonusShards = chestRarity === 'legendaire' ? 20 : chestRarity === 'epique' ? 12 : 6;
+      arsenal.push({
+        id: `lvl_${nextLvl}_chest_${chestRarity}`,
+        kind: 'arsenal',
+        title: `${chestNames[chestRarity]}`,
+        subtitle: `Coffre surprise ajouté à votre réserve (+${bonusShards} Éclats bonus) ! Ouvrez-le depuis la Cellule.`,
+        statDeltas: {},
+        rarity: chestRarity,
+        bonusChestRarity: chestRarity,
+        shards: bonusShards,
+        isJackpot: chestRarity === 'epique' || chestRarity === 'legendaire',
+      });
+    } else {
+      const isBigJackpot = rng() < 0.22;
+      const bonusGold = Math.round((45 + nextLvl * 3.5) * (isBigJackpot ? 1.8 : 1));
+      const bonusShards = Math.round((12 + nextLvl * 0.6) * (isBigJackpot ? 1.7 : 1));
+      const bonusFureur = isBigJackpot ? 4 : 2;
+      arsenal.push({
+        id: `lvl_${nextLvl}_treasure_${isBigJackpot ? 'jackpot' : 'forge'}`,
+        kind: 'arsenal',
+        title: isBigJackpot ? 'Jackpot de l’Arène !' : 'Trésor de la Forge',
+        subtitle: `Butin immédiat : +${bonusGold} Or, +${bonusShards} Éclats d’Acier et +${bonusFureur} Fureur de combat !`,
+        statDeltas: {},
+        rarity: isBigJackpot ? 'legendaire' : 'rare',
+        bonusGold,
+        shards: bonusShards,
+        bonusFureur,
+        isJackpot: isBigJackpot,
+      });
+    }
   }
 
   // Deux cartes d'arsenal, une seule les niveaux où un talent se propose.
@@ -1111,11 +1184,17 @@ export function applyLevelUpChoice(brute: Brute, choice: LevelUpChoice): Brute {
     const current = getEquippedActiveSpells(brute);
     if (current.length < MAX_EQUIPPED_SPELLS) equippedSpells = [...current, choice.skill];
   }
-  // Qualité de l'arme gagnée (ou améliorée) : on garde la meilleure.
+  // Qualité de l'arme gagnée (peut être négative si nouvelle arme !) ou améliorée (on garde la meilleure).
   let weaponQuality = brute.weaponQuality;
   if (choice.weapon && choice.quality !== undefined) {
-    const best = Math.max(getWeaponQuality(brute, choice.weapon), choice.quality);
-    weaponQuality = { ...(brute.weaponQuality ?? {}), [choice.weapon]: Math.min(MAX_WEAPON_QUALITY, best) };
+    const alreadyOwned = brute.weapons.includes(choice.weapon);
+    const nextQ = alreadyOwned
+      ? Math.max(getWeaponQuality(brute, choice.weapon), choice.quality)
+      : choice.quality;
+    weaponQuality = {
+      ...(brute.weaponQuality ?? {}),
+      [choice.weapon]: Math.max(MIN_WEAPON_QUALITY, Math.min(MAX_WEAPON_QUALITY, nextQ)),
+    };
   }
   // Une arme gagnée devient la favorite si elle frappe plus fort.
   let favoriteWeapon = brute.favoriteWeapon;
@@ -1125,17 +1204,25 @@ export function applyLevelUpChoice(brute: Brute, choice: LevelUpChoice): Brute {
   // Une pièce gagnée rejoint l'équipement ; elle se porte d'office si l'emplacement est libre.
   let ownedGear = brute.ownedGear ?? [];
   let equippedGear = brute.equippedGear ?? {};
+  let gearUpgrades = brute.gearUpgrades;
   if (choice.gear && GEAR[choice.gear] && !ownedGear.includes(choice.gear)) {
     ownedGear = [...ownedGear, choice.gear];
     const slot = GEAR[choice.gear].slot;
     if (!equippedGear[slot]) equippedGear = { ...equippedGear, [slot]: choice.gear };
+    if (choice.gearUpgradeBonus && choice.gearUpgradeBonus > 0) {
+      gearUpgrades = {
+        ...(brute.gearUpgrades ?? {}),
+        [choice.gear]: Math.min(COMBAT_CAPS.maxUpgradeTier, choice.gearUpgradeBonus),
+      };
+    }
   }
 
   return {
     ...brute,
     level: nextLevel,
     xp: nextLevel >= MAX_LEVEL ? 0 : Math.max(0, brute.xp - xpNeeded),
-    gold: brute.gold + goldReward,
+    gold: brute.gold + goldReward + (choice.bonusGold ?? 0),
+    shards: (brute.shards ?? 0) + (choice.shards ?? 0),
     stats: {
       hp: brute.stats.hp + (base.hp ?? 0) + (choice.statDeltas.hp ?? 0),
       strength: brute.stats.strength + (base.strength ?? 0) + (choice.statDeltas.strength ?? 0),
@@ -1153,6 +1240,7 @@ export function applyLevelUpChoice(brute: Brute, choice: LevelUpChoice): Brute {
     favoriteWeapon,
     ownedGear,
     equippedGear,
+    gearUpgrades,
   };
 }
 
@@ -1200,15 +1288,16 @@ export function rollBossLoot(brute: Brute, boss: Pick<BossDef, 'id' | 'level'>):
   );
   if (pool.length === 0) return null;
   const quality = rollWeaponQuality(rng, 2);
+  const qLabel = getWeaponQualityInfo(quality).label;
   const unowned = pool.filter((w) => !brute.weapons.includes(w.id)).slice(0, 3);
   if (unowned.length > 0) {
     const w = pick(rng, unowned);
-    return { weapon: w.id, quality, isUpgrade: false, label: `${w.name} · qualité ${WEAPON_QUALITY[quality].label}` };
+    return { weapon: w.id, quality, isUpgrade: false, label: `${w.name} · qualité ${qLabel}` };
   }
   const upgradable = pool.filter((w) => getWeaponQuality(brute, w.id) < quality).slice(0, 3);
   if (upgradable.length === 0) return null;
   const w = pick(rng, upgradable);
-  return { weapon: w.id, quality, isUpgrade: true, label: `${w.name} passe en qualité ${WEAPON_QUALITY[quality].label}` };
+  return { weapon: w.id, quality, isUpgrade: true, label: `${w.name} passe en qualité ${qLabel}` };
 }
 
 export function applyBossLoot(brute: Brute, loot: BossLoot): Brute {

@@ -18,6 +18,7 @@ import {
   drawTrophy,
   gearAccent,
   gearMat,
+  isGemKey,
   shieldFam,
 } from './gear';
 import { HELMS, helmFor, helmRemap } from './head';
@@ -103,6 +104,23 @@ const AF = {
   gem: P('M0 -46 L7 -37 L0 -28 L-7 -37 Z'),
   ridges: P('M-22 -50 L0 -40 L22 -50 M-20 -36 L0 -26 L20 -36 M-18 -22 L0 -12 L18 -22'),
   flames: P('M-18 6 C-20 -4 -14 -10 -14 -18 C-10 -12 -8 -8 -8 -2 C-6 -10 -2 -14 0 -22 C2 -14 6 -10 8 -2 C8 -8 10 -12 14 -18 C14 -10 20 -4 18 6 Z'),
+  scales: (() => {
+    const p = new Path2D();
+    for (let y = -52; y <= -8; y += 9) {
+      const off = ((y + 52) / 9) % 2 ? 5 : 0;
+      for (let x = -24 + off; x <= 24; x += 10) {
+        p.moveTo(x - 4.8, y);
+        p.quadraticCurveTo(x, y + 6.5, x + 4.8, y);
+      }
+    }
+    return p;
+  })(),
+  runes: P('M-5 -54 L5 -48 L-5 -42 M0 -54 L0 -36 M-16 -36 L-10 -28 L-16 -20 M16 -36 L10 -28 L16 -20 M-4 -20 L0 -12 L4 -20'),
+  lamellarCords: P('M-18 -47 L-18 -41 M-6 -45 L-6 -39 M6 -45 L6 -39 M18 -47 L18 -41 M-16 -37 L-16 -31 M-6 -35 L-6 -29 M6 -35 L6 -29 M16 -37 L16 -31 M-15 -27 L-15 -21 M-5 -25 L-5 -19 M5 -25 L5 -19 M15 -27 L15 -21'),
+  cosmosArc: P('M-13 -36 C-8 -48 8 -48 13 -36 C8 -24 -8 -24 -13 -36 Z M0 -50 L0 -22 M-14 -36 L14 -36'),
+  chainLinks: P('M-22 -58 L20 -6 M22 -58 L-20 -6 M-16 -52 L-10 -48 M-4 -38 L2 -34 M8 -24 L14 -20 M16 -52 L10 -48 M4 -38 L-2 -34 M-8 -24 L-14 -20'),
+  wolfStrap: P('M-22 -61 L-12 -65 L22 -5 L14 2 Z'),
+  wolfBuckle: P('M-5 -39 L5 -39 L5 -29 L-5 -29 Z'),
 };
 const MAIL_F = (() => {
   const p = new Path2D();
@@ -183,7 +201,7 @@ function drawArmorFront(dc: DC, id: GearId) {
       shp(ctx, AF.wings, dc.m(RAW.white), { d: 1.4, rim: 0.8, lw: 1.4 });
       break;
     case 'gem':
-      shp(ctx, AF.gem, dc.m(RAW.gemR), { d: 1.4, rim: 1, lw: 1.6 });
+      shp(ctx, AF.gem, isGemKey(def.trim) ? trim : dc.m(RAW.gemR), { d: 1.4, rim: 1, lw: 1.6 });
       break;
     case 'laurel':
       for (let i = 0; i < 4; i++) {
@@ -197,13 +215,42 @@ function drawArmorFront(dc: DC, id: GearId) {
       }
       break;
     case 'ridges':
-      ink(ctx, AF.ridges, 1.6, dc.m(RAW.gemP).b);
+      ink(ctx, AF.ridges, 1.6, trim.b);
       break;
     case 'stars':
       for (const s of STARS_F) shp(ctx, s, dc.m(RAW.gemY), { d: 0, lw: 1, wo: 0 });
       break;
     case 'flames':
       shp(ctx, AF.flames, dc.m(gearMat(def.trim)), { d: 1.4, lw: 1.4, clip: AF.cuirass });
+      break;
+    case 'scales':
+      ctx.save();
+      ctx.clip(AF.cuirass);
+      ink(ctx, AF.scales, 1.4, trim.b);
+      ctx.restore();
+      shp(ctx, AF.gem, trim, { d: 1.4, rim: 1, lw: 1.6 });
+      break;
+    case 'runes':
+      ink(ctx, AF.runes, 2.0, trim.l);
+      ink(ctx, AF.runes, 1.0, '#FFFFFF');
+      break;
+    case 'wolfPelt':
+      shp(ctx, AF.wolfStrap, dc.m(RAW.darkLeather), { d: 2, lw: 1.6, clip: AF.cuirass });
+      shp(ctx, AF.wolfBuckle, trim, { d: 1, rim: 0.8, lw: 1.4 });
+      shp(ctx, AF.fur, def.trim === 'furWhite' || def.trim === 'fur' ? trim : dc.m(RAW.furWhite), { d: 3, rim: 1.4, lw: 2.2 });
+      break;
+    case 'lamellar':
+      ink(ctx, AF.lamellarCords, 2.0, trim.b);
+      shp(ctx, AF.gem, trim, { d: 1.2, rim: 0.8, lw: 1.5 });
+      break;
+    case 'cosmos':
+      ink(ctx, AF.cosmosArc, 1.6, trim.l);
+      for (const s of STARS_F) shp(ctx, s, trim, { d: 0, lw: 1, wo: 0 });
+      break;
+    case 'chains':
+      ink(ctx, AF.chainLinks, 3.2, '#2A1810');
+      ink(ctx, AF.chainLinks, 1.7, trim.b);
+      shp(ctx, AF.gem, trim, { d: 1.4, rim: 1, lw: 1.6 });
       break;
   }
 }
@@ -468,14 +515,39 @@ const HF2 = {
   medal: circ(0, -51.4, 5.4),
   medalGem: circ(0, -51.4, 2.6),
   cheek: sym('M-38.2 -34 L-27.2 -34 L-27.6 -5 C-30.8 -2.6 -34.6 -2.6 -37.6 -5 Z'),
+  // 6 nouveaux casques vus de face (correspondance 100 % avec head.ts)
+  knightHelm: P('M-38 -10 L-40 -54 C-40 -78 -24 -94 0 -95 C24 -94 40 -78 40 -54 L38 -10 C22 4 -22 4 -38 -10 Z'),
+  knightSlit: P('M-28 -36 L28 -36 L28 -28 L-28 -28 Z'),
+  knightCross: P('M-3.5 -56 L3.5 -56 L3.5 -4 L-3.5 -4 Z M-26 -35 L26 -35 L26 -29 L-26 -29 Z'),
+  knightBreaths: sym('M-22 -18 L-10 -18 M-20 -11 L-10 -11'),
+  wolfHood: P('M-43 -12 C-47 -48 -38 -92 0 -96 C38 -92 47 -48 43 -12 C40 4 33 10 26 12 L27 -24 C25 -42 15 -50 0 -52 C-15 -50 -25 -42 -27 -24 L-26 12 C-33 10 -40 4 -43 -12 Z'),
+  wolfEars: sym('M-30 -82 L-38 -114 L-12 -90 Z'),
+  wolfFangs: sym('M-16 -52 L-12 -40 L-7 -51 Z M-25 -48 L-22 -38 L-17 -48 Z'),
+  wolfSnout: P('M-12 -64 C-6 -72 6 -72 12 -64 C8 -56 -8 -56 -12 -64 Z'),
+  oniMask: (() => {
+    const p = P('M-33 -52 C-16 -59 16 -59 33 -52 C37 -32 34 -8 22 4 C10 11 -10 11 -22 4 C-34 -8 -37 -32 -33 -52 Z');
+    p.addPath(P('M-24 -35 C-18 -40 -8 -40 -5 -33 C-8 -26 -18 -25 -24 -29 Z M24 -35 C18 -40 8 -40 5 -33 C8 -26 18 -25 24 -29 Z'));
+    return p;
+  })(),
+  oniHoles: P('M-24 -35 C-18 -40 -8 -40 -5 -33 C-8 -26 -18 -25 -24 -29 Z M24 -35 C18 -40 8 -40 5 -33 C8 -26 18 -25 24 -29 Z'),
+  oniHorns: sym('M-22 -56 C-34 -74 -34 -98 -22 -114 C-18 -96 -14 -82 -8 -66 Z'),
+  oniTusks: sym('M-15 -4 L-11 -17 L-6 -3 Z'),
+  oniLines: P('M-10 -20 C-4 -17 4 -17 10 -20 M-6 -46 L0 -41 L6 -46'),
+  wizBrim: P('M-58 -48 C-28 -58 28 -58 58 -48 C34 -39 -34 -39 -58 -48 Z'),
+  wizCone: P('M-36 -50 L-8 -118 L18 -124 L6 -100 L36 -50 Z'),
+  wizBand: P('M-35 -53 C-14 -59 14 -59 35 -53 L33 -46 C12 -51 -12 -51 -33 -46 Z'),
+  wizBuckle: P('M-6 -55 L6 -55 L6 -45 L-6 -45 Z'),
+  sunCrown: P('M-37 -48 C-16 -55 16 -55 37 -48 L36 -41 C16 -48 -16 -48 -36 -41 Z M-34 -49 L-44 -74 L-24 -52 Z M-22 -52 L-26 -86 L-10 -54 Z M-7 -54 L0 -96 L7 -54 Z M10 -54 L26 -86 L22 -52 Z M24 -52 L44 -74 L34 -49 Z'),
+  valkWings: sym('M-35 -58 C-52 -72 -62 -92 -62 -114 C-48 -100 -38 -90 -28 -86 C-38 -94 -44 -104 -44 -116 C-32 -98 -20 -86 -10 -78 L-24 -56 Z'),
 };
 const LEAF = P('M0 0 C-2.4 -2.6 -7.2 -2.6 -9.6 0 C-7.2 2.6 -2.4 2.6 0 0 Z');
 const WREATH = Array.from({ length: 8 }, (_, i) => ({ x: 6 + i * 4.3, y: -50.6 - Math.sin((i / 7) * 1.7) * 7 + i * 0.9, a: -0.35 - i * 0.16 }));
 
 type HelmFam =
   | 'dome' | 'storm' | 'pisteur' | 'spartan' | 'obsidian' | 'dragon' | 'spectre' | 'horns'
-  | 'hoodGreen' | 'hoodShadow' | 'hoodEclipse' | 'arcanes' | 'archimage' | 'ironCrown' | 'titan' | 'mask' | 'warlord' | 'olympe';
-const HELM_FAM: Record<string, HelmFam> = {
+  | 'hoodGreen' | 'hoodShadow' | 'hoodEclipse' | 'arcanes' | 'archimage' | 'ironCrown' | 'titan' | 'mask' | 'warlord' | 'olympe'
+  | 'knight' | 'wolf' | 'oni' | 'wizard' | 'sunCrown' | 'valkyrie';
+export const FRONT_HELM_FAM: Record<string, HelmFam> = {
   heaume_gladiateur: 'dome',
   heaume_tempete: 'storm',
   casque_pisteur: 'pisteur',
@@ -494,13 +566,19 @@ const HELM_FAM: Record<string, HelmFam> = {
   masque_assassin: 'mask',
   heaume_warlord: 'warlord',
   couronne_olympe: 'olympe',
+  heaume_chevalier: 'knight',
+  casque_loup: 'wolf',
+  masque_oni: 'oni',
+  chapeau_mage: 'wizard',
+  couronne_solaire: 'sunCrown',
+  casque_valkyrie: 'valkyrie',
 };
 function helmFamOf(id: GearId | null | undefined): HelmFam | null {
   if (!id) return null;
   const H = helmFor(id);
   if (!H) return null;
   const key = Object.keys(HELMS).find((k) => HELMS[k] === H);
-  return key ? HELM_FAM[key] ?? 'dome' : 'dome';
+  return key ? FRONT_HELM_FAM[key] ?? 'dome' : 'dome';
 }
 /** Ce que le casque laisse voir : cheveux, oreilles. */
 function helmShows(f: HelmFam | null): { hair: 'full' | 'fringe' | 'none'; ears: boolean } {
@@ -511,6 +589,7 @@ function helmShows(f: HelmFam | null): { hair: 'full' | 'fringe' | 'none'; ears:
     case 'ironCrown':
     case 'titan':
     case 'olympe':
+    case 'sunCrown':
     case 'mask':
       return { hair: 'full', ears: true };
     case 'hoodGreen':
@@ -519,6 +598,7 @@ function helmShows(f: HelmFam | null): { hair: 'full' | 'fringe' | 'none'; ears:
       return { hair: 'fringe', ears: false };
     case 'pisteur':
     case 'horns':
+    case 'wizard':
       return { hair: 'none', ears: true };
     default:
       return { hair: 'none', ears: false };
@@ -715,6 +795,7 @@ function drawHelmFront(dc: DC, f: HelmFam, back: boolean) {
   if (back) {
     if (f === 'hoodGreen') hoodBack('hoodIn');
     if (f === 'hoodShadow' || f === 'hoodEclipse' || f === 'spectre') hoodBack('shadowCloth');
+    if (f === 'wolf') hoodBack('furDark');
     return;
   }
   switch (f) {
@@ -838,6 +919,43 @@ function drawHelmFront(dc: DC, f: HelmFam, back: boolean) {
       shp(ctx, circ(0, -53, 4.6), M(dc, 'gold'), { d: 1.5, rim: 1, lw: 1.6 });
       shp(ctx, circ(0, -53, 2.6), M(dc, 'gemR'), { d: 1.2, rim: 0.8, lw: 1 });
       return;
+    case 'knight':
+      plume(HF2.crest, HF2.crestLines, 'plume');
+      shp(ctx, HF2.knightHelm, M(dc, 'steel'), { d: 6, rim: 2.4, lw: 2.4 });
+      solid(ctx, HF2.knightSlit, '#1A110C');
+      shp(ctx, HF2.knightCross, M(dc, 'gold'), { d: 1.4, rim: 1, lw: 1.5 });
+      ink(ctx, HF2.knightBreaths, 1.5, '#1A110C');
+      for (const x of [-28, 28]) shp(ctx, circ(x, -48, 1.6), M(dc, 'gold'), { d: 0, rim: 0.8, lw: 0.9, wo: 0 });
+      return;
+    case 'wolf':
+      shp(ctx, HF2.wolfEars, M(dc, 'furDark'), { d: 2.5, rim: 1.2, lw: 2 });
+      shp(ctx, HF2.wolfHood, M(dc, 'fur'), { d: 6, rim: 2, lw: 2.4 });
+      shp(ctx, HF2.wolfSnout, M(dc, 'furDark'), { d: 2, rim: 1, lw: 1.8 });
+      shp(ctx, HF2.wolfFangs, M(dc, 'bone'), { d: 1.2, rim: 0.8, lw: 1.5 });
+      return;
+    case 'oni':
+      shp(ctx, HF2.oniHorns, M(dc, 'gold'), { d: 3, rim: 1.4, lw: 2.2 });
+      visorGlow(dc, HF2.oniHoles, '#FACC15');
+      shp(ctx, HF2.oniMask, M(dc, 'crimsonSteel'), { d: 5, rim: 2, lw: 2.4, rule: 'evenodd' });
+      ink(ctx, HF2.oniLines, 1.4, INK_SOFT);
+      shp(ctx, HF2.oniTusks, M(dc, 'bone'), { d: 1.2, rim: 0.8, lw: 1.6 });
+      return;
+    case 'wizard':
+      shp(ctx, HF2.wizCone, M(dc, 'amethyst'), { d: 5, rim: 1.8, lw: 2.4 });
+      shp(ctx, HF2.wizBrim, M(dc, 'amethyst'), { d: 4, rim: 1.6, lw: 2.4 });
+      shp(ctx, HF2.wizBand, M(dc, 'gold'), { d: 1.5, rim: 1, lw: 1.6 });
+      shp(ctx, HF2.wizBuckle, M(dc, 'gemY'), { d: 1.2, rim: 0.8, lw: 1.4 });
+      return;
+    case 'sunCrown':
+      shp(ctx, HF2.sunCrown, M(dc, 'sunGold'), { d: 3, rim: 1.8, lw: 2.2 });
+      shp(ctx, circ(0, -50, 4.4), M(dc, 'gemR'), { d: 1.2, rim: 1, lw: 1.4 });
+      return;
+    case 'valkyrie':
+      shp(ctx, HF2.valkWings, M(dc, 'white'), { d: 3, rim: 1.6, lw: 2.2 });
+      shp(ctx, HF2.dome, M(dc, 'mithril'), { d: 6, rim: 2.2, lw: 2.4 });
+      shp(ctx, HF2.domeRim, M(dc, 'gold'), { d: 2, rim: 1.2, lw: 1.8 });
+      shp(ctx, circ(0, -52, 3.2), M(dc, 'gold'), { d: 1, rim: 0.8, lw: 1.2 });
+      return;
   }
 }
 function drawHeadFront(dc: DC, a: BruteAppearance, helmId: GearId | null, look: number) {
@@ -868,7 +986,7 @@ function drawHeadFront(dc: DC, a: BruteAppearance, helmId: GearId | null, look: 
   drawPaintFront(dc, a, hf);
   drawEyesFront(dc, look);
   drawBrowsNoseFront(dc);
-  const masked = !!hf && ['spartan', 'obsidian', 'dragon', 'spectre', 'mask', 'hoodShadow', 'hoodEclipse'].includes(hf);
+  const masked = !!hf && ['spartan', 'obsidian', 'dragon', 'spectre', 'mask', 'hoodShadow', 'hoodEclipse', 'knight', 'oni'].includes(hf);
   if (!masked) {
     drawBeardFront(dc, a);
     drawMouthFront(dc);

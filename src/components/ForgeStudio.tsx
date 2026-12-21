@@ -8,6 +8,7 @@ import {
   Dumbbell,
   Gem,
   Hammer,
+  Lock,
   Palette,
   PawPrint,
   RotateCcw,
@@ -32,8 +33,6 @@ import {
   OUTFIT_STYLES,
   PETS,
   SKIN_PALETTE,
-  STARTER_ORIGINS,
-  StarterOriginPreset,
   WAR_PAINT_STYLES,
   WEAPONS,
 } from '../game/catalog';
@@ -90,7 +89,6 @@ import {
 import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { getShowStatHints, setShowStatHints } from '../game/uiPrefs';
 import { Brute, BruteAppearance, BruteStats, GearId, WeaponId } from '../game/types';
-import { formatPseudo, formatPseudoLive } from '../game/pvpService';
 import { PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { ForgeCraftingPanel } from './ForgeCraftingPanel';
 import { TalentTreePanel } from './TalentTreePanel';
@@ -125,8 +123,6 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
   const [previewWeapon, setPreviewWeapon] = useState<WeaponId | null>(
     brute.favoriteWeapon ?? brute.weapons[0] ?? null
   );
-  const [nameInput, setNameInput] = useState(brute.name);
-  const [nameError, setNameError] = useState('');
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
   const [showStatHints, setShowStatHintsState] = useState<boolean>(() => getShowStatHints());
   const toggleStatHints = () => {
@@ -149,10 +145,6 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
   useEffect(() => {
     drawerScrollRef.current?.scrollTo({ top: 0 });
   }, [activeTab]);
-
-  useEffect(() => {
-    setNameInput(brute.name);
-  }, [brute.name]);
 
   useEffect(() => {
     if (!feedbackToast) return;
@@ -367,20 +359,6 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
     });
   };
 
-  const handleSaveName = (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = formatPseudo(nameInput);
-    if (cleaned.length < 2) {
-      setNameError('Minimum 2 caractères.');
-      return;
-    }
-    setNameInput(cleaned);
-    setNameError('');
-    soundEngine.playClick();
-    onUpdateBrute({ ...brute, name: cleaned });
-    setFeedbackToast(`Nom changé en ${cleaned}`);
-  };
-
   const handleEquipFavoriteWeapon = (weaponId: WeaponId) => {
     soundEngine.playWhoosh(false);
     setPreviewWeapon(weaponId);
@@ -437,38 +415,6 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
       equippedGear: { ...equippedGear, [def.slot]: gearId },
     });
     setFeedbackToast(`${def.name} renforcé en +${tier + 1} !`);
-  };
-
-  const handleApplyOrigin = (origin: StarterOriginPreset) => {
-    soundEngine.unlock();
-    soundEngine.playQuestClaim();
-    swingTimerRef.current = 0.52;
-    const isFreshBrute = brute.level === 1 && brute.wins === 0 && brute.losses === 0;
-    if (isFreshBrute) {
-      setPreviewWeapon(origin.weapon);
-      onUpdateBrute({
-        ...brute,
-        originId: origin.id,
-        archetype: origin.name,
-        stats: { ...origin.stats },
-        weapons: [origin.weapon, origin.secondaryWeapon],
-        favoriteWeapon: origin.weapon,
-        ownedGear: origin.starterShield ? [origin.starterShield] : [],
-        equippedGear: origin.starterShield ? { shield: origin.starterShield } : {},
-        skills: [origin.skill, origin.passiveSkill],
-        equippedSpells: [origin.skill],
-        appearance: { ...origin.appearance },
-      });
-      setFeedbackToast(`Classe ${origin.name} équipée (arme + passif) !`);
-    } else {
-      onUpdateBrute({
-        ...brute,
-        originId: origin.id,
-        archetype: origin.name,
-        appearance: { ...origin.appearance },
-      });
-      setFeedbackToast(`Classe ${origin.name} activée (passif mis à jour) !`);
-    }
   };
 
   const handleDrillMastery = () => {
@@ -588,9 +534,9 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
               {/* 5 Real Combat Classes & Active Passive */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-xs font-extrabold text-[#4A3525] flex items-center gap-1">
-                    <Sparkles className="w-3.5 h-3.5 text-[#D94126]" />
-                    <span>Classe de Combat &amp; Passif Permanent</span>
+                  <span className="text-xs font-extrabold text-[#4A3525] flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5 text-[#9A7B56]" />
+                    <span>Identité verrouillée (Pseudo &amp; Classe)</span>
                   </span>
                   {onRequestReset && (
                     <button
@@ -608,14 +554,16 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                   )}
                 </div>
 
-                {/* Active Class Passive Card */}
+                {/* Locked Identity & Active Class Passive Card */}
                 <div
                   data-testid="active-class-banner"
-                  className="rounded-xl bg-[#241A15] text-[#FAF1E2] border border-[#E6A229] px-3 py-2.5 space-y-1"
+                  className="rounded-xl bg-[#241A15] text-[#FAF1E2] border border-[#E6A229]/75 px-3 py-2.5 space-y-1.5"
                 >
                   <div className="flex flex-wrap items-center justify-between gap-1.5">
-                    <span className="font-display text-xs sm:text-sm font-extrabold text-[#FACC15]">
-                      {combatClass.name} · {combatClass.passiveName}
+                    <span className="font-display text-xs sm:text-sm font-extrabold text-[#FAF1E2] flex items-center gap-1.5">
+                      <span>{brute.name}</span>
+                      <span className="text-[#E6A229]">·</span>
+                      <span className="text-[#FACC15]">{combatClass.name}</span>
                     </span>
                     <span className="text-[10px] font-bold text-[#E6C79C]">
                       {equippedGear.shield
@@ -623,93 +571,33 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                         : `Mains libres (${NO_SHIELD_BONUS_LABEL})`}
                     </span>
                   </div>
-                  <p className="text-[11px] text-[#E6D5BE] leading-snug">{combatClass.passiveDesc}</p>
-                  <p className="text-[10px] text-[#CBB599]">
-                    {brute.level === 1 && brute.wins === 0 && brute.losses === 0
-                      ? 'Niveau 1 vierge : changer de classe change aussi vos stats, votre arme, bouclier et sorts de départ.'
-                      : 'Changer de classe bascule immédiatement votre passif de combat sans perdre votre progression.'}
+                  <p className="text-[11px] text-[#E6D5BE] leading-snug">
+                    <span className="font-bold text-[#FACC15]">{combatClass.passiveName} :</span> {combatClass.passiveDesc}
                   </p>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-1.5">
-                  {STARTER_ORIGINS.map((origin) => {
-                    const isActive = combatClass.id === origin.id;
-                    return (
-                      <button
-                        key={origin.id}
-                        type="button"
-                        data-testid={`origin-${origin.id}`}
-                        onClick={() => handleApplyOrigin(origin)}
-                        className={`rounded-xl p-2 border text-left transition-colors cursor-pointer flex flex-col justify-between gap-1 ${
-                          isActive
-                            ? 'bg-[#241A15] text-[#FAF1E2] border-[#E6A229]'
-                            : 'bg-[#FAF1E2] hover:bg-[#FFFDF8] text-[#1E130D] border-[#2A1C14]/25 hover:border-[#D94126]'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="font-display text-xs font-extrabold truncate">
-                            {origin.name}
-                          </span>
-                          <WeaponIconSvg weaponId={origin.weapon} size={18} />
-                        </div>
-                        <span
-                          className={`text-[10px] font-semibold leading-tight line-clamp-2 ${
-                            isActive ? 'text-[#E6C79C]' : 'text-[#6E5440]'
-                          }`}
-                        >
-                          {origin.role}
-                        </span>
-                      </button>
-                    );
-                  })}
+                  <p className="text-[10px] text-[#B8A188] flex items-center gap-1">
+                    <Lock className="w-3 h-3 shrink-0 text-[#C9A87C]" />
+                    <span>Le pseudo et la classe sont définitifs après la création. Personnalisez librement votre apparence ci-dessous.</span>
+                  </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <form onSubmit={handleSaveName} className="space-y-1">
-                  <label
-                    htmlFor="forge-name-input"
-                    className="block text-xs font-extrabold text-[#4A3525]"
-                  >
-                    Nom de la Brute
-                  </label>
-                  <div className="flex gap-1.5">
-                    <input
-                      id="forge-name-input"
-                      type="text"
-                      value={nameInput}
-                      onChange={(e) => setNameInput(formatPseudoLive(e.target.value))}
-                      maxLength={12}
-                      className="flex-1 min-w-0 min-h-[40px] rounded-xl bg-[#FFFDF8] border border-[#2A1C14] px-3 text-sm font-bold text-[#1E130D] focus:outline-none focus:ring-2 focus:ring-[#D94126]"
-                    />
+              <div>
+                <span className="block text-xs font-extrabold text-[#4A3525] mb-1">Carrure</span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {BUILD_OPTIONS.map((b) => (
                     <button
-                      type="submit"
-                      className="comic-btn min-h-[40px] px-3.5 rounded-xl bg-[#241A15] text-[#FAF1E2] font-display text-xs font-extrabold cursor-pointer"
+                      key={b.id}
+                      type="button"
+                      onClick={() => updateAppearance({ build: b.id })}
+                      className={`min-h-[40px] rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
+                        brute.appearance.build === b.id
+                          ? 'bg-[#D94126] text-white border-[#1E130D]'
+                          : 'bg-[#FAF1E2] text-[#241811] border-[#2A1C14]/30 hover:border-[#2A1C14]'
+                      }`}
                     >
-                      OK
+                      {b.label}
                     </button>
-                  </div>
-                  {nameError && <p className="text-xs font-bold text-[#B91C1C]">{nameError}</p>}
-                </form>
-
-                <div>
-                  <span className="block text-xs font-extrabold text-[#4A3525] mb-1">Carrure</span>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {BUILD_OPTIONS.map((b) => (
-                      <button
-                        key={b.id}
-                        type="button"
-                        onClick={() => updateAppearance({ build: b.id })}
-                        className={`min-h-[40px] rounded-xl text-xs font-extrabold border cursor-pointer transition-colors ${
-                          brute.appearance.build === b.id
-                            ? 'bg-[#D94126] text-white border-[#1E130D]'
-                            : 'bg-[#FAF1E2] text-[#241811] border-[#2A1C14]/30 hover:border-[#2A1C14]'
-                        }`}
-                      >
-                        {b.label}
-                      </button>
-                    ))}
-                  </div>
+                  ))}
                 </div>
               </div>
 

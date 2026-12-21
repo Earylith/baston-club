@@ -723,10 +723,10 @@ const HELM_TINT: Record<string, { main?: RawKey; alt?: RawKey; trim?: RawKey; ge
   heaume_warlord: { main: 'gold', trim: 'steel', gem: 'gemR', cloth: 'plumeP' },
   couronne_olympe: { main: 'gold', gem: 'gemB' },
   heaume_chevalier: { main: 'steel', trim: 'gold', cloth: 'plume' },
-  casque_loup: { main: 'fur', shade: 'furDark', trim: 'bone' },
+  casque_loup: { main: 'fur', shade: 'furDark', cloth: 'furDark', trim: 'bone' },
   masque_oni: { main: 'crimsonSteel', trim: 'gold' },
   chapeau_mage: { main: 'amethyst', trim: 'gold', gem: 'gemY' },
-  couronne_solaire: { main: 'sunGold', gem: 'gemR' },
+  couronne_solaire: { main: 'sunGold', trim: 'sunGold', gem: 'gemR' },
   casque_valkyrie: { main: 'mithril', trim: 'gold', cloth: 'white' },
 };
 const rawKey = (k: string): MatRaw => (k in RAW ? RAW[k as RawKey] : rawOf(k));

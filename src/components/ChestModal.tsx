@@ -12,7 +12,7 @@ import {
   Star,
 } from 'lucide-react';
 import { GEAR } from '../game/catalog';
-import { RARITY_META, WEAPON_QUALITY } from '../game/balance';
+import { getWeaponQualityInfo, RARITY_META } from '../game/balance';
 import { CHEST_TIERS } from '../game/dailyChest';
 import { soundEngine } from '../game/soundEngine';
 import { ChestReward, Rarity } from '../game/types';
@@ -1013,17 +1013,21 @@ export const ChestModal: React.FC<ChestModalProps> = ({
                                   ✦ RNG !
                                 </span>
                               )}
-                              {typeof reward.weaponQuality === 'number' && reward.weaponQuality > 0 && (
-                                <span
-                                  className="px-1.5 py-0.5 rounded text-[9px] font-extrabold leading-none"
-                                  style={{
-                                    backgroundColor: `${WEAPON_QUALITY[reward.weaponQuality].color}26`,
-                                    color: WEAPON_QUALITY[reward.weaponQuality].color,
-                                  }}
-                                >
-                                  {WEAPON_QUALITY[reward.weaponQuality].label}
-                                </span>
-                              )}
+                              {typeof reward.weaponQuality === 'number' && reward.weaponQuality !== 0 && (() => {
+                                const qInfo = getWeaponQualityInfo(reward.weaponQuality);
+                                const pct = Math.round((qInfo.mult - 1) * 100);
+                                return (
+                                  <span
+                                    className="px-1.5 py-0.5 rounded text-[9px] font-extrabold leading-none"
+                                    style={{
+                                      backgroundColor: pct < 0 ? 'rgba(168,162,158,0.22)' : `${qInfo.color}26`,
+                                      color: qInfo.color,
+                                    }}
+                                  >
+                                    {pct < 0 ? `☠ ${qInfo.label} ${pct}%` : `${reward.weaponQuality >= 4 ? '⚡ ' : ''}${qInfo.label} +${pct}%`}
+                                  </span>
+                                );
+                              })()}
                             </div>
                             <h3 className="font-display text-xs sm:text-sm font-extrabold text-[#FAF1E2] leading-snug mt-0.5">
                               {reward.title}

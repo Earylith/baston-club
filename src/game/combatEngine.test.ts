@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
   applyLevelUpChoice,
   computeEffectiveStats,
@@ -30,8 +32,13 @@ import {
   getMaxTrainingForLevel,
   getPowerMatchupLabel,
   getRemainingTrainingForLevel,
+  getWeaponQuality,
+  getWeaponQualityInfo,
+  getWeaponQualityMult,
   BASE_VITALITY,
   MAX_LEVEL,
+  MAX_WEAPON_QUALITY,
+  MIN_WEAPON_QUALITY,
   NO_SHIELD_BONUS,
   RARITY_META,
   VITALITY_MULT,
@@ -1968,4 +1975,74 @@ test('formatPseudo forbids ALL-CAPS and enforces only first letter uppercase (ma
   assert.equal(formatPseudo('  éaRyLiTh  '), 'Éarylith');
   assert.equal(formatPseudo('SUPERCALIFRAGILISTIC'), 'Supercalifra');
   assert.equal(formatPseudoLive('VALKOR'), 'Valkor');
+});
+
+test('every helm defined in head.ts HELMS is mapped in front.ts FRONT_HELM_FAM (thumbnails match equipped skins)', () => {
+  const headSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'game', 'ink', 'head.ts'), 'utf8');
+  const frontSrc = fs.readFileSync(path.join(process.cwd(), 'src', 'game', 'ink', 'front.ts'), 'utf8');
+  const helmsMatch = headSrc.match(/export const HELMS:[\s\S]*?^};/m);
+  const famMatch = frontSrc.match(/export const FRONT_HELM_FAM:[\s\S]*?^};/m);
+  assert.ok(helmsMatch && famMatch, 'HELMS and FRONT_HELM_FAM blocks must exist');
+  const headKeys = [...helmsMatch[0].matchAll(/^  ([a-z0-9_]+): \{/gm)].map((m) => m[1]);
+  const frontKeys = new Set([...famMatch[0].matchAll(/^  ([a-z0-9_]+): '/gm)].map((m) => m[1]));
+  assert.ok(headKeys.length >= 24, `Expected >= 24 helm models, got ${headKeys.length}`);
+  for (const k of headKeys) {
+    assert.ok(frontKeys.has(k), `Helm '${k}' from head.ts is missing in front.ts FRONT_HELM_FAM!`);
+  }
+});
+
+test('expanded weapon qualities (-2 Rouillée to +4 Divine) apply multipliers safely and roll across the full spectrum', () => {
+  const b = createStarterBrute('QualCheck', 777, 'gladiateur');
+  assert.equal(getWeaponQuality(b, 'epee_large'), 0);
+  assert.equal(getWeaponQualityMult(b, 'epee_large'), 1);
+
+  const rusty = applyLevelUpChoice(
+    { ...b, xp: getXpForNextLevel(1) },
+    {
+      id: 'test_rusty',
+      kind: 'arsenal',
+      title: 'Hache',
+      subtitle: 'Rouillée',
+      statDeltas: {},
+      weapon: 'hache',
+      quality: MIN_WEAPON_QUALITY,
+    }
+  );
+  assert.equal(getWeaponQuality(rusty, 'hache'), -2);
+  assert.equal(getWeaponQualityInfo(-2).label, 'Rouillée');
+  assert.ok(getWeaponQualityMult(rusty, 'hache') < 0.9, 'Rouillée must deal less than 90% base damage');
+
+  const divine = applyLevelUpChoice(
+    { ...rusty, xp: getXpForNextLevel(2) },
+    {
+      id: 'test_divine',
+      kind: 'arsenal',
+      title: 'Hache',
+      subtitle: 'Divine',
+      statDeltas: {},
+      weapon: 'hache',
+      quality: MAX_WEAPON_QUALITY,
+    }
+  );
+  assert.equal(getWeaponQuality(divine, 'hache'), 4);
+  assert.equal(getWeaponQualityInfo(4).label, 'Divine');
+  assert.ok(getWeaponQualityMult(divine, 'hache') >= 1.35, 'Divine must deal at least +35% base damage');
+});
+
+test('7-day daily streak escalates cleanly from Iron to Solar Legendary + bonus Shards and Fureur', () => {
+  const b = createStarterBrute('DailyHero', 313, 'archer');
+  const day7State = {
+    lastClaimDate: '2026-01-06',
+    streak: 6,
+    totalOpened: 6,
+    victoryWinsProgress: 0,
+    victoryChestsReady: 0,
+  };
+  const res = openDailyChest(b, day7State, 4242, '2026-01-07');
+  assert.ok(res, 'Day 7 daily chest should open');
+  assert.equal(res.isMythicDay, true);
+  assert.equal(res.chestRarity, 'legendaire');
+  assert.equal(res.bonusShards, 50);
+  assert.equal(res.bonusFureur, 5);
+  assert.ok((res.brute.shards ?? 0) >= 50, 'Day 7 must grant at least 50 bonus Shards');
 });

@@ -981,22 +981,25 @@ export default function App() {
     const result = openDailyChest(save.player, save.dailyChest);
     if (!result) return;
     soundEngine.playQuestClaim();
+    const now = Date.now();
+    setNowTick(now);
     setSave((prev) =>
       syncActiveSlot({
         ...prev,
         player: result.brute,
         dailyChest: result.state,
+        fureur: result.bonusFureur > 0 ? grantFureur(prev.fureur, result.bonusFureur, now) : prev.fureur,
       })
     );
     const cycleDay = ((result.state.streak - 1) % 7) + 1;
     setActiveChestReveal({
       openId: Date.now() + Math.random(),
       title: result.isMythicDay
-        ? 'Coffre Mythique · Jour 7'
-        : `Coffre Journalier · Jour ${cycleDay}/7`,
+        ? 'Coffre Solaire · Jour 7 (JACKPOT !)'
+        : `Série Quotidienne · Jour ${cycleDay}/7`,
       subtitle: result.isMythicDay
-        ? 'Série de 7 jours atteinte ! Butin Épique ou Légendaire garanti.'
-        : 'Butin quotidien de votre Brute — revenez demain pour monter votre série !',
+        ? '7 jours consécutifs ! Coffre Solaire Légendaire + 50 Éclats + 5 Fureur !'
+        : `Revenez demain (Jour ${(cycleDay % 7) + 1}/7) pour débloquer un coffre encore plus puissant !`,
       isMythic: result.isMythicDay,
       chestRarity: result.chestRarity,
       upgradedFrom: result.upgradedFrom,
@@ -1168,13 +1171,24 @@ export default function App() {
       soundEngine.playVictory();
       const now = Date.now();
       setNowTick(now);
-      setSave((prev) =>
-        syncActiveSlot({
+      setSave((prev) => {
+        const nextDailyChest = choice.bonusChestRarity
+          ? {
+              ...prev.dailyChest,
+              chestInventory: {
+                ...(prev.dailyChest.chestInventory ?? { commun: 0, peu_commun: 0, rare: 0, epique: 0, legendaire: 0 }),
+                [choice.bonusChestRarity]:
+                  (prev.dailyChest.chestInventory?.[choice.bonusChestRarity] ?? 0) + 1,
+              },
+            }
+          : prev.dailyChest;
+        return syncActiveSlot({
           ...prev,
           player: applyLevelUpChoice(prev.player, choice),
-          fureur: grantFureur(prev.fureur, FUREUR_CONFIG.levelUpBonus, now),
-        })
-      );
+          dailyChest: nextDailyChest,
+          fureur: grantFureur(prev.fureur, FUREUR_CONFIG.levelUpBonus + (choice.bonusFureur ?? 0), now),
+        });
+      });
       setLevelUpChoices(null);
       if (screen === 'battle') {
         setBattleSummary(null);

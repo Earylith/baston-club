@@ -427,13 +427,19 @@ export interface LevelUpChoice {
   pet?: PetId;
   gear?: GearId;
   talentId?: string;
-  /** butin : rareté de l'objet tiré, qualité de l'arme (0 à 3), trouvaille au-dessus de son niveau */
+  /** butin : rareté de l'objet tiré, qualité de l'arme (-2 Rouillée à 4 Divine), trouvaille au-dessus de son niveau */
   rarity?: Rarity;
   quality?: number;
   isFind?: boolean;
   /** arme déjà possédée : la qualité monte, ou des éclats si elle n'est pas meilleure */
   duplicate?: boolean;
   shards?: number;
+  /** bonus surprise de montée de niveau : coffre mystère, pré-forgeage d'équipement, or/fureur bonus */
+  gearUpgradeBonus?: number;
+  bonusChestRarity?: Rarity;
+  bonusGold?: number;
+  bonusFureur?: number;
+  isJackpot?: boolean;
 }
 
 export type Side = 'left' | 'right';

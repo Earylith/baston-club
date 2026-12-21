@@ -4,7 +4,9 @@ import {
   Check,
   ChevronDown,
   ChevronUp,
+  Clock,
   Crown,
+  Flame,
   Gift,
   Hammer,
   Plus,
@@ -47,9 +49,10 @@ import {
   canClaimDailyChest,
   CHEST_TIER_ORDER,
   CHEST_TIERS,
+  DAILY_STREAK_PLAN,
   getChestInventory,
   getChestPityProgress,
-  getDailyChestRarityForDay,
+  getDailyStreakDayPlan,
   getNextDailyStreak,
   VICTORY_CHEST_WINS_TARGET,
 } from '../game/dailyChest';
@@ -446,10 +449,42 @@ export const FighterCell: React.FC<FighterCellProps> = ({
     },
   ];
   const completedDays = dailyReady ? dailyChest.streak % 7 : ((dailyChest.streak - 1) % 7) + 1;
+  const todayPlan = getDailyStreakDayPlan(displayStreakDay);
+  const nextTomorrowDay = (displayStreakDay % 7) + 1;
+  const tomorrowPlan = getDailyStreakDayPlan(nextTomorrowDay);
+  const [selectedStreakDay, setSelectedStreakDay] = useState<number>(displayStreakDay);
+  const inspectedDayPlan = getDailyStreakDayPlan(selectedStreakDay);
+  const msUntilTomorrow = (() => {
+    const d = new Date(nowTick);
+    const nextMidnight = new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 0, 0, 0, 0);
+    return Math.max(0, nextMidnight.getTime() - nowTick);
+  })();
+  const resetHours = Math.floor(msUntilTomorrow / 3_600_000);
+  const resetMins = Math.floor((msUntilTomorrow % 3_600_000) / 60_000);
+  const resetCountdown = `${resetHours}h ${String(resetMins).padStart(2, '0')}m`;
   const [rosterOpen, setRosterOpen] = useState(false);
   const [guideTab, setGuideTab] = useState<'classes' | 'stats' | null>(null);
   const [copiedChallenge, setCopiedChallenge] = useState(false);
   const [challengeToast, setChallengeToast] = useState<string | null>(null);
+  const [claimedQuestToast, setClaimedQuestToast] = useState<{
+    title: string;
+    gold: number;
+    xp: number;
+    shards: number;
+  } | null>(null);
+
+  const handleClaimQuestWithFeedback = (q: (typeof availableQuests)[number]) => {
+    onClaimQuest(q.id);
+    setClaimedQuestToast({
+      title: q.title,
+      gold: q.rewardGold,
+      xp: q.rewardXp,
+      shards: q.rewardShards ?? 0,
+    });
+    window.setTimeout(() => {
+      setClaimedQuestToast((prev) => (prev?.title === q.title ? null : prev));
+    }, 4500);
+  };
 
   const handleShareChallenge = async () => {
     soundEngine.playClick();
@@ -659,6 +694,45 @@ export const FighterCell: React.FC<FighterCellProps> = ({
         </div>
       </header>
 
+      {/* Bannière rapide Défi Quotidien prêt (immanquable dès l'ouverture sur mobile et PC) */}
+      {dailyReady && (
+        <div
+          data-testid="daily-streak-hero-banner"
+          className="rounded-xl border border-[#FACC15]/75 bg-gradient-to-r from-[#2D1F0D] via-[#3A2610] to-[#261A10] px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-lg shadow-[#FACC15]/10 shrink-0"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className="w-9 h-9 rounded-lg flex items-center justify-center shrink-0 border"
+              style={{
+                backgroundColor: `${CHEST_TIERS[todayPlan.rarity].hex}26`,
+                borderColor: `${CHEST_TIERS[todayPlan.rarity].hex}99`,
+              }}
+            >
+              {displayStreakDay === 7 ? (
+                <Crown className="w-5 h-5 text-[#FACC15]" />
+              ) : (
+                <Gift className="w-5 h-5" style={{ color: CHEST_TIERS[todayPlan.rarity].glowHex }} />
+              )}
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs sm:text-sm font-extrabold text-[#FEF08A] leading-tight">
+                Défi Quotidien · Jour {displayStreakDay}/7 prêt !{' '}
+                <span style={{ color: CHEST_TIERS[todayPlan.rarity].glowHex }}>
+                  {CHEST_TIERS[todayPlan.rarity].name}
+                </span>
+              </p>
+              <p className="text-[11px] text-[#E6D5BE] leading-snug">
+                Revenez chaque jour (24h) pour grimper jusqu’au <strong className="text-[#FACC15]">Coffre Solaire Légendaire</strong> (Jour 7) !
+              </p>
+            </div>
+          </div>
+          <Btn kind="gold" size="sm" onClick={onOpenDailyChest} data-testid="open-daily-chest-banner-btn">
+            <Gift className="w-4 h-4" />
+            Ouvrir Jour {displayStreakDay}
+          </Btn>
+        </div>
+      )}
+
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(340px,1fr)] gap-3 lg:gap-4">
         {/* La scène et l'action principale */}
         <section className="min-h-0 flex flex-col gap-3">
@@ -713,6 +787,133 @@ export const FighterCell: React.FC<FighterCellProps> = ({
 
         {/* Fiche, récompenses, défis */}
         <section className="min-h-0 flex flex-col gap-3 lg:overflow-y-auto lg:pr-1">
+          {/* SÉRIE QUOTIDIENNE 7 JOURS — Carte héroïque mise en avant */}
+          <Panel
+            testId="daily-streak-road"
+            className={`p-4 shrink-0 border ${
+              dailyReady
+                ? 'border-[#FACC15]/75 bg-gradient-to-b from-[#2B1F12] to-[#201711] shadow-lg shadow-[#FACC15]/10'
+                : 'border-[#3B2C20]'
+            }`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Flame className="w-4 h-4 text-[#F97316] shrink-0" />
+                <h2 className="font-display text-sm font-extrabold text-[#FAF1E2] tracking-tight">
+                  Défi Quotidien · Route 7 Jours
+                </h2>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-full bg-[#18120E] border border-[#E8B54A]/45 px-2.5 py-0.5 text-[11px] font-mono-num font-extrabold text-[#FACC15]">
+                {dailyChest.streak > 0 ? `🔥 Série : ${dailyChest.streak} j` : 'Jour 1/7'}
+              </span>
+            </div>
+
+            <p className="mt-1.5 text-xs text-[#D6C2A5] leading-snug">
+              Connectez-vous <strong className="text-[#FEF08A]">1 fois toutes les 24h</strong> pour ouvrir un coffre de plus en plus puissant.{' '}
+              <span className="text-[#9A8670]">Jour 7 = Coffre Solaire Légendaire + 50 Éclats + 5 Fureur !</span>
+            </p>
+
+            {/* Grille des 7 jours cliquables */}
+            <div className="mt-3 grid grid-cols-7 gap-1" aria-label={`Série quotidienne : jour ${displayStreakDay} sur 7`}>
+              {DAILY_STREAK_PLAN.map((plan) => {
+                const tier = CHEST_TIERS[plan.rarity];
+                const done = plan.day <= completedDays;
+                const isToday = dailyReady && plan.day === displayStreakDay;
+                const isSelected = selectedStreakDay === plan.day;
+                const isDay7 = plan.day === 7;
+                return (
+                  <button
+                    key={plan.day}
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setSelectedStreakDay(plan.day);
+                    }}
+                    title={`Jour ${plan.day} : ${tier.name}${plan.bonusShards ? ` + ${plan.bonusShards} Éclats` : ''}${plan.bonusFureur ? ` + ${plan.bonusFureur} Fureur` : ''}`}
+                    className={`relative rounded-xl border px-1 py-2 flex flex-col items-center justify-between gap-1 transition-all cursor-pointer ${
+                      isToday
+                        ? 'bg-[#3A2810] border-[#FACC15] ring-2 ring-[#FACC15]/50 scale-[1.03]'
+                        : done
+                        ? 'bg-[#162319] border-[#4ADE80]/55'
+                        : isDay7
+                        ? 'bg-[#2C1F0E] border-[#FACC15]/60 hover:border-[#FACC15]'
+                        : isSelected
+                        ? 'bg-[#2A1F18] border-[#E8B54A]/70'
+                        : 'bg-[#18120E] border-[#33261D] hover:border-[#5A4535]'
+                    }`}
+                  >
+                    <span className="font-mono-num text-[10px] font-extrabold leading-none text-[#E6D5BE]">
+                      J{plan.day}
+                    </span>
+                    <span
+                      className="w-6 h-6 rounded-lg flex items-center justify-center"
+                      style={{ backgroundColor: `${tier.hex}26` }}
+                    >
+                      {done ? (
+                        <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
+                      ) : isDay7 ? (
+                        <Crown className="w-3.5 h-3.5 text-[#FACC15]" />
+                      ) : (
+                        <Gift className="w-3.5 h-3.5" style={{ color: tier.glowHex }} />
+                      )}
+                    </span>
+                    <span
+                      className="text-[8.5px] font-extrabold leading-tight text-center truncate w-full"
+                      style={{ color: done ? '#86EFAC' : tier.glowHex }}
+                    >
+                      {isDay7 ? 'SOLAIRE' : plan.bonusFureur > 0 ? `+${plan.bonusFureur} Fur.` : tier.shortName}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Détail du jour sélectionné */}
+            <div className="mt-2.5 rounded-lg bg-[#18120E] border border-[#33261D] px-2.5 py-2 flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+              <span className="font-bold text-[#F3E9D8]">
+                Jour {inspectedDayPlan.day} :{' '}
+                <span style={{ color: CHEST_TIERS[inspectedDayPlan.rarity].glowHex }}>
+                  {CHEST_TIERS[inspectedDayPlan.rarity].name}
+                </span>
+              </span>
+              <span className="font-mono-num font-bold text-[#A8957D]">
+                {inspectedDayPlan.bonusShards > 0 && (
+                  <span className="text-[#7DD3FC]">+{inspectedDayPlan.bonusShards} Éclats</span>
+                )}
+                {inspectedDayPlan.bonusShards > 0 && inspectedDayPlan.bonusFureur > 0 && ' · '}
+                {inspectedDayPlan.bonusFureur > 0 && (
+                  <span className="text-[#FB923C]">+{inspectedDayPlan.bonusFureur} Fureur</span>
+                )}
+                {inspectedDayPlan.bonusShards === 0 && inspectedDayPlan.bonusFureur === 0 && 'Coffre quotidien'}
+              </span>
+            </div>
+
+            {/* Bouton d'action ou compte à rebours jusqu'à demain */}
+            <div className="mt-3">
+              {dailyReady ? (
+                <Btn kind="gold" size="md" block onClick={onOpenDailyChest} data-testid="open-daily-chest-btn">
+                  <Gift className="w-4 h-4" />
+                  Réclamer Jour {displayStreakDay} · {CHEST_TIERS[todayPlan.rarity].shortName}
+                  {todayPlan.bonusFureur > 0 ? ` (+${todayPlan.bonusFureur} Fureur)` : todayPlan.bonusShards > 0 ? ` (+${todayPlan.bonusShards} Écl.)` : ''}
+                </Btn>
+              ) : (
+                <div
+                  data-testid="daily-chest-claimed"
+                  className="rounded-xl bg-[#142318] border border-[#4ADE80]/45 px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <span className="font-bold text-[#4ADE80] flex items-center gap-1.5">
+                    <Check className="w-4 h-4 shrink-0" />
+                    Jour {displayStreakDay} réclamé !
+                  </span>
+                  <span className="font-mono-num text-[11px] font-semibold text-[#D6C2A5] flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5 text-[#E8B54A]" />
+                    Jour {nextTomorrowDay} ({CHEST_TIERS[tomorrowPlan.rarity].shortName}) dans {resetCountdown}
+                  </span>
+                </div>
+              )}
+            </div>
+          </Panel>
+
           <Panel className="p-4 shrink-0" testId="cell-stats">
             <PanelTitle
               right={
@@ -866,56 +1067,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
           </Panel>
 
           <Panel className="p-4 shrink-0">
-            <PanelTitle>Récompenses</PanelTitle>
-            <div className="mt-3 flex items-center gap-3">
-              <Gift className="w-5 h-5 text-[#E8B54A] shrink-0" />
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-baseline justify-between gap-1">
-                  <p className="text-sm font-semibold text-[#F3E9D8]">Défi quotidien · 24h</p>
-                  <span
-                    className="text-[11px] font-bold"
-                    style={{ color: CHEST_TIERS[getDailyChestRarityForDay(displayStreakDay)].glowHex }}
-                  >
-                    J{displayStreakDay} · {CHEST_TIERS[getDailyChestRarityForDay(displayStreakDay)].name}
-                  </span>
-                </div>
-                <div className="mt-1.5 grid grid-cols-7 gap-1" aria-label={`Série : jour ${displayStreakDay} sur 7`}>
-                  {[1, 2, 3, 4, 5, 6, 7].map((d) => {
-                    const dayRarity = getDailyChestRarityForDay(d);
-                    const tierColor = CHEST_TIERS[dayRarity].hex;
-                    const done = d <= completedDays;
-                    const current = dailyReady && d === displayStreakDay;
-                    return (
-                      <div
-                        key={d}
-                        title={`Jour ${d} : ${CHEST_TIERS[dayRarity].name}`}
-                        className="flex flex-col items-center gap-0.5"
-                      >
-                        <span
-                          className="h-2 w-full rounded-full transition-all"
-                          style={{
-                            backgroundColor: done || current ? tierColor : '#33261D',
-                            opacity: done || current ? 1 : 0.45,
-                            boxShadow: current ? `0 0 6px ${tierColor}` : undefined,
-                          }}
-                        />
-                        <span className="font-mono-num text-[9px] font-bold text-[#9A8670]">J{d}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-              {dailyReady ? (
-                <Btn kind="gold" size="sm" onClick={onOpenDailyChest} data-testid="open-daily-chest-btn">
-                  Ouvrir · J{displayStreakDay}
-                </Btn>
-              ) : (
-                <span data-testid="daily-chest-claimed" className="text-xs text-[#4ADE80] font-semibold whitespace-nowrap flex items-center gap-1">
-                  <Check className="w-3.5 h-3.5" />
-                  Demain
-                </span>
-              )}
-            </div>
+            <PanelTitle>Coffres &amp; Butin</PanelTitle>
             <div className="mt-3 flex items-center gap-3">
               <Trophy className="w-5 h-5 text-[#E8B54A] shrink-0" />
               <div className="min-w-0 flex-1">
@@ -993,6 +1145,43 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             <p className="mt-1 text-xs text-[#6B5A48]">
               {nextLeague ? `Prochaine ligue : ${nextLeague.name}, niveau ${nextLeague.minLevel}` : 'Ligue maximale atteinte'}
             </p>
+            {claimedQuestToast && (
+              <div
+                role="status"
+                data-testid="quest-claimed-toast"
+                className="mt-2.5 rounded-xl border border-[#4ADE80]/70 bg-[#14261B] px-3 py-2.5 shadow-lg animate-pop"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-[#4ADE80] flex items-center gap-1.5">
+                    <Trophy className="w-3.5 h-3.5 shrink-0" />
+                    Défi réclamé : {claimedQuestToast.title}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setClaimedQuestToast(null)}
+                    aria-label="Fermer"
+                    className="text-[#86EFAC] hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <div className="mt-1.5 flex flex-wrap items-center gap-2 text-xs font-mono-num font-extrabold">
+                  <span className="rounded-md bg-[#E8B54A]/20 border border-[#E8B54A]/45 px-2 py-0.5 text-[#FACC15]">
+                    +{claimedQuestToast.gold} Or
+                  </span>
+                  {claimedQuestToast.xp > 0 && (
+                    <span className="rounded-md bg-[#4ADE80]/20 border border-[#4ADE80]/45 px-2 py-0.5 text-[#86EFAC]">
+                      +{claimedQuestToast.xp} XP
+                    </span>
+                  )}
+                  {claimedQuestToast.shards > 0 && (
+                    <span className="rounded-md bg-[#38BDF8]/20 border border-[#38BDF8]/45 px-2 py-0.5 text-[#7DD3FC]">
+                      +{claimedQuestToast.shards} Éclats
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="mt-2.5 flex flex-wrap gap-1.5" role="tablist" aria-label="Filtrer les défis">
               {(
                 [
@@ -1084,6 +1273,21 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                           </span>
                         </div>
                         <p className="text-xs text-[#9A8670] leading-snug mt-0.5">{q.description}</p>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num font-bold">
+                          <span className="rounded bg-[#E8B54A]/15 px-1.5 py-0.5 text-[#FACC15]">
+                            +{q.rewardGold} Or
+                          </span>
+                          {q.rewardXp > 0 && (
+                            <span className="rounded bg-[#4ADE80]/15 px-1.5 py-0.5 text-[#86EFAC]">
+                              +{q.rewardXp} XP
+                            </span>
+                          )}
+                          {q.rewardShards ? (
+                            <span className="rounded bg-[#38BDF8]/15 px-1.5 py-0.5 text-[#7DD3FC]">
+                              +{q.rewardShards} Éclats
+                            </span>
+                          ) : null}
+                        </div>
                         <div className="mt-1.5 h-1 rounded-full bg-[#33261D] overflow-hidden">
                           <div
                             className="h-full rounded-full"
@@ -1094,17 +1298,10 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                           />
                         </div>
                       </div>
-                      {claimable ? (
-                        <Btn kind="gold" size="sm" onClick={() => onClaimQuest(q.id)}>
+                      {claimable && (
+                        <Btn kind="gold" size="sm" onClick={() => handleClaimQuestWithFeedback(q)}>
                           Réclamer
                         </Btn>
-                      ) : (
-                        <div className="text-right shrink-0 leading-tight">
-                          <div className="text-xs font-mono-num text-[#E8B54A]">+{q.rewardGold} or</div>
-                          {q.rewardShards ? (
-                            <div className="text-[11px] font-mono-num text-[#7DD3FC]">+{q.rewardShards} écl.</div>
-                          ) : null}
-                        </div>
                       )}
                     </div>
                   );

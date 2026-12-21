@@ -13,8 +13,9 @@ import {
   COMBAT_CAPS,
   getBruteCombatClass,
   getItemMinLevel,
+  getWeaponQualityInfo,
   MAX_WEAPON_QUALITY,
-  WEAPON_QUALITY,
+  MIN_WEAPON_QUALITY,
 } from './balance';
 import { createRng, hashString } from './bruteGenerator';
 import {
@@ -48,20 +49,39 @@ export function getChestPityProgress(state: DailyChestState): {
   };
 }
 
-/** Progression croissante sur 7 jours consécutifs (toutes les 24h) : Commun -> Légendaire ! */
-export const DAILY_STREAK_RARITIES: readonly Rarity[] = [
-  'commun',
-  'peu_commun',
-  'peu_commun',
-  'rare',
-  'rare',
-  'epique',
-  'legendaire',
+export interface DailyStreakDayPlan {
+  day: number;
+  rarity: Rarity;
+  bonusShards: number;
+  bonusFureur: number;
+  tagline: string;
+}
+
+/**
+ * Feuille de route de la Série Quotidienne sur 7 jours consécutifs (toutes les 24h) :
+ * Chaque jour débloque un coffre plus puissant + des bonus d'Éclats et de Fureur,
+ * jusqu'au Coffre Solaire LÉGENDAIRE du Jour 7 !
+ */
+export const DAILY_STREAK_PLAN: readonly DailyStreakDayPlan[] = [
+  { day: 1, rarity: 'commun', bonusShards: 0, bonusFureur: 0, tagline: 'Coffre de Fer' },
+  { day: 2, rarity: 'peu_commun', bonusShards: 6, bonusFureur: 0, tagline: 'Vert + 6 Éclats' },
+  { day: 3, rarity: 'peu_commun', bonusShards: 12, bonusFureur: 2, tagline: 'Vert + 2 Fureur' },
+  { day: 4, rarity: 'rare', bonusShards: 16, bonusFureur: 0, tagline: 'Bleu + 16 Éclats' },
+  { day: 5, rarity: 'rare', bonusShards: 22, bonusFureur: 3, tagline: 'Bleu + 3 Fureur' },
+  { day: 6, rarity: 'epique', bonusShards: 34, bonusFureur: 3, tagline: 'Épique + 3 Fureur' },
+  { day: 7, rarity: 'legendaire', bonusShards: 50, bonusFureur: 5, tagline: 'SOLAIRE + 5 Fureur' },
 ];
 
-export function getDailyChestRarityForDay(dayInCycle: number): Rarity {
+/** Progression croissante sur 7 jours consécutifs (toutes les 24h) : Commun -> Légendaire ! */
+export const DAILY_STREAK_RARITIES: readonly Rarity[] = DAILY_STREAK_PLAN.map((p) => p.rarity);
+
+export function getDailyStreakDayPlan(dayInCycle: number): DailyStreakDayPlan {
   const idx = Math.max(0, Math.min(6, (((dayInCycle - 1) % 7) + 7) % 7));
-  return DAILY_STREAK_RARITIES[idx];
+  return DAILY_STREAK_PLAN[idx];
+}
+
+export function getDailyChestRarityForDay(dayInCycle: number): Rarity {
+  return getDailyStreakDayPlan(dayInCycle).rarity;
 }
 
 export interface ChestTierDef {
@@ -99,13 +119,17 @@ export const CHEST_DROP_RATES: Record<Rarity, Record<Rarity, number>> = {
   legendaire: { commun: 0, peu_commun: 0, rare: 0, epique: 28, legendaire: 72 },
 };
 
-/** Poids de qualité d'arme (Normale / Supérieure / Exceptionnelle / Mythique) selon la rareté tirée. */
-export const DROP_QUALITY_WEIGHTS: Record<Rarity, readonly [number, number, number, number]> = {
-  commun: [68, 24, 7, 1],
-  peu_commun: [64, 26, 8, 2],
-  rare: [56, 28, 13, 3],
-  epique: [46, 32, 17, 5],
-  legendaire: [34, 34, 23, 9],
+/**
+ * Poids de qualité d'arme (-2 Rouillée, -1 Émoussée, 0 Normale, 1 Supérieure, 2 Exceptionnelle, 3 Mythique, 4 Divine)
+ * selon la rareté tirée : les petits coffres peuvent sortir une arme rouillée ou un miracle Divin !
+ */
+export const DROP_QUALITY_IDS = [-2, -1, 0, 1, 2, 3, 4] as const;
+export const DROP_QUALITY_WEIGHTS: Record<Rarity, readonly [number, number, number, number, number, number, number]> = {
+  commun: [16, 20, 38, 17, 6.5, 2, 0.5],
+  peu_commun: [8, 15, 38, 25, 10, 3, 1],
+  rare: [3, 8, 33, 30, 18, 6, 2],
+  epique: [0, 3, 22, 33, 25, 12, 5],
+  legendaire: [0, 0, 12, 30, 30, 19, 9],
 };
 
 /** Tire la rareté d'une carte selon la table pondérée du coffre. */
@@ -120,21 +144,21 @@ export function rollCardRarity(chestRarity: Rarity, rng: () => number): Rarity {
   return chestRarity;
 }
 
-/** Tire la qualité aléatoire d'une arme droppée (0 Normale -> 3 Mythique). */
+/** Tire la qualité aléatoire d'une arme droppée (-2 Rouillée -> 4 Divine). */
 export function rollWeaponQualityForDrop(rng: () => number, rarity: Rarity, bonusStep = 0): number {
   const weights = DROP_QUALITY_WEIGHTS[rarity];
-  const total = weights[0] + weights[1] + weights[2] + weights[3];
+  const total = weights.reduce((a, b) => a + b, 0);
   const roll = rng() * total;
   let acc = 0;
   let q = 0;
   for (let i = 0; i < weights.length; i++) {
     acc += weights[i];
     if (roll < acc) {
-      q = i;
+      q = DROP_QUALITY_IDS[i];
       break;
     }
   }
-  return Math.min(MAX_WEAPON_QUALITY, q + bonusStep);
+  return Math.max(MIN_WEAPON_QUALITY, Math.min(MAX_WEAPON_QUALITY, q + bonusStep));
 }
 
 const RARITY_RANK: Record<Rarity, number> = {
@@ -484,8 +508,14 @@ function rollLootCard(
     const w = pickedWeapon.item;
     const bonusQuality = pickedWeapon.steppedDown && RARITY_RANK[rolledRarity] >= 3 ? 1 : 0;
     const quality = rollWeaponQualityForDrop(rng, w.rarity, bonusQuality);
-    const qInfo = WEAPON_QUALITY[quality];
-    const qualityLabel = quality > 0 ? ` · Qualité ${qInfo.label} (+${Math.round((qInfo.mult - 1) * 100)} %)` : '';
+    const qInfo = getWeaponQualityInfo(quality);
+    const pct = Math.round((qInfo.mult - 1) * 100);
+    const qualityLabel =
+      pct > 0
+        ? ` · Qualité ${qInfo.label} (+${pct} %)`
+        : pct < 0
+        ? ` · Qualité ${qInfo.label} (${pct} %)`
+        : '';
     return {
       updatedBrute: {
         ...brute,
@@ -774,35 +804,62 @@ export function openDailyChest(
   chestRarity: Rarity;
   upgradedFrom?: Rarity;
   pityTriggered?: boolean;
+  bonusFureur: number;
+  bonusShards: number;
 } | null {
   if (!canClaimDailyChest(state, todayKey)) return null;
 
   const nextStreak = getNextDailyStreak(state, todayKey);
   const cycleDay = ((nextStreak - 1) % 7) + 1;
   const isMythicDay = cycleDay === 7;
+  const dayPlan = getDailyStreakDayPlan(cycleDay);
   const seed =
     seedOverride ?? hashString(`${brute.id}_daily_${todayKey}_${state.totalOpened}`);
 
   // Coffre de plus en plus fort chaque jour consécutif (J1 Fer -> J2-3 Vert -> J4-5 Bleu -> J6 Épique -> J7 Légendaire)
-  const guaranteedRarity = getDailyChestRarityForDay(cycleDay);
+  const guaranteedRarity = dayPlan.rarity;
   const res = openColoredChest(brute, state, guaranteedRarity, {
     consumeFromInventory: false,
     seedOverride: seed,
   });
   if (!res) return null;
 
+  const nextBrute: Brute = {
+    ...res.brute,
+    shards: (res.brute.shards ?? 0) + dayPlan.bonusShards,
+  };
+  const nextRewards = [...res.rewards];
+  if (dayPlan.bonusShards > 0 || dayPlan.bonusFureur > 0) {
+    const parts: string[] = [];
+    if (dayPlan.bonusShards > 0) parts.push(`+${dayPlan.bonusShards} Éclats`);
+    if (dayPlan.bonusFureur > 0) parts.push(`+${dayPlan.bonusFureur} Fureur`);
+    nextRewards.push({
+      id: `daily_streak_bonus_${cycleDay}_${seed}`,
+      kind: 'gold_stat',
+      title: `Bonus Série J${cycleDay} : ${parts.join(' & ')}`,
+      subtitle: isMythicDay
+        ? 'Récompense ultime des 7 jours consécutifs !'
+        : `Fidélité ${cycleDay}/7 — revenez demain pour débloquer encore plus gros !`,
+      rarity: isMythicDay ? 'legendaire' : cycleDay >= 5 ? 'epique' : 'rare',
+      accentColor: isMythicDay ? '#FACC15' : '#38BDF8',
+      isLuckyRoll: isMythicDay,
+    });
+  }
+
   return {
-    brute: res.brute,
+    brute: nextBrute,
     state: {
       ...res.state,
       lastClaimDate: todayKey,
       streak: nextStreak,
     },
-    rewards: res.rewards,
+    rewards: nextRewards,
     isMythicDay,
     chestRarity: res.chestRarity,
     upgradedFrom: res.upgradedFrom,
     pityTriggered: res.pityTriggered,
+    bonusFureur: dayPlan.bonusFureur,
+    bonusShards: dayPlan.bonusShards,
   };
 }
 

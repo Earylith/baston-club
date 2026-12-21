@@ -16,8 +16,8 @@ import {
   getItemMinLevel,
   getScaledGearStats,
   getWeaponQuality,
+  getWeaponQualityInfo,
   RARITY_META,
-  WEAPON_QUALITY,
 } from '../game/balance';
 import { computeEffectiveStats } from '../game/bruteGenerator';
 import { GEAR, PETS, SKILLS, WEAPONS } from '../game/catalog';
@@ -318,7 +318,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
     const rMeta = RARITY_META[weapon.rarity];
     const upg = fighter.weaponUpgrades?.[weapon.id] ?? 0;
     const q = getWeaponQuality(fighter, weapon.id);
-    const qMeta = WEAPON_QUALITY[q];
+    const qMeta = getWeaponQualityInfo(q);
     const tags = weaponSpecialTags(weapon.id);
     const viewerWeaponId =
       !isSelf && viewerBrute ? viewerBrute.favoriteWeapon ?? viewerBrute.weapons[0] ?? null : null;

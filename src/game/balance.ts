@@ -111,23 +111,44 @@ export function getSpellLevelGrowth(level: number): number {
 }
 
 /**
- * Qualité d'une arme trouvée (carte Arsenal, butin de champion) : la même arme peut sortir
- * meilleure que la normale. Le bonus s'applique aux dégâts de l'arme.
+ * Qualité d'une arme trouvée (montée de niveau, coffres, butin de champion) :
+ * une arme peut tomber rouillée/usée (malus) comme mythique ou divine (gros bonus) !
+ * ID 0 reste « Normale » (×1.00) pour rester 100 % compatible avec les sauvegardes existantes.
  */
-export const WEAPON_QUALITY = [
-  { id: 0, label: 'Normale', mult: 1, weight: 62, color: '#A8A29E' },
-  { id: 1, label: 'Supérieure', mult: 1.07, weight: 26, color: '#22C55E' },
-  { id: 2, label: 'Exceptionnelle', mult: 1.14, weight: 10, color: '#38BDF8' },
-  { id: 3, label: 'Mythique', mult: 1.22, weight: 2, color: '#FACC15' },
-] as const;
-export const MAX_WEAPON_QUALITY = WEAPON_QUALITY.length - 1;
+export interface WeaponQualityDef {
+  id: number;
+  label: string;
+  mult: number;
+  weight: number;
+  color: string;
+  tierTag: 'bad' | 'neutral' | 'good' | 'epic' | 'divine';
+}
+
+export const WEAPON_QUALITY_ALL: readonly WeaponQualityDef[] = [
+  { id: -2, label: 'Rouillée', mult: 0.84, weight: 10, color: '#A8A29E', tierTag: 'bad' },
+  { id: -1, label: 'Émoussée', mult: 0.92, weight: 16, color: '#D6D3D1', tierTag: 'bad' },
+  { id: 0, label: 'Normale', mult: 1, weight: 34, color: '#E7E5E4', tierTag: 'neutral' },
+  { id: 1, label: 'Supérieure', mult: 1.08, weight: 22, color: '#22C55E', tierTag: 'good' },
+  { id: 2, label: 'Exceptionnelle', mult: 1.16, weight: 11, color: '#38BDF8', tierTag: 'good' },
+  { id: 3, label: 'Mythique', mult: 1.25, weight: 5, color: '#FACC15', tierTag: 'epic' },
+  { id: 4, label: 'Divine', mult: 1.35, weight: 2, color: '#F43F5E', tierTag: 'divine' },
+];
+
+export const WEAPON_QUALITY = WEAPON_QUALITY_ALL.filter((q) => q.id >= 0);
+export const MIN_WEAPON_QUALITY = -2;
+export const MAX_WEAPON_QUALITY = 4;
+
+export function getWeaponQualityInfo(quality = 0): WeaponQualityDef {
+  const clamped = Math.max(MIN_WEAPON_QUALITY, Math.min(MAX_WEAPON_QUALITY, Math.round(quality)));
+  return WEAPON_QUALITY_ALL.find((q) => q.id === clamped) ?? WEAPON_QUALITY_ALL[2];
+}
 
 export function getWeaponQuality(brute: Pick<Brute, 'weaponQuality'>, weaponId: WeaponId | null | undefined): number {
   if (!weaponId) return 0;
-  return Math.max(0, Math.min(MAX_WEAPON_QUALITY, brute.weaponQuality?.[weaponId] ?? 0));
+  return Math.max(MIN_WEAPON_QUALITY, Math.min(MAX_WEAPON_QUALITY, brute.weaponQuality?.[weaponId] ?? 0));
 }
 export function getWeaponQualityMult(brute: Pick<Brute, 'weaponQuality'>, weaponId: WeaponId | null | undefined): number {
-  return WEAPON_QUALITY[getWeaponQuality(brute, weaponId)].mult;
+  return getWeaponQualityInfo(getWeaponQuality(brute, weaponId)).mult;
 }
 
 /**

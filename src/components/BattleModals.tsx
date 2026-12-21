@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Award, Music, Play, RefreshCw, RotateCcw, Sparkles, Swords, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Award, Gift, Music, Play, RefreshCw, RotateCcw, Sparkles, Swords, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
 import { GEAR, PETS, SKILLS, WEAPONS } from '../game/catalog';
 import { getBruteCombatClass, getItemMinLevel, MAX_LEVEL, RARITY_META } from '../game/balance';
 import {
@@ -387,6 +387,8 @@ const ArsenalCard: React.FC<{
   const gear = choice.gear ? GEAR[choice.gear] : null;
   const skill = choice.skill ? SKILLS[choice.skill] : null;
   const pet = choice.pet ? PETS[choice.pet] : null;
+  const isMysteryChest = Boolean(choice.bonusChestRarity);
+  const isTreasure = Boolean(choice.bonusGold || choice.bonusFureur) && !weapon && !gear && !skill && !pet && !isMysteryChest;
   const kind = weapon
     ? choice.duplicate
       ? 'Arme améliorée'
@@ -395,14 +397,19 @@ const ArsenalCard: React.FC<{
       ? slotLabel(gear.slot, classId, gear)
       : pet
         ? 'Compagnon'
-        : skill?.kind === 'active'
-          ? classId === 'arcaniste'
-            ? 'Sort'
-            : 'Technique'
-          : 'Passif';
+        : isMysteryChest
+          ? 'Coffre Mystère'
+          : isTreasure
+            ? 'Trésor Surprise'
+            : skill?.kind === 'active'
+              ? classId === 'arcaniste'
+                ? 'Sort'
+                : 'Technique'
+              : 'Passif';
   const quality = weapon ? qualityLabel(choice.quality ?? 0) : null;
   const itemLevel = weapon ? getItemMinLevel(weapon) : gear ? getItemMinLevel(gear) : 0;
   const set = gear ? getGearSetForItem(gear.id) : null;
+  const gearBonusTier = choice.gearUpgradeBonus ?? 0;
 
   return (
     <div className="flip-card" data-testid="levelup-arsenal" data-revealed={revealed ? 'true' : 'false'}>
@@ -424,10 +431,15 @@ const ArsenalCard: React.FC<{
           </span>
           <span className="flex flex-col gap-2 p-3.5 flex-1">
             <span className="flex items-center gap-3">
-              <span className="w-12 h-12 rounded-xl bg-[#E8D2AC] border border-[#2A1C14] flex items-center justify-center shrink-0">
+              <span
+                className="w-12 h-12 rounded-xl border border-[#2A1C14] flex items-center justify-center shrink-0"
+                style={{ backgroundColor: isMysteryChest || isTreasure ? `${meta.hex}33` : '#E8D2AC' }}
+              >
                 {weapon && <WeaponIconSvg weaponId={weapon.id} size={34} />}
                 {gear && <GearIconSvg slot={gear.slot} gearId={gear.id} size={34} />}
                 {pet && <PetIconSvg petId={pet.id} size={34} />}
+                {isMysteryChest && <Gift className="w-6 h-6 text-[#7C2D12]" />}
+                {isTreasure && <Trophy className="w-6 h-6 text-[#B45309]" />}
                 {skill &&
                   (skill.kind === 'active' ? (
                     <Zap className="w-6 h-6 text-[#7C2D12]" />
@@ -448,21 +460,41 @@ const ArsenalCard: React.FC<{
                   </span>
                 )}
                 {gear && set && <span className="block text-xs font-bold text-[#7C2D12]">{set.name}</span>}
+                {isTreasure && (
+                  <span className="block font-mono-num text-xs font-bold text-[#15803D]">
+                    +{choice.bonusGold ?? 0} Or · +{choice.shards ?? 0} Éclats · +{choice.bonusFureur ?? 0} Fureur
+                  </span>
+                )}
+                {isMysteryChest && (
+                  <span className="block font-mono-num text-xs font-bold text-[#7C2D12]">
+                    +1 Coffre en réserve{choice.shards ? ` · +${choice.shards} Éclats` : ''}
+                  </span>
+                )}
               </span>
             </span>
 
-            {quality && (choice.quality ?? 0) > 0 && (
+            {quality && (choice.quality ?? 0) !== 0 && (
               <span
-                className="self-start rounded-md border border-[#1E130D] px-2 py-0.5 text-[11px] font-extrabold text-[#1E130D]"
-                style={{ backgroundColor: quality.color }}
+                className="self-start rounded-md border border-[#1E130D] px-2 py-0.5 text-[11px] font-extrabold"
+                style={{
+                  backgroundColor: quality.isBad ? '#3F352E' : quality.color,
+                  color: quality.isBad ? '#F5E6D3' : '#1E130D',
+                }}
               >
+                {quality.isBad ? '☠ ' : (choice.quality ?? 0) >= 4 ? '⚡ ' : (choice.quality ?? 0) === 3 ? '★ ' : ''}
                 Qualité {quality.label} · {quality.bonus}
+              </span>
+            )}
+
+            {gear && gearBonusTier > 0 && (
+              <span className="self-start rounded-md border border-[#1E130D] bg-[#FACC15] px-2 py-0.5 text-[11px] font-extrabold text-[#1E130D]">
+                {gearBonusTier >= 2 ? '🔥 Déjà forgé +2 !' : '⚡ Déjà forgé +1 !'}
               </span>
             )}
 
             {gear && (
               <span className="font-mono-num text-xs font-bold text-[#15803D] leading-relaxed">
-                {describeGearBonuses(gear, 0, classId).join(' · ')}
+                {describeGearBonuses(gear, gearBonusTier, classId).join(' · ')}
               </span>
             )}
 
@@ -475,9 +507,15 @@ const ArsenalCard: React.FC<{
             )}
           </span>
 
-          {choice.isFind && revealed && (
-            <span className="stamp-in absolute right-2.5 bottom-2.5 rounded-md border border-[#B9321A] px-2 py-0.5 font-display text-xs font-extrabold text-[#B9321A] bg-[#FAF1E2]">
-              TROUVAILLE
+          {(choice.isFind || choice.isJackpot) && revealed && (
+            <span
+              className="stamp-in absolute right-2.5 bottom-2.5 rounded-md border px-2 py-0.5 font-display text-xs font-extrabold bg-[#FAF1E2]"
+              style={{
+                borderColor: choice.isJackpot ? '#B45309' : '#B9321A',
+                color: choice.isJackpot ? '#B45309' : '#B9321A',
+              }}
+            >
+              {choice.isJackpot ? 'JACKPOT !' : 'TROUVAILLE'}
             </span>
           )}
         </button>

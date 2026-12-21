@@ -1,4 +1,4 @@
-import { getScaledGearStats, WEAPON_QUALITY } from './balance';
+import { getScaledGearStats, getWeaponQualityInfo } from './balance';
 import { CLASS_OFFHAND, OFFHAND_LABEL } from './classContent';
 import { RESOURCE_META, resourceKindOf } from './spells';
 import { BuildClassId, GearDef, GearSlot, WeaponDef } from './types';
@@ -54,13 +54,21 @@ export function describeGearBonuses(g: GearDef, tier = 0, classId?: BuildClassId
 
 /** Dégâts d'une arme, sa qualité comprise. */
 export function describeWeaponDamage(w: WeaponDef, quality = 0): string {
-  const mult = WEAPON_QUALITY[Math.max(0, Math.min(WEAPON_QUALITY.length - 1, quality))].mult;
+  const mult = getWeaponQualityInfo(quality).mult;
   const lo = Math.round(w.minDmg * mult);
   const hi = Math.round(w.maxDmg * mult);
   return `${lo}–${hi} dégâts${w.guaranteedDouble ? ' · frappe deux fois' : ''}`;
 }
 
-export function qualityLabel(quality = 0): { label: string; color: string; bonus: string } {
-  const q = WEAPON_QUALITY[Math.max(0, Math.min(WEAPON_QUALITY.length - 1, quality))];
-  return { label: q.label, color: q.color, bonus: q.mult > 1 ? `+${Math.round((q.mult - 1) * 100)} % de dégâts` : '' };
+export function qualityLabel(quality = 0): { label: string; color: string; bonus: string; isBad: boolean; isJackpot: boolean } {
+  const q = getWeaponQualityInfo(quality);
+  const pct = Math.round((q.mult - 1) * 100);
+  const bonus = pct > 0 ? `+${pct} % dégâts` : pct < 0 ? `${pct} % dégâts` : 'Standard';
+  return {
+    label: q.label,
+    color: q.color,
+    bonus,
+    isBad: pct < 0,
+    isJackpot: q.id >= 3,
+  };
 }

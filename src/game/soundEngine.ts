@@ -3,13 +3,43 @@ export type MusicTheme = 'hub' | 'battle' | 'boss' | 'none';
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private musicBus: GainNode | null = null;
+  private reverbSend: GainNode | null = null;
   private delaySend: GainNode | null = null;
+  private noiseBuf: AudioBuffer | null = null;
   public muted = false;
   public musicMuted = false;
 
   private activeTheme: MusicTheme = 'none';
-  private musicInterval: ReturnType<typeof setInterval> | null = null;
+  private schedulerTimer: ReturnType<typeof setInterval> | null = null;
   private stepIdx = 0;
+  private nextStepTime = 0;
+
+  private createHallImpulse(ctx: AudioContext, duration = 1.75, decay = 2.6): AudioBuffer {
+    const length = Math.floor(ctx.sampleRate * duration);
+    const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const data = impulse.getChannelData(ch);
+      let lp = 0;
+      for (let i = 0; i < length; i++) {
+        const t = i / length;
+        const env = Math.pow(1 - t, decay);
+        const white = Math.random() * 2 - 1;
+        lp = lp * 0.68 + white * 0.32;
+        data[i] = lp * env;
+      }
+    }
+    return impulse;
+  }
+
+  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
+    if (this.noiseBuf && this.noiseBuf.sampleRate === ctx.sampleRate) return this.noiseBuf;
+    const len = Math.floor(ctx.sampleRate * 1.2);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    this.noiseBuf = buf;
+    return buf;
+  }
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -22,29 +52,46 @@ class SoundEngine {
         const ctx = new AudioCtx();
         this.ctx = ctx;
 
-        // Warm master music bus with gentle limiter + ambient delay echo
+        // Cinematic master bus with warm compression
         const compressor = ctx.createDynamicsCompressor();
-        compressor.threshold.value = -16;
-        compressor.knee.value = 18;
-        compressor.ratio.value = 4;
-        compressor.attack.value = 0.008;
-        compressor.release.value = 0.16;
+        compressor.threshold.value = -14;
+        compressor.knee.value = 16;
+        compressor.ratio.value = 3.5;
+        compressor.attack.value = 0.006;
+        compressor.release.value = 0.18;
 
         const musicBus = ctx.createGain();
-        musicBus.gain.value = 0.92;
+        musicBus.gain.value = 0.94;
         musicBus.connect(compressor);
         compressor.connect(ctx.destination);
 
-        // Warm stereo-like slapback/reverb echo send
+        // Colosseum stereo hall reverb (ConvolverNode)
+        const reverbSend = ctx.createGain();
+        reverbSend.gain.value = 0.34;
+        const reverbHp = ctx.createBiquadFilter();
+        reverbHp.type = 'highpass';
+        reverbHp.frequency.value = 210;
+        const convolver = ctx.createConvolver();
+        convolver.buffer = this.createHallImpulse(ctx, 1.85, 2.7);
+        const reverbLp = ctx.createBiquadFilter();
+        reverbLp.type = 'lowpass';
+        reverbLp.frequency.value = 2600;
+
+        reverbSend.connect(reverbHp);
+        reverbHp.connect(convolver);
+        convolver.connect(reverbLp);
+        reverbLp.connect(compressor);
+
+        // Subtle rhythmic stereo echo send for heroic melodies
         const delaySend = ctx.createGain();
-        delaySend.gain.value = 0.24;
+        delaySend.gain.value = 0.16;
         const delayNode = ctx.createDelay(0.6);
-        delayNode.delayTime.value = 0.22;
+        delayNode.delayTime.value = 0.227;
         const delayFilter = ctx.createBiquadFilter();
         delayFilter.type = 'lowpass';
-        delayFilter.frequency.value = 1900;
+        delayFilter.frequency.value = 1650;
         const feedback = ctx.createGain();
-        feedback.gain.value = 0.26;
+        feedback.gain.value = 0.22;
 
         delaySend.connect(delayNode);
         delayNode.connect(delayFilter);
@@ -53,6 +100,7 @@ class SoundEngine {
         delayFilter.connect(compressor);
 
         this.musicBus = musicBus;
+        this.reverbSend = reverbSend;
         this.delaySend = delaySend;
       }
       if (this.ctx.state === 'suspended') {
@@ -66,13 +114,13 @@ class SoundEngine {
 
   public unlock(): void {
     this.ensureContext();
-    if (this.activeTheme !== 'none' && !this.musicInterval && !this.muted && !this.musicMuted) {
+    if (this.activeTheme !== 'none' && !this.schedulerTimer && !this.muted && !this.musicMuted) {
       this.startSequencer(this.activeTheme);
     }
   }
 
   public setMusicTheme(theme: MusicTheme): void {
-    if (this.activeTheme === theme && this.musicInterval) return;
+    if (this.activeTheme === theme && this.schedulerTimer) return;
     this.activeTheme = theme;
     this.stopSequencer();
     if (theme !== 'none' && !this.muted && !this.musicMuted) {
@@ -85,211 +133,245 @@ class SoundEngine {
     this.musicMuted = musicMuted;
     if (muted || musicMuted || this.activeTheme === 'none') {
       this.stopSequencer();
-    } else if (!this.musicInterval) {
+    } else if (!this.schedulerTimer) {
       this.startSequencer(this.activeTheme);
     }
   }
 
   private stopSequencer(): void {
-    if (this.musicInterval) {
-      clearInterval(this.musicInterval);
-      this.musicInterval = null;
+    if (this.schedulerTimer) {
+      clearInterval(this.schedulerTimer);
+      this.schedulerTimer = null;
     }
   }
 
   private startSequencer(theme: 'hub' | 'battle' | 'boss'): void {
     this.stopSequencer();
     this.stepIdx = 0;
-    // 16th-note step duration: Hub 108 BPM (138ms), Battle 142 BPM (105ms), Boss 152 BPM (98ms)
-    const stepMs = theme === 'boss' ? 98 : theme === 'battle' ? 105 : 138;
-    this.musicInterval = setInterval(() => {
+    const ctx = this.ctx;
+    this.nextStepTime = ctx ? ctx.currentTime + 0.04 : 0;
+
+    // Sample-accurate WebAudio lookahead scheduler (zero rhythm jitter!)
+    // Hub: 96 BPM, Battle: 132 BPM, Boss: 142 BPM
+    const stepDur = theme === 'boss' ? 60 / 142 / 4 : theme === 'battle' ? 60 / 132 / 4 : 60 / 96 / 4;
+
+    this.schedulerTimer = setInterval(() => {
       if (this.muted || this.musicMuted) return;
-      const ctx = this.ctx;
-      if (!ctx || ctx.state !== 'running') return;
-      if (theme === 'boss') {
-        this.playBossStep(ctx, this.stepIdx);
-      } else if (theme === 'battle') {
-        this.playBattleStep(ctx, this.stepIdx);
-      } else {
-        this.playHubStep(ctx, this.stepIdx);
+      const c = this.ctx;
+      if (!c || c.state !== 'running') return;
+      if (this.nextStepTime < c.currentTime - 0.15) {
+        this.nextStepTime = c.currentTime + 0.03;
       }
-      this.stepIdx = (this.stepIdx + 1) % 64;
-    }, stepMs);
+      const lookahead = 0.14;
+      while (this.nextStepTime < c.currentTime + lookahead) {
+        const t = this.nextStepTime;
+        if (theme === 'boss') {
+          this.playBossStep(c, this.stepIdx, t, stepDur);
+        } else if (theme === 'battle') {
+          this.playBattleStep(c, this.stepIdx, t, stepDur);
+        } else {
+          this.playHubStep(c, this.stepIdx, t, stepDur);
+        }
+        this.stepIdx = (this.stepIdx + 1) % 128;
+        this.nextStepTime += stepDur;
+      }
+    }, 25);
   }
 
-  // Theme 1: "Cour du Colisée" — Warm 4-bar Mediterranean adventure groove (D Dorian / Dm -> Bb -> C -> A7)
-  private playHubStep(ctx: AudioContext, step: number): void {
-    const now = ctx.currentTime;
+  // Theme 1: "Cour du Colisée" — 8-bar atmospheric Mediterranean hub theme (96 BPM, D Dorian)
+  private playHubStep(ctx: AudioContext, step: number, t: number, stepDur: number): void {
     const bar = Math.floor(step / 16);
     const s = step % 16;
 
-    // Warm chord pad on bar downbeats
+    const chords: number[][] = [
+      [146.83, 220.0, 293.66, 349.23],
+      [116.54, 174.61, 233.08, 293.66],
+      [130.81, 196.0, 261.63, 329.63],
+      [110.0, 164.81, 220.0, 261.63],
+      [146.83, 220.0, 293.66, 349.23],
+      [196.0, 233.08, 293.66, 392.0],
+      [116.54, 174.61, 233.08, 293.66],
+      [110.0, 164.81, 220.0, 277.18],
+    ];
+
     if (s === 0) {
-      const chords = [
-        [293.66, 349.23, 440.0], // Dm
-        [233.08, 293.66, 349.23], // Bb
-        [261.63, 329.63, 392.0], // C
-        [220.0, 277.18, 329.63], // A
+      this.synthStringPad(ctx, t, chords[bar].slice(0, 3), 0.028, stepDur * 15.5);
+    }
+
+    const arpPattern = [0, -1, 1, -1, 2, -1, 3, -1, 2, -1, 1, -1, 2, -1, 3, -1];
+    const idx = arpPattern[s];
+    if (idx >= 0) {
+      const freq = chords[bar][idx] * 2;
+      this.synthHarp(ctx, t, freq, 0.036, 0.42);
+    }
+
+    if (bar >= 4) {
+      const mel4: number[] = [
+        587.33, 0, 0, 659.25, 698.46, 0, 587.33, 0, 523.25, 0, 440.0, 0, 523.25, 0, 0, 0,
+        587.33, 0, 0, 698.46, 783.99, 0, 698.46, 0, 587.33, 0, 523.25, 0, 466.16, 0, 0, 0,
+        466.16, 0, 523.25, 0, 587.33, 0, 698.46, 0, 659.25, 0, 587.33, 0, 523.25, 0, 0, 0,
+        554.37, 0, 0, 587.33, 659.25, 0, 554.37, 0, 440.0, 0, 0, 0, 523.25, 0, 0, 0,
       ];
-      this.synthPadChord(ctx, now, chords[bar], 0.022, 1.95);
+      const n = mel4[(bar - 4) * 16 + s];
+      if (n > 0) this.synthHarp(ctx, t, n, 0.044, 0.55);
     }
 
-    // Bass groove (64 steps)
-    const bassRoots = [146.83, 116.54, 130.81, 110.0];
-    const bassFifths = [220.0, 174.61, 196.0, 164.81];
-    if (s === 0 || s === 6 || s === 10) {
-      this.synthPluck(ctx, now, bassRoots[bar], 'triangle', 0.085, 0.28, 720, false);
-    } else if (s === 14) {
-      this.synthPluck(ctx, now, bassFifths[bar], 'triangle', 0.065, 0.22, 780, false);
-    }
+    if (s === 0 || s === 10) this.synthTaiko(ctx, t, 0.065, 92, 42, false);
+    if (s === 6 || s === 14) this.synthHat(ctx, t, 0.014, 0.025);
+  }
 
-    // Plucked oud / lute melody (64-step expressive phrase)
-    const melody = [
-      // Bar 1 (Dm)
-      587.33, 0, 523.25, 0, 440.0, 0, 523.25, 587.33, 659.25, 0, 587.33, 0, 523.25, 0, 440.0, 0,
-      // Bar 2 (Bb)
-      466.16, 0, 523.25, 0, 587.33, 0, 698.46, 0, 587.33, 0, 523.25, 466.16, 440.0, 0, 0, 0,
-      // Bar 3 (C)
-      523.25, 0, 587.33, 0, 659.25, 0, 783.99, 659.25, 587.33, 0, 659.25, 0, 523.25, 0, 0, 0,
-      // Bar 4 (A -> turnaround)
-      440.0, 0, 523.25, 0, 554.37, 0, 659.25, 0, 587.33, 554.37, 440.0, 0, 329.63, 0, 392.0, 0,
+  // Theme 2: "Gloire de l'Arène" — 8-bar Epic Orchestral Gladiator Battle Anthem (132 BPM, D Minor)
+  private playBattleStep(ctx: AudioContext, step: number, t: number, stepDur: number): void {
+    const bar = Math.floor(step / 16);
+    const s = step % 16;
+    const isChorus = bar >= 4;
+
+    const roots = [73.42, 58.27, 87.31, 65.41, 73.42, 58.27, 98.0, 55.0];
+    const chords: number[][] = [
+      [146.83, 220.0, 293.66, 349.23],
+      [116.54, 174.61, 233.08, 293.66],
+      [174.61, 220.0, 261.63, 349.23],
+      [130.81, 196.0, 261.63, 329.63],
+      [146.83, 220.0, 293.66, 349.23],
+      [116.54, 174.61, 233.08, 293.66],
+      [196.0, 233.08, 293.66, 392.0],
+      [110.0, 164.81, 220.0, 277.18],
     ];
-    const note = melody[step];
-    if (note > 0) {
-      this.synthPluck(ctx, now, note, 'triangle', 0.055, 0.24, 2100, true);
-    }
 
-    // Warm hand-drum + shaker percussion
-    if (s === 0 || s === 6 || s === 10) {
-      this.synthKick(ctx, now, 0.085, 118, 44);
+    // 1) THUNDEROUS TAIKO WAR DRUMS & MARCHING PERCUSSION
+    if (s === 0 || s === 6 || s === 8 || (isChorus && (s === 3 || s === 10))) {
+      this.synthTaiko(ctx, t, s === 0 ? 0.24 : 0.17, s === 0 ? 128 : 110, 36, s === 0);
     }
     if (s === 4 || s === 12) {
-      this.synthTom(ctx, now, 0.045, 220, 140);
+      this.synthWarSnare(ctx, t, isChorus ? 0.115 : 0.088);
     }
-    if (s % 4 === 2) {
-      this.synthHat(ctx, now, 0.026, 0.028);
+    if (s === 14 && bar % 2 === 1) {
+      this.synthWarSnare(ctx, t, 0.075);
+    }
+    if (s % 2 === 0) {
+      this.synthHat(ctx, t, s % 4 === 2 ? 0.028 : 0.016, 0.024);
+    }
+    if (s === 0 && (bar === 0 || bar === 4 || bar === 6)) {
+      this.synthAnvilCrash(ctx, t, bar === 4 ? 0.11 : 0.08);
+    }
+    if ((bar === 3 || bar === 7) && s >= 12) {
+      const tomF = [190, 165, 138, 112][s - 12];
+      this.synthTaiko(ctx, t, 0.16, tomF, 48, false);
+    }
+
+    // 2) DEEP CINEMATIC SUB-BASS & LOW BRASS STABS
+    const root = roots[bar];
+    if (s === 0 || s === 6 || s === 8 || s === 12 || s === 14) {
+      const accent = s === 0 || s === 8;
+      const pitch = s === 14 ? root * 1.5 : root;
+      this.synthSubBass(ctx, t, pitch, accent ? 0.115 : 0.085, stepDur * (accent ? 2.4 : 1.5));
+    }
+
+    // 3) DRIVING SPICCATO ORCHESTRAL STRING OSTINATO
+    const ostiNotes = chords[bar];
+    const ostiPattern = [0, 1, 2, 1, 3, 2, 1, 2];
+    if (s % 2 === 0) {
+      const oFreq = ostiNotes[ostiPattern[s / 2]];
+      const accents = s === 0 || s === 6 || s === 12;
+      this.synthStringOstinato(ctx, t, oFreq, accents ? 0.044 : 0.028, stepDur * 1.45);
+    }
+
+    // 4) MASSIVE ARENA CHOIR & STRING SWELL ON CHORUS (Bars 4-7)
+    if (s === 0) {
+      if (isChorus) {
+        this.synthChoirPad(ctx, t, chords[bar].slice(1, 4), 0.048, stepDur * 15.8);
+        this.synthStringPad(ctx, t, chords[bar].slice(0, 3), 0.036, stepDur * 15.8);
+      } else if (bar === 0 || bar === 2) {
+        this.synthStringPad(ctx, t, chords[bar].slice(0, 3), 0.026, stepDur * 15.2);
+      }
+    }
+
+    // 5) SOARING HEROIC FRENCH HORN / TRUMPET BATTLE MELODY
+    const battleTheme: Record<number, [number, number]> = {
+      0: [293.66, 3], 3: [349.23, 1], 4: [440.0, 4], 8: [523.25, 2], 10: [440.0, 2], 12: [392.0, 4],
+      16: [349.23, 3], 19: [392.0, 1], 20: [466.16, 4], 24: [440.0, 2], 26: [392.0, 2], 28: [349.23, 4],
+      32: [523.25, 3], 35: [587.33, 1], 36: [698.46, 4], 40: [659.25, 2], 42: [587.33, 2], 44: [523.25, 4],
+      48: [587.33, 2], 50: [523.25, 2], 52: [440.0, 4], 56: [392.0, 4], 60: [440.0, 3],
+
+      64: [587.33, 3], 67: [659.25, 1], 68: [698.46, 4], 72: [880.0, 4], 76: [783.99, 2], 78: [698.46, 2],
+      80: [698.46, 3], 83: [659.25, 1], 84: [587.33, 4], 88: [523.25, 2], 90: [587.33, 2], 92: [698.46, 4],
+      96: [783.99, 3], 99: [880.0, 1], 100: [932.33, 4], 104: [880.0, 2], 106: [783.99, 2], 108: [698.46, 4],
+      112: [659.25, 4], 116: [554.37, 2], 118: [659.25, 2], 120: [880.0, 4], 124: [783.99, 2], 126: [659.25, 2],
+    };
+    const hit = battleTheme[step];
+    if (hit) {
+      const [freq, lenSteps] = hit;
+      const dur = stepDur * lenSteps * 0.96;
+      this.synthEpicBrass(ctx, t, freq, isChorus ? 0.068 : 0.056, dur);
+      if (isChorus) {
+        this.synthEpicBrass(ctx, t, freq * 0.5, 0.042, dur);
+      }
     }
   }
 
-  // Theme 2: "Arène de Fer" — Driving 4-bar E Phrygian Gladiator Combat Anthem (142 BPM)
-  private playBattleStep(ctx: AudioContext, step: number): void {
-    const now = ctx.currentTime;
+  // Theme 3: "Choc des Titans" — 8-bar Cataclysmic Boss Battle Anthem (142 BPM, E Harmonic Minor)
+  private playBossStep(ctx: AudioContext, step: number, t: number, stepDur: number): void {
     const bar = Math.floor(step / 16);
     const s = step % 16;
+    const isClimax = bar >= 4;
 
-    // Power bassline (E -> F -> G -> D/E Phrygian cadence)
-    const bassRiff = [
-      // Bar 1 (E)
-      82.41, 0, 82.41, 82.41, 0, 98.0, 82.41, 0, 82.41, 0, 110.0, 0, 98.0, 0, 87.31, 0,
-      // Bar 2 (F -> G)
-      87.31, 0, 87.31, 87.31, 0, 110.0, 98.0, 0, 98.0, 0, 123.47, 0, 110.0, 0, 98.0, 0,
-      // Bar 3 (E -> B)
-      82.41, 0, 82.41, 82.41, 0, 123.47, 110.0, 0, 98.0, 0, 87.31, 0, 82.41, 0, 98.0, 0,
-      // Bar 4 (F -> E climax)
-      87.31, 0, 98.0, 0, 110.0, 0, 123.47, 0, 98.0, 87.31, 82.41, 0, 73.42, 0, 82.41, 0,
+    const roots = [82.41, 65.41, 55.0, 61.74, 82.41, 98.0, 65.41, 61.74];
+    const chords: number[][] = [
+      [164.81, 246.94, 329.63, 392.0],
+      [130.81, 196.0, 261.63, 329.63],
+      [110.0, 164.81, 220.0, 261.63],
+      [123.47, 185.0, 246.94, 311.13],
+      [164.81, 246.94, 329.63, 392.0],
+      [196.0, 246.94, 293.66, 392.0],
+      [130.81, 196.0, 261.63, 329.63],
+      [123.47, 185.0, 246.94, 311.13],
     ];
-    const b = bassRiff[step];
-    if (b > 0) {
-      this.synthPluck(ctx, now, b, 'sawtooth', 0.068, 0.14, 560, false);
-    }
 
-    // Staccato orchestral strings ostinato on 8th notes
-    if (s % 2 === 0) {
-      const ostinatoRoots = [164.81, 174.61, 196.0, 164.81];
-      const f = ostinatoRoots[bar] * (s % 4 === 0 ? 1 : 1.5);
-      this.synthPluck(ctx, now, f, 'sawtooth', 0.022, 0.09, 1350, false);
-    }
-
-    // Heroic dual-detuned lead melody (bars 1-2 call, bars 3-4 soaring response)
-    const lead = [
-      // Bar 1
-      329.63, 0, 349.23, 329.63, 0, 392.0, 0, 329.63, 440.0, 0, 392.0, 349.23, 329.63, 0, 0, 0,
-      // Bar 2
-      349.23, 0, 392.0, 0, 440.0, 0, 493.88, 440.0, 392.0, 0, 349.23, 0, 329.63, 0, 293.66, 0,
-      // Bar 3 (high soaring phrase)
-      659.25, 0, 698.46, 659.25, 0, 783.99, 0, 659.25, 880.0, 0, 783.99, 698.46, 659.25, 0, 587.33, 0,
-      // Bar 4 (heroic descent)
-      698.46, 0, 659.25, 0, 587.33, 0, 523.25, 587.33, 659.25, 0, 493.88, 0, 329.63, 0, 0, 0,
-    ];
-    const r = lead[step];
-    if (r > 0) {
-      this.synthLeadBrass(ctx, now, r, 0.048, 0.19);
-    }
-
-    // Punchy war-drums + bar-end tom fill
-    if (s === 0 || s === 6 || s === 8 || (bar % 2 === 1 && s === 10)) {
-      this.synthKick(ctx, now, 0.13, 152, 42);
+    if (s === 0 || s === 2 || s === 6 || s === 8 || s === 10 || (isClimax && s === 14)) {
+      this.synthTaiko(ctx, t, s === 0 ? 0.25 : 0.16, 138, 35, s === 0);
     }
     if (s === 4 || s === 12) {
-      this.synthSnare(ctx, now, 0.082);
+      this.synthWarSnare(ctx, t, 0.12);
     }
     if (s % 2 === 1) {
-      this.synthHat(ctx, now, 0.026, 0.022);
+      this.synthHat(ctx, t, 0.028, 0.02);
     }
-    // Epic tom fill at end of Bar 2 & Bar 4
-    if ((bar === 1 || bar === 3) && (s === 13 || s === 14 || s === 15)) {
-      const tomFreqs = [220, 175, 130];
-      this.synthTom(ctx, now, 0.085, tomFreqs[s - 13], 65);
+    if (s === 0 && (bar === 0 || bar === 4 || bar === 7)) {
+      this.synthAnvilCrash(ctx, t, 0.12);
     }
-  }
-
-  // Theme 3: "Choc des Titans" — Intense 152 BPM Champion Boss Anthem (D Harmonic Minor)
-  private playBossStep(ctx: AudioContext, step: number): void {
-    const now = ctx.currentTime;
-    const bar = Math.floor(step / 16);
-    const s = step % 16;
-
-    // Dramatic low brass power chord on bar starts
-    if (s === 0) {
-      const bossChords = [
-        [146.83, 220.0, 293.66], // Dm
-        [155.56, 233.08, 311.13], // Eb (tension!)
-        [130.81, 196.0, 261.63], // C
-        [110.0, 164.81, 277.18], // A7
-      ];
-      this.synthPadChord(ctx, now, bossChords[bar], 0.032, 1.35);
+    if ((bar === 3 || bar === 7) && s >= 12) {
+      this.synthTaiko(ctx, t, 0.18, 220 - (s - 12) * 28, 46, false);
     }
 
-    // Relentless double-kick war percussion
-    if (s === 0 || s === 2 || s === 6 || s === 8 || s === 10) {
-      this.synthKick(ctx, now, 0.14, 160, 40);
-    }
-    if (s === 4 || s === 12) {
-      this.synthSnare(ctx, now, 0.092);
-    }
-    if (s % 2 === 1) {
-      this.synthHat(ctx, now, 0.03, 0.02);
-    }
-    if (bar === 3 && s >= 12) {
-      this.synthTom(ctx, now, 0.095, 250 - (s - 12) * 35, 62);
-    }
-
-    // Fast harmonic-minor arpeggio pulse
-    const arpPatterns = [
-      [293.66, 349.23, 440.0, 587.33],
-      [311.13, 392.0, 466.16, 622.25],
-      [261.63, 329.63, 392.0, 523.25],
-      [220.0, 277.18, 329.63, 440.0],
-    ];
-    const arpFreq = arpPatterns[bar][s % 4];
-    this.synthPluck(ctx, now, arpFreq, 'sawtooth', 0.026, 0.085, 1600, true);
-
-    // Boss heavy bassline
-    const bassRoots = [73.42, 77.78, 65.41, 55.0];
+    const root = roots[bar];
     if (s % 2 === 0) {
-      this.synthPluck(ctx, now, bassRoots[bar] * (s === 14 ? 1.5 : 1), 'sawtooth', 0.078, 0.11, 520, false);
+      this.synthSubBass(ctx, t, s === 14 ? root * 1.5 : root, s % 4 === 0 ? 0.12 : 0.085, stepDur * 1.4);
     }
 
-    // Soaring Boss theme brass melody
-    const bossLead = [
-      587.33, 0, 0, 622.25, 587.33, 0, 523.25, 0, 440.0, 0, 523.25, 0, 587.33, 0, 0, 0,
-      622.25, 0, 0, 698.46, 622.25, 0, 587.33, 0, 466.16, 0, 587.33, 0, 622.25, 0, 0, 0,
-      783.99, 0, 698.46, 0, 622.25, 0, 587.33, 0, 523.25, 0, 587.33, 622.25, 698.46, 0, 0, 0,
-      880.0, 0, 830.61, 0, 783.99, 0, 698.46, 0, 659.25, 0, 554.37, 0, 587.33, 0, 0, 0,
-    ];
-    const note = bossLead[step];
-    if (note > 0) {
-      this.synthLeadBrass(ctx, now, note, 0.056, 0.21);
+    const arp = chords[bar];
+    this.synthStringOstinato(ctx, t, arp[s % 4] * (s % 8 >= 4 ? 1.5 : 1), 0.026, stepDur * 0.92);
+
+    if (s === 0) {
+      this.synthChoirPad(ctx, t, chords[bar].slice(1, 4), isClimax ? 0.056 : 0.042, stepDur * 15.6);
+    }
+
+    const bossTheme: Record<number, [number, number]> = {
+      0: [659.25, 3], 3: [622.25, 1], 4: [659.25, 4], 8: [783.99, 4], 12: [739.99, 4],
+      16: [523.25, 3], 19: [587.33, 1], 20: [659.25, 4], 24: [783.99, 2], 26: [659.25, 2], 28: [523.25, 4],
+      32: [440.0, 3], 35: [493.88, 1], 36: [523.25, 4], 40: [659.25, 4], 44: [587.33, 4],
+      48: [622.25, 4], 52: [493.88, 4], 56: [622.25, 4], 60: [739.99, 4],
+
+      64: [987.77, 3], 67: [932.33, 1], 68: [987.77, 4], 72: [880.0, 2], 74: [783.99, 2], 76: [659.25, 4],
+      80: [783.99, 3], 83: [880.0, 1], 84: [987.77, 4], 88: [1174.66, 4], 92: [987.77, 4],
+      96: [1046.5, 4], 100: [987.77, 2], 102: [880.0, 2], 104: [783.99, 4], 108: [659.25, 4],
+      112: [739.99, 3], 115: [622.25, 1], 116: [493.88, 4], 120: [622.25, 4], 124: [739.99, 3],
+    };
+    const hit = bossTheme[step];
+    if (hit) {
+      const [freq, lenSteps] = hit;
+      const dur = stepDur * lenSteps * 0.96;
+      this.synthEpicBrass(ctx, t, freq, 0.068, dur);
+      this.synthEpicBrass(ctx, t, freq * 0.5, 0.045, dur);
     }
   }
 
@@ -297,150 +379,313 @@ class SoundEngine {
     return this.musicBus ?? ctx.destination;
   }
 
-  private synthPadChord(ctx: AudioContext, now: number, freqs: number[], vol: number, dur: number): void {
+  private synthStringPad(ctx: AudioContext, t: number, freqs: number[], vol: number, dur: number): void {
     const out = this.getMusicTarget(ctx);
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 1100;
+    filter.frequency.setValueAtTime(950, t);
+    filter.frequency.linearRampToValueAtTime(1450, t + dur * 0.45);
+    filter.frequency.linearRampToValueAtTime(820, t + dur);
+
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + 0.12);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    gain.gain.setValueAtTime(0.0008, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.18);
+    gain.gain.setValueAtTime(vol * 0.9, t + dur * 0.72);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+
     filter.connect(gain);
     gain.connect(out);
+    if (this.reverbSend) gain.connect(this.reverbSend);
 
     for (const f of freqs) {
-      const osc = ctx.createOscillator();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(f, now);
-      osc.connect(filter);
-      osc.start(now);
-      osc.stop(now + dur + 0.02);
+      for (const det of [-6, 6]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, t);
+        osc.detune.setValueAtTime(det, t);
+        osc.connect(filter);
+        osc.start(t);
+        osc.stop(t + dur + 0.04);
+      }
     }
   }
 
-  private synthLeadBrass(ctx: AudioContext, now: number, freq: number, vol: number, dur: number): void {
+  private synthChoirPad(ctx: AudioContext, t: number, freqs: number[], vol: number, dur: number): void {
+    const out = this.getMusicTarget(ctx);
+    const input = ctx.createGain();
+    input.gain.value = 1;
+
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.frequency.value = 680;
+    f1.Q.value = 3.2;
+
+    const f2 = ctx.createBiquadFilter();
+    f2.type = 'bandpass';
+    f2.frequency.value = 1180;
+    f2.Q.value = 4.0;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0008, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.28);
+    gain.gain.setValueAtTime(vol * 0.92, t + dur * 0.74);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+
+    input.connect(f1);
+    input.connect(f2);
+    f1.connect(gain);
+    f2.connect(gain);
+    gain.connect(out);
+    if (this.reverbSend) gain.connect(this.reverbSend);
+
+    for (const f of freqs) {
+      for (const det of [-8, 8]) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sawtooth';
+        osc.frequency.setValueAtTime(f, t);
+        osc.detune.setValueAtTime(det, t);
+        osc.connect(input);
+        osc.start(t);
+        osc.stop(t + dur + 0.05);
+      }
+    }
+  }
+
+  private synthEpicBrass(ctx: AudioContext, t: number, freq: number, vol: number, dur: number): void {
     const out = this.getMusicTarget(ctx);
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(2400, now);
-    filter.frequency.exponentialRampToValueAtTime(750, now + dur);
+    filter.Q.value = 1.6;
+    filter.frequency.setValueAtTime(480, t);
+    filter.frequency.exponentialRampToValueAtTime(Math.min(3400, freq * 5.2), t + 0.055);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(700, freq * 2.1), t + dur);
 
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(vol, now + 0.014);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    gain.gain.setValueAtTime(0.0008, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.032);
+    gain.gain.setValueAtTime(vol * 0.86, t + Math.max(0.05, dur * 0.72));
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur + 0.04);
 
     filter.connect(gain);
     gain.connect(out);
+    if (this.reverbSend) gain.connect(this.reverbSend);
     if (this.delaySend) gain.connect(this.delaySend);
 
-    // Slight stereo-feel detune pair
-    for (const detune of [-5, 5]) {
+    for (const det of [-7, 0, 7]) {
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, now);
-      osc.detune.setValueAtTime(detune, now);
+      osc.frequency.setValueAtTime(freq, t);
+      osc.detune.setValueAtTime(det, t);
       osc.connect(filter);
-      osc.start(now);
-      osc.stop(now + dur + 0.02);
+      osc.start(t);
+      osc.stop(t + dur + 0.06);
     }
   }
 
-  private synthKick(ctx: AudioContext, now: number, vol: number, startF: number, endF: number): void {
+  private synthStringOstinato(ctx: AudioContext, t: number, freq: number, vol: number, dur: number): void {
+    const out = this.getMusicTarget(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2100, t);
+    filter.frequency.exponentialRampToValueAtTime(580, t + dur);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0008, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+
+    filter.connect(gain);
+    gain.connect(out);
+    if (this.reverbSend) gain.connect(this.reverbSend);
+
+    for (const det of [-5, 5]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.detune.setValueAtTime(det, t);
+      osc.connect(filter);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    }
+  }
+
+  private synthSubBass(ctx: AudioContext, t: number, freq: number, vol: number, dur: number): void {
+    const out = this.getMusicTarget(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(420, t);
+    filter.frequency.exponentialRampToValueAtTime(160, t + dur);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.016);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+
+    filter.connect(gain);
+    gain.connect(out);
+
+    const saw = ctx.createOscillator();
+    saw.type = 'sawtooth';
+    saw.frequency.setValueAtTime(freq, t);
+    saw.connect(filter);
+    saw.start(t);
+    saw.stop(t + dur + 0.02);
+
+    const sub = ctx.createOscillator();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(freq, t);
+    const subG = ctx.createGain();
+    subG.gain.value = 0.7;
+    sub.connect(subG);
+    subG.connect(gain);
+    sub.start(t);
+    sub.stop(t + dur + 0.02);
+  }
+
+  private synthHarp(ctx: AudioContext, t: number, freq: number, vol: number, dur: number): void {
+    const out = this.getMusicTarget(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(2800, t);
+    filter.frequency.exponentialRampToValueAtTime(620, t + dur);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0008, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+
+    filter.connect(gain);
+    gain.connect(out);
+    if (this.reverbSend) gain.connect(this.reverbSend);
+
+    const o1 = ctx.createOscillator();
+    o1.type = 'triangle';
+    o1.frequency.setValueAtTime(freq, t);
+    o1.connect(filter);
+    o1.start(t);
+    o1.stop(t + dur + 0.02);
+
+    const o2 = ctx.createOscillator();
+    o2.type = 'sine';
+    o2.frequency.setValueAtTime(freq * 2, t);
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.28;
+    o2.connect(g2);
+    g2.connect(filter);
+    o2.start(t);
+    o2.stop(t + dur * 0.55);
+  }
+
+  private synthTaiko(ctx: AudioContext, t: number, vol: number, startF: number, endF: number, bigReverb: boolean): void {
+    const out = this.getMusicTarget(ctx);
+
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(startF, now);
-    osc.frequency.exponentialRampToValueAtTime(endF, now + 0.09);
-    gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    osc.frequency.setValueAtTime(startF, t);
+    osc.frequency.exponentialRampToValueAtTime(endF, t + 0.14);
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.24);
     osc.connect(gain);
-    gain.connect(this.getMusicTarget(ctx));
-    osc.start(now);
-    osc.stop(now + 0.12);
-  }
+    gain.connect(out);
+    if (bigReverb && this.reverbSend) gain.connect(this.reverbSend);
+    osc.start(t);
+    osc.stop(t + 0.26);
 
-  private synthTom(ctx: AudioContext, now: number, vol: number, startF: number, endF: number): void {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(startF, now);
-    osc.frequency.exponentialRampToValueAtTime(endF, now + 0.11);
-    gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-    osc.connect(gain);
-    gain.connect(this.getMusicTarget(ctx));
-    osc.start(now);
-    osc.stop(now + 0.13);
-  }
-
-  private synthSnare(ctx: AudioContext, now: number, vol: number): void {
-    const len = Math.floor(ctx.sampleRate * 0.08);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
     const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.value = 950;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.getMusicTarget(ctx));
-    src.start(now);
+    src.buffer = this.getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.value = 680;
+    bp.Q.value = 1.4;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(vol * 0.42, t);
+    ng.gain.exponentialRampToValueAtTime(0.0008, t + 0.045);
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(out);
+    src.start(t);
+    src.stop(t + 0.055);
   }
 
-  private synthHat(ctx: AudioContext, now: number, vol: number, dur: number): void {
-    const len = Math.floor(ctx.sampleRate * dur);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+  private synthWarSnare(ctx: AudioContext, t: number, vol: number): void {
+    const out = this.getMusicTarget(ctx);
     const src = ctx.createBufferSource();
-    src.buffer = buf;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'highpass';
-    filter.frequency.value = 5500;
+    src.buffer = this.getNoiseBuffer(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.value = 1850;
+    hp.Q.value = 0.85;
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.getMusicTarget(ctx));
-    src.start(now);
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.14);
+    src.connect(hp);
+    hp.connect(gain);
+    gain.connect(out);
+    if (this.reverbSend) gain.connect(this.reverbSend);
+    src.start(t);
+    src.stop(t + 0.16);
+
+    const body = ctx.createOscillator();
+    body.type = 'triangle';
+    body.frequency.setValueAtTime(215, t);
+    body.frequency.exponentialRampToValueAtTime(115, t + 0.06);
+    const bg = ctx.createGain();
+    bg.gain.setValueAtTime(vol * 0.55, t);
+    bg.gain.exponentialRampToValueAtTime(0.0008, t + 0.07);
+    body.connect(bg);
+    bg.connect(out);
+    body.start(t);
+    body.stop(t + 0.08);
   }
 
-  private synthPluck(
-    ctx: AudioContext,
-    now: number,
-    freq: number,
-    type: OscillatorType,
-    vol: number,
-    dur: number,
-    cutoff = 1400,
-    sendEcho = false
-  ): void {
-    const osc = ctx.createOscillator();
-    const filter = ctx.createBiquadFilter();
+  private synthAnvilCrash(ctx: AudioContext, t: number, vol: number): void {
+    const out = this.getMusicTarget(ctx);
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 3400;
     const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, now);
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(cutoff, now);
-    filter.frequency.exponentialRampToValueAtTime(280, now + dur);
-    gain.gain.setValueAtTime(vol, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.getMusicTarget(ctx));
-    if (sendEcho && this.delaySend) {
-      gain.connect(this.delaySend);
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + 0.72);
+    src.connect(hp);
+    hp.connect(gain);
+    gain.connect(out);
+    if (this.reverbSend) gain.connect(this.reverbSend);
+    src.start(t);
+    src.stop(t + 0.75);
+
+    for (const f of [920, 1470, 2310]) {
+      const o = ctx.createOscillator();
+      o.type = 'triangle';
+      o.frequency.setValueAtTime(f, t);
+      const og = ctx.createGain();
+      og.gain.setValueAtTime(vol * 0.14, t);
+      og.gain.exponentialRampToValueAtTime(0.0005, t + 0.42);
+      o.connect(og);
+      og.connect(out);
+      if (this.reverbSend) og.connect(this.reverbSend);
+      o.start(t);
+      o.stop(t + 0.45);
     }
-    osc.start(now);
-    osc.stop(now + dur + 0.01);
+  }
+
+  private synthHat(ctx: AudioContext, t: number, vol: number, dur: number): void {
+    const src = ctx.createBufferSource();
+    src.buffer = this.getNoiseBuffer(ctx);
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 6200;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(vol, t);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.getMusicTarget(ctx));
+    src.start(t);
+    src.stop(t + dur + 0.01);
   }
 
   private pitchJitter(base: number, pct = 0.08): number {

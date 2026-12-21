@@ -51,6 +51,7 @@ const QV = {
   tube: P('M-7.5 -26 C-7.5 -29 7.5 -29 7.5 -26 L6.5 24 C6.5 28 -6.5 28 -6.5 24 Z'),
   band: P('M-7.8 -20 L7.8 -20 L7.6 -14 L-7.6 -14 Z'),
   bandLow: P('M-7 12 L7 12 L6.9 17 L-6.9 17 Z'),
+  chevron: P('M-5 -6 L0 -1 L5 -6 M-4.5 2 L0 7 L4.5 2'),
   shafts: P('M-4 -27 L-6 -40 M0.5 -28 L0.5 -44 M4.5 -27 L7 -39'),
   feathers: [
     [-6, -40, -0.15],
@@ -65,24 +66,31 @@ export function drawQuiver(dc: DC, id: GearId | null | undefined) {
   const g = id ? GEAR[id] : undefined;
   const body = dc.m(mat(g?.lookMat ?? 'leather'));
   const trim = dc.m(mat(g?.lookTrim && g.lookTrim !== 'fur' ? g.lookTrim : 'darkLeather'));
+  const fletchKey = g?.lookTrim && g.lookTrim !== 'darkLeather' && g.lookTrim !== 'leather' ? g.lookTrim : 'plume';
+  const fletch = dc.m(mat(fletchKey));
   ink(ctx, QV.shafts, 3.4);
   ink(ctx, QV.shafts, 1.6, dc.m(RAW.wood).b);
   for (const [x, y, a] of QV.feathers) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(a);
-    shp(ctx, QV.feather, dc.m(RAW.plume), { d: 1, lw: 1.4, wo: 0.6 });
+    shp(ctx, QV.feather, fletch, { d: 1, lw: 1.4, wo: 0.6 });
     ctx.restore();
   }
   shp(ctx, QV.tube, body, { d: 4, rim: 1.4, lw: 2.2 });
   shp(ctx, QV.band, trim, { d: 1, lw: 1.4, clip: QV.tube });
   shp(ctx, QV.bandLow, trim, { d: 1, lw: 1.4, clip: QV.tube });
+  if (!dc.flash && g && g.rarity !== 'commun') {
+    ink(ctx, QV.chevron, 1.4, trim.l);
+  }
   if (isLegend(id)) sparkle(dc, 6, -36, 7, 1800);
 }
 const TR = {
   cord: P('M0 -4 L0 8'),
   skull: P('M-8.5 14 C-8.5 5.5 8.5 5.5 8.5 14 C8.5 19 6.5 21 4.5 22 L4.5 26.5 L-4.5 26.5 L-4.5 22 C-6.5 21 -8.5 19 -8.5 14 Z'),
   holes: P('M-5.4 13.4 C-5.4 11.2 -2 11.2 -2 13.4 C-2 15.8 -5.4 15.8 -5.4 13.4 Z M2 13.4 C2 11.2 5.4 11.2 5.4 13.4 C5.4 15.8 2 15.8 2 13.4 Z M-1.2 17.6 L0 19.6 L1.2 17.6 Z'),
+  eyesOnly: P('M-5.4 13.4 C-5.4 11.2 -2 11.2 -2 13.4 C-2 15.8 -5.4 15.8 -5.4 13.4 Z M2 13.4 C2 11.2 5.4 11.2 5.4 13.4 C5.4 15.8 2 15.8 2 13.4 Z'),
+  browMark: P('M-3.5 9.2 L0 11.4 L3.5 9.2'),
   teeth: P('M-2.4 22.4 L-2.4 26 M0 22.4 L0 26 M2.4 22.4 L2.4 26'),
   horns: P('M-7 9 C-13 7 -16.5 2 -15.5 -4 C-12.5 1 -9 3 -5 6 Z M7 9 C13 7 16.5 2 15.5 -4 C12.5 1 9 3 5 6 Z'),
 };
@@ -91,13 +99,19 @@ export function drawTrophy(dc: DC, id: GearId | null | undefined) {
   const ctx = dc.ctx;
   const g = id ? GEAR[id] : undefined;
   const trimKey = g?.lookTrim ?? 'bone';
-  // cornes d’os, cerclées de fer ou dorées selon le rang ; la fourrure n’en fait pas
   const horn = dc.m(mat(trimKey === 'fur' || trimKey === 'leather' || trimKey === 'darkLeather' ? 'bone' : trimKey));
+  const skullMat = g?.lookMat && (g.lookMat === 'obsidian' || g.lookMat === 'crimsonSteel' || g.lookMat === 'sunGold')
+    ? dc.m(mat(g.lookMat))
+    : dc.m(RAW.bone);
   ink(ctx, TR.cord, 3.2);
   ink(ctx, TR.cord, 1.6, dc.m(mat(g?.lookMat ?? 'leather')).b);
   shp(ctx, TR.horns, horn, { d: 1.5, rim: 0.8, lw: 1.6 });
-  shp(ctx, TR.skull, dc.m(RAW.bone), { d: 3, rim: 1.2, lw: 1.8 });
+  shp(ctx, TR.skull, skullMat, { d: 3, rim: 1.2, lw: 1.8 });
   solid(ctx, TR.holes, '#2A1810');
+  if (!dc.flash && g && (g.rarity === 'epique' || g.rarity === 'legendaire' || g.rarity === 'rare')) {
+    solid(ctx, TR.eyesOnly, g.rarity === 'legendaire' ? '#FACC15' : g.rarity === 'epique' ? '#F97316' : '#38BDF8');
+    ink(ctx, TR.browMark, 1.3, horn.l);
+  }
   ink(ctx, TR.teeth, 1, 'rgba(42,24,16,.7)');
   if (isLegend(id)) sparkle(dc, 8, 6, 7, 900);
 }
@@ -133,6 +147,23 @@ const A = {
   wingR: P('M14 -40 C20 -46 28 -48 34 -46 C30 -42 26 -40 24 -36 C28 -36 32 -34 34 -30 C28 -30 20 -32 14 -36 Z'),
   ridges: P('M-22 -44 C-4 -50 18 -50 34 -46 M-20 -30 C-2 -36 18 -36 32 -32 M-18 -16 C0 -22 18 -22 29 -18 M6 -60 L10 4'),
   gemBig: P('M10 -42 L16 -35 L10 -27 L4 -35 Z'),
+  scales: (() => {
+    const p = new Path2D();
+    for (let y = -52; y <= -8; y += 9) {
+      const off = ((y + 52) / 9) % 2 ? 5 : 0;
+      for (let x = -22 + off; x <= 32; x += 10) {
+        p.moveTo(x - 4.8, y);
+        p.quadraticCurveTo(x, y + 6.5, x + 4.8, y);
+      }
+    }
+    return p;
+  })(),
+  runes: P('M4 -54 L14 -48 L4 -42 M9 -54 L9 -36 M-8 -36 L-2 -28 L-8 -20 M20 -34 L25 -26 L20 -18 M5 -22 L12 -14 L5 -6'),
+  lamellarCords: P('M-16 -46 L-16 -40 M-2 -44 L-2 -38 M12 -44 L12 -38 M26 -46 L26 -40 M-14 -34 L-14 -28 M0 -32 L0 -26 M14 -32 L14 -26 M24 -34 L24 -28 M-12 -22 L-12 -16 M2 -20 L2 -14 M16 -20 L16 -14'),
+  cosmosArc: P('M-4 -36 C2 -48 18 -48 24 -36 C18 -24 2 -24 -4 -36 Z M10 -50 L10 -22 M-4 -36 L24 -36'),
+  chainLinks: P('M-16 -56 L22 -10 M24 -56 L-12 -10 M-10 -50 L-4 -46 M2 -36 L8 -32 M14 -22 L20 -18 M18 -50 L12 -46 M6 -36 L0 -32 M-6 -22 L-12 -18'),
+  wolfStrap: P('M-18 -60 L-8 -64 L26 -6 L18 2 Z'),
+  wolfBuckle: P('M4 -38 L14 -38 L14 -28 L4 -28 Z'),
 };
 const FUR_COLLAR = (() => {
   const p = new Path2D();
@@ -176,7 +207,9 @@ const STARS = [[-12, -44, 2.6], [4, -24, 2], [22, -50, 2.4], [-6, -12, 2.2], [26
   return p;
 });
 type ArmorFam = 'plate' | 'segment' | 'mail' | 'studded' | 'leather' | 'harness' | 'robe' | 'coat';
-type ArmorDetail = 'laurel' | 'sun' | 'wings' | 'gem' | 'ridges' | 'stars' | 'flames' | 'tatters' | 'fur' | 'laces' | 'ring' | 'none';
+type ArmorDetail =
+  | 'laurel' | 'sun' | 'wings' | 'gem' | 'ridges' | 'stars' | 'flames' | 'tatters' | 'fur' | 'laces' | 'ring'
+  | 'scales' | 'runes' | 'wolfPelt' | 'lamellar' | 'cosmos' | 'chains' | 'none';
 interface ArmorDef {
   fam: ArmorFam;
   mat: string;
@@ -207,13 +240,13 @@ export const ARMORS: Record<string, ArmorDef> = {
   robe_etoiles: { fam: 'robe', mat: '#2B3566', trim: 'silver', detail: 'stars', sleeve: true, skirt: true },
   manteau_pyro: { fam: 'coat', mat: '#B8402A', trim: '#F2A03A', detail: 'flames', sleeve: true, skirt: true, cape: '#7C2416' },
   manteau_spectre: { fam: 'coat', mat: '#3A3A46', trim: 'shadowCloth', detail: 'tatters', sleeve: true, skirt: true, cape: '#26252F' },
-  // Nouveaux skins d'armures (6 styles inédits)
-  armure_dragon: { fam: 'plate', mat: 'crimsonSteel', trim: 'sunGold', detail: 'ridges', cape: '#7F1D1D' },
-  cuirasse_runique: { fam: 'plate', mat: 'cobalt', trim: 'mithril', detail: 'stars', cape: '#1E3A8A' },
-  tunique_loup: { fam: 'leather', mat: 'emeraldSteel', trim: 'furWhite', detail: 'fur', cape: '#1E3F2B' },
-  veste_oni: { fam: 'segment', mat: 'voidSteel', trim: 'crimsonSteel', detail: 'gem', cape: '#3B0F26' },
-  robe_cosmos: { fam: 'robe', mat: 'voidSteel', trim: 'sunGold', detail: 'stars', sleeve: true, skirt: true, cape: '#3B1D6A' },
-  harnais_titan: { fam: 'harness', mat: 'crimsonSteel', trim: 'sunGold', detail: 'gem', cape: '#5C1814' },
+  // Nouveaux skins d'armures (6 styles inédits avec motifs dédiés)
+  armure_dragon: { fam: 'plate', mat: 'crimsonSteel', trim: 'sunGold', detail: 'scales', cape: '#7F1D1D' },
+  cuirasse_runique: { fam: 'plate', mat: 'cobalt', trim: 'mithril', detail: 'runes', cape: '#1E3A8A' },
+  tunique_loup: { fam: 'leather', mat: 'emeraldSteel', trim: 'furWhite', detail: 'wolfPelt', cape: '#1E3F2B' },
+  veste_oni: { fam: 'segment', mat: 'voidSteel', trim: 'crimsonSteel', detail: 'lamellar', cape: '#3B0F26' },
+  robe_cosmos: { fam: 'robe', mat: 'voidSteel', trim: 'sunGold', detail: 'cosmos', sleeve: true, skirt: true, cape: '#3B1D6A' },
+  harnais_titan: { fam: 'harness', mat: 'crimsonSteel', trim: 'sunGold', detail: 'chains', cape: '#5C1814' },
 };
 export function armorFor(id: GearId | null | undefined): ArmorDef | null {
   if (!id) return null;
@@ -308,14 +341,47 @@ export function drawArmorTorso(dc: DC, id: GearId) {
       shp(ctx, A.wingR, dc.m(RAW.white), { d: 1.4, rim: 0.8, lw: 1.4 });
       break;
     case 'gem':
-      shp(ctx, A.gemBig, dc.m(RAW.gemR), { d: 1.4, rim: 1, lw: 1.6 });
+      shp(ctx, A.gemBig, isGemKey(def.trim) ? trim : dc.m(RAW.gemR), { d: 1.4, rim: 1, lw: 1.6 });
       sparkle(dc, 14, -40, 8, 300);
       break;
     case 'ridges':
-      ink(ctx, A.ridges, 1.6, dc.m(RAW.gemP).b);
+      ink(ctx, A.ridges, 1.6, trim.b);
       break;
     case 'stars':
       for (const s of STARS) shp(ctx, s, dc.m(RAW.gemY), { d: 0, lw: 1, wo: 0 });
+      break;
+    case 'scales':
+      ctx.save();
+      ctx.clip(A.cuirass);
+      ink(ctx, A.scales, 1.4, trim.b);
+      ctx.restore();
+      shp(ctx, A.gemBig, trim, { d: 1.4, rim: 1, lw: 1.6 });
+      sparkle(dc, 14, -40, 7, 450);
+      break;
+    case 'runes':
+      ink(ctx, A.runes, 2.0, trim.l);
+      ink(ctx, A.runes, 1.0, '#FFFFFF');
+      sparkle(dc, 12, -46, 7, 1100);
+      break;
+    case 'wolfPelt':
+      shp(ctx, A.wolfStrap, dc.m(RAW.darkLeather), { d: 2, lw: 1.6, clip: A.cuirass });
+      shp(ctx, A.wolfBuckle, trim, { d: 1, rim: 0.8, lw: 1.4 });
+      shp(ctx, FUR_COLLAR, def.trim === 'furWhite' || def.trim === 'fur' ? trim : dc.m(RAW.furWhite), { d: 3, rim: 1.4, lw: 2.2 });
+      break;
+    case 'lamellar':
+      ink(ctx, A.lamellarCords, 2.0, trim.b);
+      shp(ctx, A.gemBig, trim, { d: 1.2, rim: 0.8, lw: 1.5 });
+      break;
+    case 'cosmos':
+      ink(ctx, A.cosmosArc, 1.6, trim.l);
+      for (const s of STARS) shp(ctx, s, trim, { d: 0, lw: 1, wo: 0 });
+      sparkle(dc, 10, -36, 8, 900);
+      break;
+    case 'chains':
+      ink(ctx, A.chainLinks, 3.2, '#2A1810');
+      ink(ctx, A.chainLinks, 1.7, trim.b);
+      shp(ctx, A.gemBig, trim, { d: 1.4, rim: 1, lw: 1.6 });
+      sparkle(dc, 10, -35, 7, 650);
       break;
   }
 }
@@ -696,6 +762,8 @@ const SD = {
   scutumRim: P('M-17 -38 C-12 -42 12 -42 17 -38 L17 38 C12 42 -12 42 -17 38 Z M-13.5 -34.5 L-13.5 34.5 C-10 37.5 10 37.5 13.5 34.5 L13.5 -34.5 C10 -38 -10 -38 -13.5 -34.5 Z'),
   bolts: P('M-3 -30 L4 -18 L-1 -16 L5 -6 L-6 -20 L-1 -22 Z M-3 6 L4 18 L-1 20 L5 30 L-6 16 L-1 14 Z'),
   runesS: P('M0 -26 L0 -12 M-5 -22 L5 -16 M-4 2 L4 2 L-4 14 L4 14 M0 20 L0 30 M-4 24 L0 20 L4 24'),
+  lionEmb: P('M0 -18 L8 -10 L12 2 L6 14 L0 18 L-6 14 L-12 2 L-8 -10 Z M-6 -6 L-2 -4 M6 -6 L2 -4 M0 2 L0 10'),
+  frostEmb: P('M0 -20 L0 20 M-14 -10 L14 10 M14 -10 L-14 10 M-5 -16 L0 -11 L5 -16 M-5 16 L0 11 L5 16'),
   sBoss: ell(0, 0, 7, 9),
   tower: P('M-20 -44 C-10 -48 10 -48 20 -44 L20 34 C12 44 -12 44 -20 34 Z'),
   towerRim: P('M-20 -44 C-10 -48 10 -48 20 -44 L20 34 C12 44 -12 44 -20 34 Z M-15.5 -39.5 L-15.5 32 C-9 39 9 39 15.5 32 L15.5 -39.5 C8 -43 -8 -43 -15.5 -39.5 Z'),
@@ -713,7 +781,7 @@ interface SdDef {
   fam: SdFam;
   mat: string;
   rim: string;
-  emb?: 'lambda' | 'sun' | 'wings' | 'dragon' | 'bolts' | 'runes';
+  emb?: 'lambda' | 'sun' | 'wings' | 'dragon' | 'bolts' | 'runes' | 'lion' | 'frost';
   scale?: number;
 }
 const SHIELDS: Record<string, SdDef> = {
@@ -730,8 +798,8 @@ const SHIELDS: Record<string, SdDef> = {
   focus_astral: { fam: 'focus', mat: 'gemB', rim: 'gold' },
   tome_celeste: { fam: 'book', mat: '#2B3566', rim: 'gold' },
   // Nouveaux skins de boucliers & grimoires
-  bouclier_lion: { fam: 'hoplon', mat: 'cobalt', rim: 'sunGold', emb: 'sun' },
-  bouclier_glace: { fam: 'kite', mat: 'frostCrystal', rim: 'mithril', emb: 'wings' },
+  bouclier_lion: { fam: 'hoplon', mat: 'cobalt', rim: 'sunGold', emb: 'lion' },
+  bouclier_glace: { fam: 'kite', mat: 'frostCrystal', rim: 'mithril', emb: 'frost' },
   bouclier_crimson: { fam: 'scutum', mat: 'crimsonSteel', rim: 'sunGold', emb: 'dragon' },
   grimoire_neant: { fam: 'book', mat: 'voidSteel', rim: 'amethyst' },
   focus_solaire: { fam: 'focus', mat: 'fire', rim: 'sunGold' },
@@ -776,6 +844,7 @@ export function drawShield(dc: DC, id: GearId, far = true) {
       if (!dc.flash) {
         if (def.emb === 'lambda') shp(ctx, SD.lambda, m(RAW.plume), { d: 1.4, lw: 1.6 });
         if (def.emb === 'sun') shp(ctx, SD.sun, m(RAW.gemY), { d: 1.4, rim: 1, lw: 1.6 });
+        if (def.emb === 'lion') shp(ctx, SD.lionEmb, rim, { d: 1.6, rim: 1, lw: 1.6 });
       }
       break;
     case 'kite':
@@ -783,6 +852,10 @@ export function drawShield(dc: DC, id: GearId, far = true) {
       shp(ctx, SD.kite, body, { d: 5, rim: 1.6, lw: 2.4 });
       if (def.emb === 'wings' && !dc.flash) shp(ctx, SD.wingEmb, m(RAW.white), { d: 1.2, lw: 1.4 });
       else if (def.emb === 'dragon' && !dc.flash) shp(ctx, SD.dragonEmb, m(RAW.gold), { d: 1.4, rim: 1, lw: 1.6 });
+      else if (def.emb === 'frost' && !dc.flash) {
+        ink(ctx, SD.frostEmb, 2.8, '#2A1810');
+        ink(ctx, SD.frostEmb, 1.5, '#FFFFFF');
+      }
       else shp(ctx, SD.kiteBand, rim, { d: 1.5, lw: 1.6, clip: SD.kite });
       shp(ctx, SD.kiteRim, rim, { d: 2, rim: 1.2, lw: 1.8, rule: 'evenodd' });
       break;
@@ -790,7 +863,10 @@ export function drawShield(dc: DC, id: GearId, far = true) {
       thick(SD.scutum);
       shp(ctx, SD.scutum, body, { d: 5, lw: 2.4 });
       shp(ctx, SD.scutumRim, rim, { d: 2, rim: 1.2, lw: 1.6, rule: 'evenodd' });
-      if (!dc.flash) shp(ctx, SD.bolts, rim, { d: 1.5, rim: 1, lw: 1.4 });
+      if (!dc.flash) {
+        if (def.emb === 'dragon') shp(ctx, SD.dragonEmb, rim, { d: 1.4, rim: 1, lw: 1.6 });
+        else shp(ctx, SD.bolts, rim, { d: 1.5, rim: 1, lw: 1.4 });
+      }
       shp(ctx, SD.sBoss, rim, { d: 3, rim: 1.6, lw: 2 });
       break;
     case 'tower':

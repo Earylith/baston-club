@@ -8,8 +8,8 @@ import {
   getItemMinLevel,
   getMinLevelForPet,
   getWeaponQuality,
+  getWeaponQualityInfo,
   RARITY_META,
-  WEAPON_QUALITY,
 } from '../game/balance';
 import { describeGearBonuses, describeWeaponDamage, slotLabel } from '../game/describe';
 import { CHEST_DROP_RATES, CHEST_TIER_ORDER, CHEST_TIERS, getChestShopPrice } from '../game/dailyChest';
@@ -624,7 +624,17 @@ export const ShopView: React.FC<ShopViewProps> = ({
       body = (
         <>
           <Row label="Dégâts" value={describeWeaponDamage(w, q)} />
-          {owned && <Row label="Qualité" value={<span style={{ color: WEAPON_QUALITY[q].color }}>{WEAPON_QUALITY[q].label}</span>} />}
+          {owned && (
+            <Row
+              label="Qualité"
+              value={
+                <span style={{ color: getWeaponQualityInfo(q).color }}>
+                  {getWeaponQualityInfo(q).label}
+                  {q !== 0 ? ` (${Math.round((getWeaponQualityInfo(q).mult - 1) * 100) > 0 ? '+' : ''}${Math.round((getWeaponQualityInfo(q).mult - 1) * 100)} %)` : ''}
+                </span>
+              }
+            />
+          )}
           {!inHand ? (
             <InlineCompareCard
               brute={brute}

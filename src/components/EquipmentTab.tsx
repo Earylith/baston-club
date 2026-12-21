@@ -8,8 +8,8 @@ import {
   getGearUpgradeCost,
   getItemMinLevel,
   getWeaponQuality,
+  getWeaponQualityInfo,
   RARITY_META,
-  WEAPON_QUALITY,
 } from '../game/balance';
 import { getEquippedActiveSpells, MAX_EQUIPPED_SPELLS } from '../game/bruteGenerator';
 import { GEAR, getWeaponUpgradeCost, SKILLS, WEAPONS } from '../game/catalog';
@@ -257,7 +257,15 @@ export const EquipmentTab: React.FC<{
         <>
           <Row label="Dégâts" value={describeWeaponDamage(w, q)} />
           {t > 0 && <Row label="Renfort" value={`+${Math.round(t * COMBAT_CAPS.weaponDamageBonusPerTier * 100)} % dégâts`} tone="up" />}
-          <Row label="Qualité" value={<span style={{ color: WEAPON_QUALITY[q].color }}>{WEAPON_QUALITY[q].label}</span>} />
+          <Row
+            label="Qualité"
+            value={
+              <span style={{ color: getWeaponQualityInfo(q).color }}>
+                {getWeaponQualityInfo(q).label}
+                {q !== 0 ? ` (${Math.round((getWeaponQualityInfo(q).mult - 1) * 100) > 0 ? '+' : ''}${Math.round((getWeaponQualityInfo(q).mult - 1) * 100)} %)` : ''}
+              </span>
+            }
+          />
           {inHand !== w.id ? (
             <InlineCompareCard
               brute={brute}

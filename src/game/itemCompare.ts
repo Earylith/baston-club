@@ -4,7 +4,7 @@ import {
   getBruteCombatClass,
   getScaledGearStats,
   getWeaponQuality,
-  WEAPON_QUALITY,
+  getWeaponQualityInfo,
 } from './balance';
 import { computeActiveGearSets } from './gearSets';
 import { RESOURCE_META, resourceKindOf } from './spells';
@@ -239,7 +239,7 @@ function getEffectiveWeaponDamageRange(
   quality: number,
   upgradeTier: number
 ): { lo: number; hi: number; avg: number; dpt: number } {
-  const qMult = WEAPON_QUALITY[Math.max(0, Math.min(WEAPON_QUALITY.length - 1, quality))].mult;
+  const qMult = getWeaponQualityInfo(quality).mult;
   const tMult = 1 + upgradeTier * COMBAT_CAPS.weaponDamageBonusPerTier;
   const lo = Math.round(w.minDmg * qMult * tMult);
   const hi = Math.round(w.maxDmg * qMult * tMult);
