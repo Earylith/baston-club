@@ -21,6 +21,7 @@ import { Brute, ConsumableDef, FureurState, GearDef, GearSlot, PetDef, Rarity, S
 import { GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { FureurBadge } from './FureurBadge';
 import { ComparableItem, InlineCompareCard, ItemCompareModal } from './ItemComparePanel';
+import { canCompareItems } from '../game/itemCompare';
 import {
   Btn,
   Chip,
@@ -142,8 +143,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
     if (
       pinnedCompare &&
       (p.kind === 'gear' || p.kind === 'weapon') &&
-      p.kind === pinnedCompare.kind &&
-      p.item.id !== pinnedCompare.item.id
+      canCompareItems(pinnedCompare, p)
     ) {
       setComparePair({
         left: pinnedCompare,
@@ -155,6 +155,17 @@ export const ShopView: React.FC<ShopViewProps> = ({
       return;
     }
     setPick(p);
+  };
+
+  const pinItemForCompare = (item: ComparableItem) => {
+    setPinnedCompare((prev) => {
+      if (prev && prev.kind === item.kind && prev.item.id === item.item.id) return null;
+      return item;
+    });
+    if (item.kind === 'gear') {
+      setSlot(item.item.slot);
+    }
+    if (!desktop) setPick(null);
   };
 
   /* ---------- actions ---------- */
@@ -323,11 +334,26 @@ export const ShopView: React.FC<ShopViewProps> = ({
       {tab === 'gear' && (
         <>
           <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-            <Chip active={slot === 'all'} onClick={() => setSlot('all')}>
+            <Chip
+              active={slot === 'all'}
+              onClick={() => {
+                setSlot('all');
+                if (pinnedCompare?.kind === 'gear') setPinnedCompare(null);
+              }}
+            >
               Tout
             </Chip>
             {SLOTS.map((s) => (
-              <Chip key={s} active={slot === s} onClick={() => setSlot(s)}>
+              <Chip
+                key={s}
+                active={slot === s}
+                onClick={() => {
+                  setSlot(s);
+                  if (pinnedCompare?.kind === 'gear' && pinnedCompare.item.slot !== s) {
+                    setPinnedCompare(null);
+                  }
+                }}
+              >
                 {s === 'shield' ? slotLabel('shield', cls.id) : SLOT_NAME[s]}
               </Chip>
             ))}
@@ -527,12 +553,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
               current={currentItem}
               candidate={candidateItem}
               isPinnedForCompare={pinnedCompare?.kind === 'gear' && pinnedCompare.item.id === g.id}
-              onPinForCompare={() => {
-                setPinnedCompare((prev) =>
-                  prev?.kind === 'gear' && prev.item.id === g.id ? null : candidateItem
-                );
-                if (!desktop) setPick(null);
-              }}
+              onPinForCompare={() => pinItemForCompare(candidateItem)}
               onOpenFullCompare={
                 currentItem
                   ? () =>
@@ -552,13 +573,12 @@ export const ShopView: React.FC<ShopViewProps> = ({
                 type="button"
                 onClick={() => {
                   soundEngine.playClick();
-                  setPinnedCompare(candidateItem);
-                  if (!desktop) setPick(null);
+                  pinItemForCompare(candidateItem);
                 }}
                 className="mt-2 w-full min-h-[34px] rounded-lg border border-[#3E2E22] bg-[#16100C] hover:border-[#E8B54A] px-3 text-xs font-bold text-[#FEF08A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Scale className="w-3.5 h-3.5" />
-                Comparer à une autre pièce
+                Comparer à un autre {slotLabel(g.slot, cls.id, g)}
               </button>
             </div>
           )}
@@ -611,12 +631,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
               current={currentItem}
               candidate={candidateItem}
               isPinnedForCompare={pinnedCompare?.kind === 'weapon' && pinnedCompare.item.id === w.id}
-              onPinForCompare={() => {
-                setPinnedCompare((prev) =>
-                  prev?.kind === 'weapon' && prev.item.id === w.id ? null : candidateItem
-                );
-                if (!desktop) setPick(null);
-              }}
+              onPinForCompare={() => pinItemForCompare(candidateItem)}
               onOpenFullCompare={
                 currentItem
                   ? () =>
@@ -814,7 +829,9 @@ export const ShopView: React.FC<ShopViewProps> = ({
           <span className="flex items-center gap-1.5 min-w-0">
             <Scale className="w-4 h-4 shrink-0 text-[#FACC15]" />
             <span className="truncate">
-              Comparaison : <strong>{pinnedCompare.item.name}</strong> · Touchez un 2e objet
+              Comparaison ({pinnedCompare.kind === 'gear' ? slotLabel(pinnedCompare.item.slot, cls.id, pinnedCompare.item) : 'Arme'}) :{' '}
+              <strong>{pinnedCompare.item.name}</strong> · Touchez un autre{' '}
+              {pinnedCompare.kind === 'gear' ? slotLabel(pinnedCompare.item.slot, cls.id, pinnedCompare.item) : 'modèle d’arme'}
             </span>
           </span>
           <button

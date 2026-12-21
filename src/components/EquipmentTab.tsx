@@ -20,6 +20,7 @@ import { soundEngine } from '../game/soundEngine';
 import { Brute, GearDef, GearSlot, SkillId, WeaponId } from '../game/types';
 import { GearIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { ComparableItem, InlineCompareCard, ItemCompareModal } from './ItemComparePanel';
+import { canCompareItems } from '../game/itemCompare';
 import { Btn, Chip, DetailPane, ItemTile, PanelTitle, RarityDot, Row, SpellGlyph, TileGrid, useIsDesktop } from './kit';
 
 const SLOTS: GearSlot[] = ['helm', 'shoulders', 'armor', 'gloves', 'amulet', 'shield'];
@@ -74,10 +75,24 @@ export const EquipmentTab: React.FC<{
     .sort((a, b) => getItemMinLevel(b) - getItemMinLevel(a));
   const bagWeapons = [...brute.weapons].sort((a, b) => getItemMinLevel(WEAPONS[b]) - getItemMinLevel(WEAPONS[a]));
 
+  const pinItemForCompare = (item: ComparableItem) => {
+    setPinnedCompare((prev) => {
+      if (prev && prev.kind === item.kind && prev.item.id === item.item.id) return null;
+      return item;
+    });
+    if (item.kind === 'gear') {
+      setBag('gear');
+      setSlot(item.item.slot);
+    } else {
+      setBag('weapons');
+    }
+    if (!desktop) setSel(null);
+  };
+
   const pickGear = (id: string) => {
     soundEngine.playClick();
     const g = GEAR[id as keyof typeof GEAR];
-    if (pinnedCompare && pinnedCompare.kind === 'gear' && g && g.id !== pinnedCompare.item.id) {
+    if (pinnedCompare && g && canCompareItems(pinnedCompare, { kind: 'gear', item: g })) {
       setComparePair({
         left: pinnedCompare,
         right: { kind: 'gear', item: g },
@@ -94,7 +109,7 @@ export const EquipmentTab: React.FC<{
     soundEngine.playClick();
     onPreviewWeapon?.(id);
     const w = WEAPONS[id];
-    if (pinnedCompare && pinnedCompare.kind === 'weapon' && w && w.id !== pinnedCompare.item.id) {
+    if (pinnedCompare && w && canCompareItems(pinnedCompare, { kind: 'weapon', item: w })) {
       setComparePair({
         left: pinnedCompare,
         right: { kind: 'weapon', item: w },
@@ -183,12 +198,7 @@ export const EquipmentTab: React.FC<{
               current={currentItem}
               candidate={candidateItem}
               isPinnedForCompare={pinnedCompare?.kind === 'gear' && pinnedCompare.item.id === g.id}
-              onPinForCompare={() => {
-                setPinnedCompare((prev) =>
-                  prev?.kind === 'gear' && prev.item.id === g.id ? null : candidateItem
-                );
-                if (!desktop) setSel(null);
-              }}
+              onPinForCompare={() => pinItemForCompare(candidateItem)}
               onOpenFullCompare={
                 currentItem
                   ? () =>
@@ -206,13 +216,12 @@ export const EquipmentTab: React.FC<{
               type="button"
               onClick={() => {
                 soundEngine.playClick();
-                setPinnedCompare(candidateItem);
-                if (!desktop) setSel(null);
+                pinItemForCompare(candidateItem);
               }}
               className="mt-2.5 w-full min-h-[34px] rounded-lg border border-[#3E2E22] bg-[#16100C] hover:border-[#E8B54A] px-3 text-xs font-bold text-[#FEF08A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Scale className="w-3.5 h-3.5" />
-              Comparer à une autre pièce
+              Comparer à un autre {slotLabel(g.slot, cls.id, g)}
             </button>
           )}
           {set && (
@@ -255,12 +264,7 @@ export const EquipmentTab: React.FC<{
               current={currentItem}
               candidate={candidateItem}
               isPinnedForCompare={pinnedCompare?.kind === 'weapon' && pinnedCompare.item.id === w.id}
-              onPinForCompare={() => {
-                setPinnedCompare((prev) =>
-                  prev?.kind === 'weapon' && prev.item.id === w.id ? null : candidateItem
-                );
-                if (!desktop) setSel(null);
-              }}
+              onPinForCompare={() => pinItemForCompare(candidateItem)}
               onOpenFullCompare={
                 currentItem
                   ? () =>
@@ -278,8 +282,7 @@ export const EquipmentTab: React.FC<{
               type="button"
               onClick={() => {
                 soundEngine.playClick();
-                setPinnedCompare(candidateItem);
-                if (!desktop) setSel(null);
+                pinItemForCompare(candidateItem);
               }}
               className="mt-2.5 w-full min-h-[34px] rounded-lg border border-[#3E2E22] bg-[#16100C] hover:border-[#E8B54A] px-3 text-xs font-bold text-[#FEF08A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
@@ -333,7 +336,7 @@ export const EquipmentTab: React.FC<{
         data-testid={`slot-${s}`}
         onClick={() => {
           soundEngine.playClick();
-          if (g) setSel({ kind: 'gear', id: g.id });
+          if (g) pickGear(g.id);
           else {
             setBag('gear');
             setSlot(s);
@@ -365,7 +368,9 @@ export const EquipmentTab: React.FC<{
             <span className="flex items-center gap-1.5 min-w-0">
               <Scale className="w-4 h-4 shrink-0 text-[#FACC15]" />
               <span className="truncate">
-                Comparaison : <strong>{pinnedCompare.item.name}</strong> · Touchez un 2e objet
+                Comparaison ({pinnedCompare.kind === 'gear' ? slotLabel(pinnedCompare.item.slot, cls.id, pinnedCompare.item) : 'Arme'}) :{' '}
+                <strong>{pinnedCompare.item.name}</strong> · Touchez un autre{' '}
+                {pinnedCompare.kind === 'gear' ? slotLabel(pinnedCompare.item.slot, cls.id, pinnedCompare.item) : 'modèle d’arme'}
               </span>
             </span>
             <button

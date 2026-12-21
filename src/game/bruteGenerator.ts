@@ -38,7 +38,7 @@ import {
   MAX_WEAPON_QUALITY,
   WEAPON_QUALITY,
 } from './balance';
-import { MASTERY_RANK_XP } from './weaponMastery';
+import { MASTERY_RANK_XP, MAX_MASTERY_RANK } from './weaponMastery';
 import { KIT_REV } from './classContent';
 import { computeAggregatedSetBonuses } from './gearSets';
 import { computeTalentBonuses, getAvailableTalents, getClassTalentTree, getOwnedTalentIds } from './talents';
@@ -442,7 +442,7 @@ export function createBossBrute(boss: BossDef, powerOverride?: number): Brute {
   const { weapon: wTier } = getExpectedUpgradeTiers(boss.level);
   const weaponUpgrades: Partial<Record<WeaponId, number>> = {};
   if (weapons[0] && wTier > 0) weaponUpgrades[weapons[0]] = wTier;
-  const masteryRank = Math.min(10, 1 + Math.floor(boss.level / 7));
+  const masteryRank = Math.min(MAX_MASTERY_RANK, 1 + Math.floor(boss.level / 4));
 
   // Ses sorts d'abord (équipés en priorité), complétés par ceux de sa classe.
   const skills = Array.from(new Set([...boss.skills, ...base.skills]));
@@ -738,7 +738,7 @@ export function generateRivalBrute(
     weaponUpgrades[weapons[0]] = wTier;
   }
 
-  const rivalMasteryRank = Math.min(10, 1 + Math.floor(lvl / 7));
+  const rivalMasteryRank = Math.min(MAX_MASTERY_RANK, 1 + Math.floor(lvl / 4));
   // Son arme principale a pu sortir meilleure que la normale, comme celles du joueur.
   const weaponQuality: Partial<Record<WeaponId, number>> = {};
   if (weapons[0] && lvl >= 4) weaponQuality[weapons[0]] = rollWeaponQuality(rng);

@@ -3,18 +3,18 @@ import { ArrowLeftRight, Columns2, Pin, Scale, X } from 'lucide-react';
 import { getBruteCombatClass, getItemMinLevel, RARITY_META } from '../game/balance';
 import { slotLabel } from '../game/describe';
 import {
+  canCompareItems,
+  ComparableItem,
   compareGearItems,
   compareWeaponItems,
   StatDiffRow,
 } from '../game/itemCompare';
 import { soundEngine } from '../game/soundEngine';
-import { Brute, GearDef, WeaponDef } from '../game/types';
+import { Brute } from '../game/types';
 import { GearIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { Btn } from './kit';
 
-export type ComparableItem =
-  | { kind: 'gear'; item: GearDef }
-  | { kind: 'weapon'; item: WeaponDef };
+export type { ComparableItem };
 
 function ipBadgeStyle(delta: number): string {
   if (delta > 0) return 'bg-[#14532D]/70 border-[#4ADE80]/50 text-[#4ADE80]';
@@ -194,7 +194,13 @@ export const InlineCompareCard: React.FC<InlineCompareCardProps> = ({
               }`}
             >
               <Pin className="w-3.5 h-3.5" />
-              {isPinnedForCompare ? 'Épinglé (choisir 2e)' : 'Comparer à un autre'}
+              {isPinnedForCompare
+                ? candidate.kind === 'gear'
+                  ? `Épinglé · choisir un autre ${slotLabel(candidate.item.slot, getBruteCombatClass(brute).id, candidate.item)}`
+                  : 'Épinglé · choisir une autre arme'
+                : candidate.kind === 'gear'
+                ? `Comparer (${slotLabel(candidate.item.slot, getBruteCombatClass(brute).id, candidate.item)})`
+                : 'Comparer (Arme)'}
             </button>
           )}
         </div>
@@ -235,7 +241,11 @@ export const ItemCompareModal: React.FC<ItemCompareModalProps> = ({
   onClose,
 }) => {
   const cls = useMemo(() => getBruteCombatClass(brute), [brute]);
-  const sameKind = left.kind === right.kind;
+  const sameKind = canCompareItems(left, right);
+  const categoryTitle =
+    left.kind === 'gear'
+      ? slotLabel(left.item.slot, cls.id, left.item)
+      : 'Armes';
 
   const gearCmp = useMemo(() => {
     if (!sameKind || left.kind !== 'gear' || right.kind !== 'gear') return null;
@@ -327,7 +337,7 @@ export const ItemCompareModal: React.FC<ItemCompareModalProps> = ({
           <div className="flex items-center gap-2 min-w-0">
             <Scale className="w-4 h-4 text-[#E8B54A] shrink-0" />
             <h2 className="font-display text-base sm:text-lg font-extrabold truncate">
-              Comparateur
+              Comparateur · {categoryTitle}
             </h2>
             <span
               className={`rounded-full border px-2 py-0.5 font-mono-num text-[11px] font-extrabold shrink-0 ${ipBadgeStyle(

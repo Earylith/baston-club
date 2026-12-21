@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Flame, Shield, Sparkles, Swords } from 'lucide-react';
 import { computeFullCombatStats } from '../game/combatStats';
+import { MAX_MASTERY_RANK } from '../game/weaponMastery';
 import { Brute } from '../game/types';
 
 interface FullCombatStatsPanelProps {
@@ -184,7 +185,7 @@ export const FullCombatStatsPanel: React.FC<FullCombatStatsPanelProps> = ({
       label: `Maîtrise R.${full.masteryRank}`,
       value: `+${full.masteryDamagePct} %`,
       color: '#E8B54A',
-      detail: `Rang de maîtrise ${full.masteryRank}/10 : +${full.masteryDamagePct} % dégâts d’arme + bonus de classe permanents.`,
+      detail: `Rang de maîtrise ${full.masteryRank}/${MAX_MASTERY_RANK} : +${full.masteryDamagePct} % dégâts d’arme + bonus de paliers et de classe permanents.`,
     },
   ];
 

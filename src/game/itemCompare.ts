@@ -10,6 +10,29 @@ import { computeActiveGearSets } from './gearSets';
 import { RESOURCE_META, resourceKindOf } from './spells';
 import { Brute, BruteStats, GearDef, WeaponDef } from './types';
 
+export type ComparableItem =
+  | { kind: 'gear'; item: GearDef }
+  | { kind: 'weapon'; item: WeaponDef };
+
+/**
+ * Vérifie que deux objets peuvent être comparés :
+ * - même catégorie (arme vs arme, ou équipement vs équipement)
+ * - pour l'équipement, exactement le même emplacement (casque vs casque, plastron vs plastron…)
+ * - deux objets distincts.
+ */
+export function canCompareItems(
+  a: ComparableItem | null | undefined,
+  b: ComparableItem | null | undefined
+): boolean {
+  if (!a || !b) return false;
+  if (a.kind !== b.kind) return false;
+  if (a.item.id === b.item.id) return false;
+  if (a.kind === 'gear' && b.kind === 'gear') {
+    return a.item.slot === b.item.slot;
+  }
+  return true;
+}
+
 export interface StatDiffRow {
   key: string;
   label: string;

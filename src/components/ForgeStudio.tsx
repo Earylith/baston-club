@@ -73,6 +73,7 @@ import {
   getMaxDrillRankForLevel,
   getNextDrillUnlockLevel,
   getWeaponMasteryBonuses,
+  MASTERY_TIERS,
   MAX_MASTERY_RANK,
 } from '../game/weaponMastery';
 import { getStatAffinity } from '../game/statAffinity';
@@ -872,7 +873,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
             </>
           )}
 
-          {/* Maîtrise : une seule jauge, qui monte à chaque combat. */}
+          {/* Maîtrise : jauge de carrière sur 20 rangs et 4 paliers (Niv. 1 -> 75). */}
           {activeTab === 'mastery' && (() => {
             const prog = getMasteryProgress(getMasteryXp(brute));
             const bonus = getWeaponMasteryBonuses(brute, brute.favoriteWeapon ?? brute.weapons[0] ?? null);
@@ -884,38 +885,91 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
             const classId = brute.originId ?? 'gladiateur';
             const active: string[] = [`+${Math.round((bonus.damageMult - 1) * 1000) / 10} % de dégâts d’arme`];
             if (bonus.critBonus > 0) active.push(`+${Math.round(bonus.critBonus * 1000) / 10} % Critique`);
-            if (bonus.critDamageBonus > 0) active.push(`+${Math.round(bonus.critDamageBonus * 100)} % Dégâts critiques`);
+            if (bonus.critDamageBonus > 0) active.push(`+${Math.round(bonus.critDamageBonus * 1000) / 10} % Dégâts critiques`);
             if (bonus.comboBonus > 0) active.push(`+${Math.round(bonus.comboBonus * 1000) / 10} % Combo`);
             if (bonus.postureBonus > 0) active.push(`+${bonus.postureBonus} Posture`);
             if (bonus.counterBonus > 0) active.push(`+${Math.round(bonus.counterBonus * 1000) / 10} % Contre`);
             if (bonus.blockBonus > 0) active.push(`+${Math.round(bonus.blockBonus * 1000) / 10} % Parade`);
             if (bonus.dodgeBonus > 0) active.push(`+${Math.round(bonus.dodgeBonus * 1000) / 10} % Esquive`);
-            if (bonus.spellBoost > 0) active.push(`+${Math.round(bonus.spellBoost * 100)} % dégâts des sorts`);
+            if (bonus.spellBoost > 0) active.push(`+${Math.round(bonus.spellBoost * 1000) / 10} % dégâts des sorts`);
             return (
               <div className="space-y-3" data-testid="weapon-mastery-panel">
                 <div className="rounded-xl p-4 bg-[#FAF1E2] border border-[#2A1C14]/25 space-y-3" data-testid="mastery-card">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <h3 className="font-display text-lg font-extrabold text-[#1E130D]">Maîtrise du combat</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <h3 className="font-display text-lg font-extrabold text-[#1E130D]">Maîtrise du combat</h3>
+                      <span
+                        className="rounded-full px-2.5 py-0.5 text-[11px] font-extrabold border"
+                        style={{
+                          backgroundColor: '#1E130D',
+                          borderColor: prog.tier.color,
+                          color: prog.tier.color,
+                        }}
+                      >
+                        {prog.tier.label}
+                      </span>
+                    </div>
                     <span className="font-mono-num text-sm font-extrabold text-[#7C2D12]">
                       Rang {prog.rank}/{MAX_MASTERY_RANK}
                     </span>
                   </div>
                   <p className="text-xs text-[#5E4736] leading-snug">
-                    Elle monte à chaque combat, quelle que soit l’arme en main. Chaque rang : {describeMasteryPerRank(classId)}.
+                    Une progression de longue haleine du Niv. 1 au Niv. 75. Chaque rang : {describeMasteryPerRank(classId)}.
                   </p>
                   <div>
                     <div className="flex items-center justify-between text-[11px] font-bold text-[#6E5440] mb-1">
-                      <span>{prog.isMax ? 'Rang maximal atteint' : `Prochain rang à ${prog.nextThreshold} XP`}</span>
-                      <span className="font-mono-num">{prog.xp} XP</span>
+                      <span>
+                        {prog.isMax
+                          ? 'Grand Maître Légendaire atteint !'
+                          : `Prochain rang à ${prog.nextThreshold.toLocaleString('fr-FR')} XP`}
+                      </span>
+                      <span className="font-mono-num">{prog.xp.toLocaleString('fr-FR')} XP</span>
                     </div>
                     <div className="h-3 w-full rounded-full bg-[#DFC9A1] border border-[#2A1C14]/30 overflow-hidden">
-                      <div className="h-full bg-[#7C2D12] transition-all duration-300" style={{ width: `${prog.pct}%` }} />
+                      <div
+                        className="h-full transition-all duration-300"
+                        style={{ width: `${prog.pct}%`, backgroundColor: prog.tier.color === '#A8A29E' ? '#7C2D12' : prog.tier.color }}
+                      />
                     </div>
                   </div>
                   <p className="text-xs font-bold text-[#15803D] leading-relaxed">Acquis : {active.join(' · ')}</p>
-                  <div className="flex items-center justify-between gap-2">
+
+                  {/* 4 Paliers de carrière (R.5 / R.10 / R.15 / R.20) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1">
+                    {MASTERY_TIERS.map((tier) => {
+                      const unlocked = prog.rank >= tier.milestoneRank;
+                      return (
+                        <div
+                          key={tier.id}
+                          className={`rounded-lg border px-2.5 py-2 text-xs ${
+                            unlocked
+                              ? 'bg-[#1E130D] text-[#FAF1E2]'
+                              : 'bg-[#EFE1C6] border-[#2A1C14]/20 text-[#5E4736]'
+                          }`}
+                          style={{ borderColor: unlocked ? tier.color : undefined }}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className="font-display font-extrabold"
+                              style={{ color: unlocked ? tier.color : '#3E2B1E' }}
+                            >
+                              Palier R.{tier.milestoneRank} · {tier.label}
+                            </span>
+                            <span className="text-[10px] font-extrabold">
+                              {unlocked ? '✓ Actif' : `Rang ${tier.milestoneRank}`}
+                            </span>
+                          </div>
+                          <p className={`text-[11px] mt-0.5 ${unlocked ? 'text-[#E6D5BE]' : 'text-[#6E5440]'}`}>
+                            {tier.milestoneBonusLabel}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <span className="text-[11px] text-[#6E5440]">
-                      Une victoire rapporte 18 XP, une défaite 8, chaque technique réussie 8.
+                      Entraînement à l’or plafonné au Rang {maxDrillRank}/{MAX_MASTERY_RANK} à votre niveau (Niv. {brute.level}).
                     </span>
                     <button
                       type="button"
@@ -936,7 +990,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                       ) : (
                         <>
                           <Dumbbell className="w-3.5 h-3.5 text-[#FACC15]" />
-                          <span>S’entraîner · {drillCost} or</span>
+                          <span>S’entraîner · {drillCost.toLocaleString('fr-FR')} or</span>
                         </>
                       )}
                     </button>

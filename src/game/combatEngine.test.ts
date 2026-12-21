@@ -157,7 +157,7 @@ import {
   applyAdminGiftToSave,
   isAdminUser,
 } from './adminService';
-import { compareGearItems, compareWeaponItems } from './itemCompare';
+import { canCompareItems, compareGearItems, compareWeaponItems } from './itemCompare';
 import { computeFullCombatStats } from './combatStats';
 import {
   GUEST_MAX_LEVEL,
@@ -745,10 +745,15 @@ test('expanded Lv 1-75 RPG catalog has 190+ items across all 5 rarities and all 
   }
 });
 
-test('single mastery gauge advances via duel XP and Gold drills, and boosts weapon combat damage', () => {
+test('single mastery gauge spans 20 ranks across Lv 1-75, avoids early max-out, and boosts weapon combat damage', () => {
   assert.equal(getMasteryRankFromXp(0), 1);
-  assert.ok(getMasteryRankFromXp(1500) >= 8);
-  assert.equal(getMasteryRankFromXp(99999), 10);
+  // 2 450 XP (ancien rang max atteint au Niv. 16) correspond désormais au Rang 6/20 (Vétéran), plus au plafond !
+  assert.equal(getMasteryRankFromXp(2450), 6);
+  assert.equal(getMasteryRankFromXp(8500), 10);
+  assert.equal(getMasteryRankFromXp(26700), 15);
+  assert.equal(getMasteryRankFromXp(99999), 20);
+  assert.equal(getMaxDrillRankForLevel(16), 6);
+  assert.equal(getMaxDrillRankForLevel(75), 20);
 
   const b = createStarterBrute('MaitreHache', 888, 'berserker');
   b.gold = 5000;
@@ -757,10 +762,11 @@ test('single mastery gauge advances via duel XP and Gold drills, and boosts weap
   assert.ok(getMasteryXp(drilled!) > 0);
   assert.ok(drilled!.gold < b.gold);
 
-  const trained = applyMasteryXpGains(b, 1500);
+  const trained = applyMasteryXpGains(b, 27000);
   const bonus = getWeaponMasteryBonuses(trained, 'hache');
-  assert.ok(bonus.rank >= 8, `Expected rank >= 8, got ${bonus.rank}`);
-  assert.ok(bonus.damageMult > 1.15);
+  assert.ok(bonus.rank >= 15, `Expected rank >= 15, got ${bonus.rank}`);
+  assert.ok(bonus.damageMult > 1.2);
+  assert.ok(bonus.critBonus >= 0.03, 'Palier 15 doit octroyer le bonus Critique de palier');
   assert.ok(bonus.postureBonus > 0, 'le berserker gagne de la Posture par rang');
 
   // ancienne sauvegarde : la plus haute des anciennes familles est reprise
@@ -772,7 +778,8 @@ test('single mastery gauge advances via duel XP and Gold drills, and boosts weap
     p.weapons = ['hache'];
     p.favoriteWeapon = 'hache';
     p.masteryXp = xp;
-    const r = generateRivalBrute('Mannequin', 3, 0);
+    const r = createStarterBrute('Mannequin', 99, 'berserker');
+    r.equippedGear = {};
     const s = new CombatSession(p, r, 'colosseum', 9191);
     while (!s.awaitingPlayerInput && !s.finished) s.advanceOrStep(true);
     s.right.effectiveStats.agility = 0;
@@ -781,8 +788,8 @@ test('single mastery gauge advances via duel XP and Gold drills, and boosts weap
   };
 
   const dmgRank1 = strikeWithMastery(0);
-  const dmgRank10 = strikeWithMastery(99999);
-  assert.ok(dmgRank10 > dmgRank1, `Expected Rank 10 mastery dmg (${dmgRank10}) > Rank 1 (${dmgRank1})`);
+  const dmgRank20 = strikeWithMastery(99999);
+  assert.ok(dmgRank20 > dmgRank1, `Expected Rank 20 mastery dmg (${dmgRank20}) > Rank 1 (${dmgRank1})`);
 });
 
 test('new spells (nova_givre, pluie_lames, seisme) and high-level Lv 60 PvP duel run cleanly without runaway damage', () => {
@@ -1936,4 +1943,18 @@ test('computeFullCombatStats aggregates dodge, block, counter, crit, DR, spell r
   assert.ok(full.damageReduction > bare.damageReduction, 'Equipped armor & rune must raise damageReduction');
   assert.ok(full.core.hp.bonus > 0, 'Gear + gem + enchant must add bonus HP');
   assert.ok(full.maxPosture > bare.maxPosture, 'Shield & gem must increase maxPosture');
+});
+
+test('item comparator strictly allows only same-slot gear or weapon vs weapon comparisons', () => {
+  const helmA = { kind: 'gear' as const, item: GEAR.heaume_gladiateur };
+  const helmB = { kind: 'gear' as const, item: GEAR.casque_spartiate };
+  const armorA = { kind: 'gear' as const, item: GEAR.lorica_gladiateur };
+  const wepA = { kind: 'weapon' as const, item: WEAPONS.epee_large };
+  const wepB = { kind: 'weapon' as const, item: WEAPONS.hache };
+
+  assert.equal(canCompareItems(helmA, helmB), true, 'Two different helms must be comparable');
+  assert.equal(canCompareItems(wepA, wepB), true, 'Two different weapons must be comparable');
+  assert.equal(canCompareItems(helmA, armorA), false, 'Helm vs Armor must NOT be comparable');
+  assert.equal(canCompareItems(helmA, wepA), false, 'Gear vs Weapon must NOT be comparable');
+  assert.equal(canCompareItems(helmA, helmA), false, 'Item vs itself must NOT be comparable');
 });
