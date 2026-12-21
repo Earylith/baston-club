@@ -3,16 +3,29 @@ import { AuthUserState, getSharedFirebaseApp } from './authService';
 import { SaveData, syncActiveSlot } from './storage';
 
 function saveProgressScore(data: SaveData): number {
-  return data.roster.reduce(
-    (acc, slot) =>
+  return data.roster.reduce((acc, slot) => {
+    const inv = slot.dailyChest?.chestInventory;
+    const storedChests = inv
+      ? (inv.commun ?? 0) +
+        (inv.peu_commun ?? 0) +
+        (inv.rare ?? 0) +
+        (inv.epique ?? 0) +
+        (inv.legendaire ?? 0)
+      : 0;
+    return (
       acc +
       slot.brute.level * 1000 +
       slot.brute.xp +
       slot.brute.wins * 40 +
       slot.brute.losses * 10 +
-      Math.min(5000, slot.brute.gold * 0.1),
-    0
-  );
+      Math.min(5000, slot.brute.gold * 0.1) +
+      (slot.brute.shards ?? 0) * 3 +
+      storedChests * 35 +
+      (slot.dailyChest?.victoryChestsReady ?? 0) * 35 +
+      (slot.brute.ownedGear?.length ?? 0) * 15 +
+      (slot.brute.weapons?.length ?? 0) * 15
+    );
+  }, 0);
 }
 
 /** Choisit la sauvegarde la plus avancée entre le local et le cloud (évite d'écraser un perso avancé). */

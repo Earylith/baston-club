@@ -18,8 +18,8 @@ import { PreBattleModal } from './components/PreBattleModal';
 import { ShopView } from './components/ShopView';
 import { TitleScreen } from './components/TitleScreen';
 import { applyDevLevelParam, clearDevLevelParam } from './game/devTools';
-import { BOSSES, STARTER_ORIGINS } from './game/catalog';
-import { COMBAT_CLASSES, MAX_LEVEL } from './game/balance';
+import { BOSSES, CONSUMABLE_LIST, SKILL_LIST, STARTER_ORIGINS, WEAPON_LIST } from './game/catalog';
+import { canClassUseItem, COMBAT_CLASSES, getBruteCombatClass, MAX_LEVEL } from './game/balance';
 import {
   applyBossLoot,
   applyLevelUpChoice,
@@ -68,11 +68,15 @@ import {
 import { loadCloudSaveData, pickRicherSave, saveCloudSaveData } from './game/cloudSave';
 import {
   AdminGlobalConfig,
+  applyAdminGiftToSave,
   DEFAULT_ADMIN_CONFIG,
   fetchAdminGlobalConfig,
   isAdminUser,
+  LocalGodAction,
   logGlobalBattle,
+  subscribePendingAdminGifts,
 } from './game/adminService';
+import { MASTERY_RANK_XP, MAX_MASTERY_RANK } from './game/weaponMastery';
 import {
   DojoMilestone,
   getMilestoneClaimKey,
@@ -167,6 +171,7 @@ export default function App() {
   const [pendingLevelUpAfterAuth, setPendingLevelUpAfterAuth] = useState(false);
   const [adminConfig, setAdminConfig] = useState<AdminGlobalConfig>(DEFAULT_ADMIN_CONFIG);
   const [dismissedAnnouncementAt, setDismissedAnnouncementAt] = useState<number>(0);
+  const [adminGiftBanner, setAdminGiftBanner] = useState<string | null>(null);
   const handledChallengeRef = useRef<string | null>(null);
   const handledSponsorRef = useRef<string | null>(null);
   const isAdmin = isAdminUser(authUser);
@@ -175,6 +180,26 @@ export default function App() {
   useEffect(() => {
     void fetchAdminGlobalConfig().then((cfg) => setAdminConfig(cfg));
   }, []);
+
+  // Écoute en temps réel la boîte aux cadeaux admin (users/{uid}/gifts) : réception instantanée sans écrasement !
+  useEffect(() => {
+    if (!authUser || authUser.isAnonymous) return;
+    return subscribePendingAdminGifts(authUser.uid, (gift) => {
+      soundEngine.unlock();
+      soundEngine.playQuestClaim();
+      let receivedLabel = '';
+      setSave((prev) => {
+        const { next, summaryParts } = applyAdminGiftToSave(prev, gift, Date.now());
+        receivedLabel = summaryParts.join(' · ');
+        return next;
+      });
+      const msgText = gift.message ? ` « ${gift.message} »` : '';
+      setAdminGiftBanner(
+        `🎁 Cadeau reçu${receivedLabel ? ` : ${receivedLabel}` : ''}!${msgText}`
+      );
+      window.setTimeout(() => setAdminGiftBanner(null), 7000);
+    });
+  }, [authUser]);
 
   // Écoute de l'état de connexion Firebase (Google / Email) + restauration Cloud multi-appareils
   useEffect(() => {
@@ -784,28 +809,47 @@ export default function App() {
   );
 
   const handleLocalGodAction = useCallback(
-    (
-      action:
-        | { type: 'gold'; amount: number }
-        | { type: 'shards'; amount: number }
-        | { type: 'fureur'; amount: number }
-        | { type: 'all_chests' }
-        | { type: 'set_level'; level: number }
-        | { type: 'clear_antifarm' }
-    ) => {
+    (action: LocalGodAction) => {
       if (!isAdmin) return;
       const now = Date.now();
+      if (action.type === 'open_chest_now') {
+        soundEngine.unlock();
+        const result = openColoredChest(save.player, save.dailyChest, action.rarity, {
+          consumeFromInventory: false,
+        });
+        if (!result) return;
+        soundEngine.playQuestClaim();
+        setSave((prev) =>
+          syncActiveSlot({
+            ...prev,
+            player: result.brute,
+            dailyChest: result.state,
+          })
+        );
+        const tier = CHEST_TIERS[result.chestRarity];
+        setActiveChestReveal({
+          openId: Date.now() + Math.random(),
+          title: tier.name,
+          subtitle: 'Ouvert en Mode Dieu',
+          isMythic: result.chestRarity === 'legendaire',
+          chestRarity: result.chestRarity,
+          upgradedFrom: result.upgradedFrom,
+          pityTriggered: result.pityTriggered,
+          rewards: result.rewards,
+        });
+        return;
+      }
       setSave((prev) => {
         if (action.type === 'gold') {
           return syncActiveSlot({
             ...prev,
-            player: { ...prev.player, gold: prev.player.gold + action.amount },
+            player: { ...prev.player, gold: Math.max(0, prev.player.gold + action.amount) },
           });
         }
         if (action.type === 'shards') {
           return syncActiveSlot({
             ...prev,
-            player: { ...prev.player, shards: (prev.player.shards ?? 0) + action.amount },
+            player: { ...prev.player, shards: Math.max(0, (prev.player.shards ?? 0) + action.amount) },
           });
         }
         if (action.type === 'fureur') {
@@ -814,12 +858,29 @@ export default function App() {
             fureur: grantFureur(prev.fureur, action.amount, now),
           });
         }
+        if (action.type === 'chest') {
+          const qty = Math.max(1, action.count ?? 1);
+          return syncActiveSlot({
+            ...prev,
+            dailyChest: awardColoredChest(prev.dailyChest, action.rarity, qty),
+          });
+        }
         if (action.type === 'all_chests') {
           let nextChest = prev.dailyChest;
           for (const r of ['commun', 'peu_commun', 'rare', 'epique', 'legendaire'] as Rarity[]) {
             nextChest = awardColoredChest(nextChest, r, 1);
           }
+          nextChest = {
+            ...nextChest,
+            victoryChestsReady: (nextChest.victoryChestsReady ?? 0) + 1,
+          };
           return syncActiveSlot({ ...prev, dailyChest: nextChest });
+        }
+        if (action.type === 'reset_daily_chest') {
+          return syncActiveSlot({
+            ...prev,
+            dailyChest: { ...prev.dailyChest, lastClaimDate: null },
+          });
         }
         if (action.type === 'set_level') {
           const targetLv = Math.max(1, Math.min(MAX_LEVEL, action.level));
@@ -828,13 +889,90 @@ export default function App() {
             player: { ...prev.player, level: targetLv, xp: 0 },
           });
         }
+        if (action.type === 'set_elo') {
+          const targetElo = Math.max(600, Math.min(4500, Math.round(action.elo)));
+          return syncActiveSlot({
+            ...prev,
+            player: { ...prev.player, elo: targetElo },
+          });
+        }
+        if (action.type === 'boost_stats') {
+          const d = action.statDelta ?? 0;
+          const hpD = action.hp ?? 0;
+          return syncActiveSlot({
+            ...prev,
+            player: {
+              ...prev.player,
+              stats: {
+                hp: prev.player.stats.hp + hpD,
+                strength: prev.player.stats.strength + d,
+                agility: prev.player.stats.agility + d,
+                speed: prev.player.stats.speed + d,
+                intelligence: (prev.player.stats.intelligence ?? 5) + d,
+              },
+            },
+          });
+        }
+        if (action.type === 'max_mastery') {
+          return syncActiveSlot({
+            ...prev,
+            player: { ...prev.player, masteryXp: MASTERY_RANK_XP[MAX_MASTERY_RANK - 1] },
+          });
+        }
+        if (action.type === 'unlock_pets_alpha') {
+          return syncActiveSlot({
+            ...prev,
+            player: {
+              ...prev.player,
+              pets: ['ours', 'loup', 'chien'],
+              petLevels: { chien: 10, loup: 10, ours: 10 },
+            },
+          });
+        }
+        if (action.type === 'unlock_class_spells') {
+          const cid = getBruteCombatClass(prev.player).id;
+          const classSkillIds = SKILL_LIST.filter((s) => canClassUseItem(s, cid)).map((s) => s.id);
+          const merged = Array.from(new Set([...prev.player.skills, ...classSkillIds]));
+          return syncActiveSlot({
+            ...prev,
+            player: { ...prev.player, skills: merged },
+          });
+        }
+        if (action.type === 'unlock_class_weapons') {
+          const cid = getBruteCombatClass(prev.player).id;
+          const classWepIds = WEAPON_LIST.filter((w) => canClassUseItem(w, cid)).map((w) => w.id);
+          const merged = Array.from(new Set([...prev.player.weapons, ...classWepIds]));
+          return syncActiveSlot({
+            ...prev,
+            player: { ...prev.player, weapons: merged },
+          });
+        }
+        if (action.type === 'fill_potions') {
+          const full: Record<string, number> = {};
+          for (const c of CONSUMABLE_LIST) full[c.id] = 5;
+          return syncActiveSlot({
+            ...prev,
+            player: { ...prev.player, consumables: full },
+          });
+        }
+        if (action.type === 'switch_class') {
+          const clsDef = COMBAT_CLASSES[action.classId];
+          return syncActiveSlot({
+            ...prev,
+            player: {
+              ...prev.player,
+              originId: action.classId,
+              archetype: clsDef.name,
+            },
+          });
+        }
         return syncActiveSlot({
           ...prev,
           player: { ...prev.player, rematchWinLocks: {} },
         });
       });
     },
-    [isAdmin]
+    [isAdmin, save.dailyChest, save.player]
   );
 
   const handleOpenDailyChest = useCallback(() => {
@@ -1549,6 +1687,25 @@ export default function App() {
           onSignOut={handleSignOut}
           onClose={() => setShowAccountModal(false)}
         />
+      )}
+
+      {adminGiftBanner && (
+        <div
+          role="status"
+          data-testid="admin-gift-banner"
+          className="fixed inset-x-0 top-14 lg:top-4 z-50 flex justify-center px-3"
+        >
+          <div className="max-w-lg w-full rounded-xl border-2 border-[#FACC15] bg-[#2D1F0D]/95 px-4 py-3 text-xs sm:text-sm font-bold text-[#FEF08A] shadow-2xl flex items-center justify-between gap-3">
+            <span>{adminGiftBanner}</span>
+            <button
+              type="button"
+              onClick={() => setAdminGiftBanner(null)}
+              className="shrink-0 rounded-lg bg-[#4A3315] px-2.5 py-1 text-xs font-extrabold text-white cursor-pointer"
+            >
+              Super !
+            </button>
+          </div>
+        </div>
       )}
 
       {loadingChallenge && (

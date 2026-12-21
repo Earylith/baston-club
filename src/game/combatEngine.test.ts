@@ -147,6 +147,7 @@ import {
 } from './pvpService';
 import {
   ADMIN_EMAIL,
+  applyAdminGiftToSave,
   isAdminUser,
 } from './adminService';
 import { compareGearItems, compareWeaponItems } from './itemCompare';
@@ -1731,6 +1732,23 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', as
     isAdminUser({ uid: 'u4', email: 'autre@gmail.com', displayName: 'Autre', isAnonymous: false, provider: 'google' }),
     false
   );
+
+  // Application pure d'un cadeau admin temps réel (Or, Éclats, Fureur, Coffres, Niveaux)
+  const giftBase = createDefaultSave('gladiateur', 'GiftReceiver', true);
+  const { next: giftedSave, summaryParts } = applyAdminGiftToSave(giftBase, {
+    gold: 500,
+    shards: 50,
+    fureur: 10,
+    chestRarity: 'legendaire',
+    chestCount: 2,
+    levelDelta: 3,
+  });
+  assert.equal(giftedSave.player.gold, giftBase.player.gold + 500);
+  assert.equal(giftedSave.player.shards, (giftBase.player.shards ?? 0) + 50);
+  assert.equal(giftedSave.fureur.current, giftBase.fureur.current + 10);
+  assert.equal(giftedSave.dailyChest.chestInventory?.legendaire, 2);
+  assert.equal(giftedSave.player.level, giftBase.player.level + 3);
+  assert.ok(summaryParts.length >= 5);
 
   // Verrou anti-farm revanche : max 2 victoires contre le même adversaire, débloqué seulement quand les DEUX évoluent
   let heroAF = createStarterBrute('AntiFarmHero', 303, 'gladiateur');

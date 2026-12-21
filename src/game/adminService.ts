@@ -7,12 +7,14 @@ import {
   getDocs,
   getFirestore,
   limit,
+  onSnapshot,
   orderBy,
   query,
   setDoc,
+  where,
 } from 'firebase/firestore';
 import { AuthUserState, getSharedFirebaseApp, getSharedFirebaseAuth } from './authService';
-import { getBruteCombatClass } from './balance';
+import { getBruteCombatClass, MAX_LEVEL } from './balance';
 import { awardColoredChest } from './dailyChest';
 import { grantFureur } from './fureur';
 import { DEFAULT_ELO, OnlineFighterRecord, releasePseudo } from './pvpService';
@@ -79,6 +81,44 @@ export const DEFAULT_ADMIN_CONFIG: AdminGlobalConfig = {
   updatedAt: 0,
 };
 
+export interface AdminGiftPayload {
+  gold?: number;
+  shards?: number;
+  fureur?: number;
+  chestRarity?: Rarity;
+  chestCount?: number;
+  victoryChests?: number;
+  xp?: number;
+  levelDelta?: number;
+  message?: string;
+}
+
+export interface AdminGiftRecord extends AdminGiftPayload {
+  id: string;
+  createdAt: number;
+  claimed: boolean;
+  claimedAt?: number;
+}
+
+export type LocalGodAction =
+  | { type: 'gold'; amount: number }
+  | { type: 'shards'; amount: number }
+  | { type: 'fureur'; amount: number }
+  | { type: 'chest'; rarity: Rarity; count?: number }
+  | { type: 'open_chest_now'; rarity: Rarity }
+  | { type: 'all_chests' }
+  | { type: 'reset_daily_chest' }
+  | { type: 'set_level'; level: number }
+  | { type: 'set_elo'; elo: number }
+  | { type: 'boost_stats'; hp?: number; statDelta?: number }
+  | { type: 'max_mastery' }
+  | { type: 'unlock_pets_alpha' }
+  | { type: 'unlock_class_spells' }
+  | { type: 'unlock_class_weapons' }
+  | { type: 'fill_potions' }
+  | { type: 'switch_class'; classId: BuildClassId }
+  | { type: 'clear_antifarm' };
+
 export interface AdminDashboardSnapshot {
   accounts: AdminAccountSummary[];
   fighters: OnlineFighterRecord[];
@@ -95,6 +135,108 @@ async function getAdminDb() {
     await auth.authStateReady();
   }
   return { db: getFirestore(app), auth };
+}
+
+/** Applique un cadeau admin de manière pure sur un SaveData (utilisé en temps réel dès réception). */
+export function applyAdminGiftToSave(
+  prev: SaveData,
+  gift: AdminGiftPayload,
+  now = Date.now()
+): { next: SaveData; summaryParts: string[] } {
+  const parts: string[] = [];
+  let nextPlayer: Brute = { ...prev.player };
+  let nextFureur = prev.fureur;
+  let nextChest = prev.dailyChest;
+
+  if (gift.gold && gift.gold > 0) {
+    nextPlayer = { ...nextPlayer, gold: nextPlayer.gold + Math.round(gift.gold) };
+    parts.push(`+${Math.round(gift.gold).toLocaleString('fr-FR')} Or`);
+  }
+  if (gift.shards && gift.shards > 0) {
+    nextPlayer = { ...nextPlayer, shards: (nextPlayer.shards ?? 0) + Math.round(gift.shards) };
+    parts.push(`+${Math.round(gift.shards)} Éclats`);
+  }
+  if (gift.fureur && gift.fureur > 0) {
+    nextFureur = grantFureur(nextFureur, Math.round(gift.fureur), now);
+    parts.push(`+${Math.round(gift.fureur)} Fureur`);
+  }
+  if (gift.chestRarity) {
+    const qty = Math.max(1, Math.min(20, Math.round(gift.chestCount ?? 1)));
+    nextChest = awardColoredChest(nextChest, gift.chestRarity, qty);
+    parts.push(`+${qty} Coffre ${gift.chestRarity}`);
+  }
+  if (gift.victoryChests && gift.victoryChests > 0) {
+    const qty = Math.max(1, Math.min(20, Math.round(gift.victoryChests)));
+    nextChest = {
+      ...nextChest,
+      victoryChestsReady: (nextChest.victoryChestsReady ?? 0) + qty,
+    };
+    parts.push(`+${qty} Coffre(s) de victoire`);
+  }
+  if (gift.xp && gift.xp > 0) {
+    nextPlayer = { ...nextPlayer, xp: nextPlayer.xp + Math.round(gift.xp) };
+    parts.push(`+${Math.round(gift.xp)} XP`);
+  }
+  if (gift.levelDelta && gift.levelDelta > 0) {
+    const nextLv = Math.min(MAX_LEVEL, nextPlayer.level + Math.round(gift.levelDelta));
+    nextPlayer = { ...nextPlayer, level: nextLv };
+    parts.push(`Niveau ${nextLv}`);
+  }
+
+  return {
+    next: syncActiveSlot({
+      ...prev,
+      player: nextPlayer,
+      fureur: nextFureur,
+      dailyChest: nextChest,
+    }),
+    summaryParts: parts,
+  };
+}
+
+/**
+ * Écoute en temps réel la boîte aux cadeaux (`users/{uid}/gifts`) du joueur connecté.
+ * Chaque cadeau non réclamé est immédiatement transmis au callback puis marqué `claimed: true`.
+ */
+export function subscribePendingAdminGifts(
+  uid: string,
+  onReceiveGift: (gift: AdminGiftRecord) => void
+): () => void {
+  const app = getSharedFirebaseApp();
+  if (!app || !uid) return () => {};
+  try {
+    const db = getFirestore(app);
+    const q = query(
+      collection(db, 'users', uid, 'gifts'),
+      where('claimed', '==', false)
+    );
+    const seen = new Set<string>();
+    return onSnapshot(
+      q,
+      (snap) => {
+        snap.forEach((docSnap) => {
+          if (seen.has(docSnap.id)) return;
+          seen.add(docSnap.id);
+          const data = docSnap.data() as Omit<AdminGiftRecord, 'id'>;
+          if (!data || data.claimed) return;
+          const gift: AdminGiftRecord = { ...data, id: docSnap.id };
+          onReceiveGift(gift);
+          void setDoc(
+            doc(db, 'users', uid, 'gifts', docSnap.id),
+            { claimed: true, claimedAt: Date.now() },
+            { merge: true }
+          ).catch(() => {
+            // ignore transient claim write error
+          });
+        });
+      },
+      () => {
+        // ignore listener permission error on signout
+      }
+    );
+  } catch {
+    return () => {};
+  }
 }
 
 /** Enregistre un combat terminé dans le flux global `battles` (visible uniquement par l'admin). */
@@ -194,9 +336,9 @@ export async function fetchAdminDashboardData(): Promise<AdminDashboardSnapshot>
   }
 
   const [usersSnap, fightersSnap, battlesSnap, config] = await Promise.all([
-    getDocs(query(collection(ctx.db, 'users'), limit(300))),
-    getDocs(query(collection(ctx.db, 'fighters'), limit(300))),
-    getDocs(query(collection(ctx.db, 'battles'), orderBy('timestamp', 'desc'), limit(150))),
+    getDocs(query(collection(ctx.db, 'users'), limit(350))),
+    getDocs(query(collection(ctx.db, 'fighters'), limit(350))),
+    getDocs(query(collection(ctx.db, 'battles'), orderBy('timestamp', 'desc'), limit(250))),
     fetchAdminGlobalConfig(),
   ]);
 
@@ -346,56 +488,60 @@ export async function adminDeleteBattleLog(battleId: string): Promise<boolean> {
   }
 }
 
-/** Mode Dieu : offre des ressources (Or, Éclats, Fureur, Coffre) directement dans la sauvegarde Cloud d'un compte. */
+/**
+ * Mode Dieu : envoie un cadeau temps réel dans `users/{uid}/gifts` !
+ * Le joueur connecté le reçoit instantanément (sans écrasement par l'auto-save locale),
+ * ou dès sa prochaine connexion s'il est hors-ligne.
+ */
 export async function adminGrantToAccount(
   uid: string,
-  grant: {
-    gold?: number;
-    shards?: number;
-    fureur?: number;
-    chestRarity?: Rarity;
-  }
+  grant: AdminGiftPayload
 ): Promise<boolean> {
   try {
     const ctx = await getAdminDb();
-    if (!ctx) return false;
-    const ref = doc(ctx.db, 'users', uid);
-    const snap = await getDoc(ref);
-    if (!snap.exists()) return false;
-    const raw = snap.data() as { save?: SaveData };
-    if (!raw?.save?.player) return false;
-
-    const now = Date.now();
-    const curSave = syncActiveSlot(raw.save);
-    const nextPlayer: Brute = {
-      ...curSave.player,
-      gold: Math.max(0, curSave.player.gold + (grant.gold ?? 0)),
-      shards: Math.max(0, (curSave.player.shards ?? 0) + (grant.shards ?? 0)),
+    if (!ctx || !uid) return false;
+    const payload: Record<string, unknown> = {
+      claimed: false,
+      createdAt: Date.now(),
     };
-    const nextFureur = grant.fureur
-      ? grantFureur(curSave.fureur, grant.fureur, now)
-      : curSave.fureur;
-    const nextDailyChest = grant.chestRarity
-      ? awardColoredChest(curSave.dailyChest, grant.chestRarity, 1)
-      : curSave.dailyChest;
-
-    const updatedSave = syncActiveSlot({
-      ...curSave,
-      player: nextPlayer,
-      fureur: nextFureur,
-      dailyChest: nextDailyChest,
-    });
-    await setDoc(
-      ref,
-      {
-        save: JSON.parse(JSON.stringify(updatedSave)),
-        updatedAt: now,
-        activeName: updatedSave.player.name,
-      },
-      { merge: true }
-    );
+    if (grant.gold && grant.gold > 0) payload.gold = Math.round(grant.gold);
+    if (grant.shards && grant.shards > 0) payload.shards = Math.round(grant.shards);
+    if (grant.fureur && grant.fureur > 0) payload.fureur = Math.round(grant.fureur);
+    if (grant.chestRarity) {
+      payload.chestRarity = grant.chestRarity;
+      payload.chestCount = Math.max(1, Math.min(20, Math.round(grant.chestCount ?? 1)));
+    }
+    if (grant.victoryChests && grant.victoryChests > 0) {
+      payload.victoryChests = Math.max(1, Math.min(20, Math.round(grant.victoryChests)));
+    }
+    if (grant.xp && grant.xp > 0) payload.xp = Math.round(grant.xp);
+    if (grant.levelDelta && grant.levelDelta > 0) {
+      payload.levelDelta = Math.max(1, Math.min(74, Math.round(grant.levelDelta)));
+    }
+    if (grant.message?.trim()) {
+      payload.message = grant.message.trim().slice(0, 160);
+    }
+    await addDoc(collection(ctx.db, 'users', uid, 'gifts'), payload);
     return true;
   } catch {
     return false;
   }
+}
+
+/** Mode Dieu : envoie un cadeau à TOUS les comptes inscrits en une seule opération. */
+export async function adminGrantToAllAccounts(
+  uids: string[],
+  grant: AdminGiftPayload
+): Promise<{ sent: number; failed: number }> {
+  let sent = 0;
+  let failed = 0;
+  const uniqueUids = Array.from(new Set(uids.filter(Boolean)));
+  await Promise.all(
+    uniqueUids.map(async (uid) => {
+      const ok = await adminGrantToAccount(uid, grant);
+      if (ok) sent++;
+      else failed++;
+    })
+  );
+  return { sent, failed };
 }

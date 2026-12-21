@@ -140,6 +140,17 @@ service cloud.firestore {
     // Sauvegarde privée du compte (Google / Email) — accessible par le propriétaire et par l'admin
     match /users/{uid} {
       allow read, write: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+
+      // Boîte aux cadeaux envoyés en temps réel depuis le Centre de contrôle (Mode Dieu)
+      match /gifts/{giftId} {
+        allow read: if isAdmin() || (request.auth != null && request.auth.uid == uid);
+        allow create, delete: if isAdmin();
+        allow update: if isAdmin() || (
+          request.auth != null
+          && request.auth.uid == uid
+          && request.resource.data.claimed == true
+        );
+      }
     }
   }
 }
