@@ -36,7 +36,7 @@ import {
   RARITY_META,
   VITALITY_MULT,
 } from './balance';
-import { BOSSES, GEAR, GEAR_LIST, SKILL_LIST, STARTER_ORIGINS, WEAPON_LIST } from './catalog';
+import { BOSSES, GEAR, GEAR_LIST, SKILL_LIST, STARTER_ORIGINS, WEAPONS, WEAPON_LIST } from './catalog';
 import {
   computeActiveGearSets,
   computeAggregatedSetBonuses,
@@ -149,6 +149,7 @@ import {
   ADMIN_EMAIL,
   isAdminUser,
 } from './adminService';
+import { compareGearItems, compareWeaponItems } from './itemCompare';
 import {
   GUEST_MAX_LEVEL,
   hasPermanentAccount,
@@ -1680,6 +1681,19 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', as
   assert.equal(parseChallengeIdFromInput(chUrl), 'brute_abc123');
   assert.equal(parseChallengeIdFromInput('brute_abc123'), 'brute_abc123');
   assert.equal(parseChallengeIdFromInput('Kaelen'), null);
+
+  // Comparateur d'équipements et d'armes (diff stats, IP, effets spéciaux)
+  const cmpHero = createStarterBrute('Comparateur', 505, 'gladiateur');
+  const starterWep = WEAPONS.epee_large;
+  const betterWep = WEAPONS.lance_dragon;
+  const wepCmp = compareWeaponItems(cmpHero, starterWep, betterWep);
+  assert.ok(wepCmp.rows.some((r) => r.key === 'damage' && r.direction === 'up'));
+  assert.ok(wepCmp.ipDelta > 0);
+  const weakShield = GEAR.rondache_bois;
+  const strongGear = GEAR_LIST.find((g) => g.slot === 'shield' && g.rarity === 'legendaire' && g.allowedClasses?.includes('gladiateur')) ?? GEAR_LIST[0];
+  const gearCmp = compareGearItems(cmpHero, weakShield, strongGear);
+  assert.ok(gearCmp.rows.length > 0);
+  assert.equal(gearCmp.ipDelta, gearCmp.rightIp - gearCmp.leftIp);
 
   // Unicité des pseudos (normalisation sans casse ni accents + rejet des doublons locaux)
   assert.equal(normalizePseudoKey('  Éarylith  '), 'earylith');

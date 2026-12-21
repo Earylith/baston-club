@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, Flame, Gift } from 'lucide-react';
+import { Check, Flame, Gift, Scale, X } from 'lucide-react';
 import { CONSUMABLE_LIST, GEAR_LIST, PET_LIST, SKILL_LIST, WEAPON_LIST } from '../game/catalog';
 import {
   canClassUseItem,
@@ -19,6 +19,7 @@ import { soundEngine } from '../game/soundEngine';
 import { Brute, ConsumableDef, FureurState, GearDef, GearSlot, PetDef, Rarity, SkillDef, WeaponDef } from '../game/types';
 import { GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { FureurBadge } from './FureurBadge';
+import { ComparableItem, InlineCompareCard, ItemCompareModal } from './ItemComparePanel';
 import {
   Btn,
   Chip,
@@ -92,6 +93,8 @@ export const ShopView: React.FC<ShopViewProps> = ({
   const [slot, setSlot] = useState<'all' | GearSlot>('all');
   const [showLater, setShowLater] = useState(false);
   const [pick, setPick] = useState<Pick | null>(null);
+  const [pinnedCompare, setPinnedCompare] = useState<ComparableItem | null>(null);
+  const [comparePair, setComparePair] = useState<{ left: ComparableItem; right: ComparableItem; leftTag: string; rightTag: string } | null>(null);
   const [flex, setFlex] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -117,9 +120,25 @@ export const ShopView: React.FC<ShopViewProps> = ({
     setTab(t);
     setShowLater(false);
     setPick(null);
+    setPinnedCompare(null);
   };
   const choose = (p: Pick) => {
     soundEngine.playClick();
+    if (
+      pinnedCompare &&
+      (p.kind === 'gear' || p.kind === 'weapon') &&
+      p.kind === pinnedCompare.kind &&
+      p.item.id !== pinnedCompare.item.id
+    ) {
+      setComparePair({
+        left: pinnedCompare,
+        right: p,
+        leftTag: 'Épinglé',
+        rightTag: 'Comparé',
+      });
+      setPinnedCompare(null);
+      return;
+    }
     setPick(p);
   };
 
@@ -450,15 +469,54 @@ export const ShopView: React.FC<ShopViewProps> = ({
       const cur = equipped[g.slot] ? GEAR_LIST.find((x) => x.id === equipped[g.slot]) : null;
       const set = getGearSetForItem(g.id);
       const setCount = set ? computeActiveGearSets({ ...brute, equippedGear: tryOn }).find((s) => s.set.id === set.id)?.equippedCount ?? 0 : 0;
+      const candidateItem: ComparableItem = { kind: 'gear', item: g };
+      const currentItem: ComparableItem | null = cur ? { kind: 'gear', item: cur } : null;
       preview = <FighterPreview brute={brute} gear={tryOn} flex={flex} className="h-40 lg:h-44" />;
       head = <HeadLine icon={<GearIconSvg slot={g.slot} gearId={g.id} size={40} />} name={g.name} rarity={g.rarity} sub={`${slotLabel(g.slot, cls.id, g)} · niveau ${lvl}`} />;
       body = (
         <>
           <Bonuses lines={describeGearBonuses(g, 0, cls.id)} />
-          <div className="pt-2">
-            <Row label="Puissance" value={isEq ? 'équipé' : `${delta >= 0 ? '+' : ''}${delta} IP`} tone={isEq ? undefined : delta >= 0 ? 'up' : 'down'} />
-            {cur && !isEq && <Row label="Remplace" value={cur.name} />}
-          </div>
+          {!isEq ? (
+            <InlineCompareCard
+              brute={brute}
+              current={currentItem}
+              candidate={candidateItem}
+              isPinnedForCompare={pinnedCompare?.kind === 'gear' && pinnedCompare.item.id === g.id}
+              onPinForCompare={() => {
+                setPinnedCompare((prev) =>
+                  prev?.kind === 'gear' && prev.item.id === g.id ? null : candidateItem
+                );
+                if (!desktop) setPick(null);
+              }}
+              onOpenFullCompare={
+                currentItem
+                  ? () =>
+                      setComparePair({
+                        left: currentItem,
+                        right: candidateItem,
+                        leftTag: 'Porté',
+                        rightTag: owned ? 'En sac' : 'Boutique',
+                      })
+                  : undefined
+              }
+            />
+          ) : (
+            <div className="pt-2">
+              <Row label="Statut" value="Équipé sur votre Brute" />
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setPinnedCompare(candidateItem);
+                  if (!desktop) setPick(null);
+                }}
+                className="mt-2 w-full min-h-[34px] rounded-lg border border-[#3E2E22] bg-[#16100C] hover:border-[#E8B54A] px-3 text-xs font-bold text-[#FEF08A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Scale className="w-3.5 h-3.5" />
+                Comparer à une autre pièce
+              </button>
+            </div>
+          )}
           {set && (
             <div className="pt-3 space-y-1.5">
               <PanelTitle right={<span className="text-xs font-mono-num text-[#A8957D]">{setCount} portée{setCount > 1 ? 's' : ''}</span>}>
@@ -490,16 +548,56 @@ export const ShopView: React.FC<ShopViewProps> = ({
       const w = pick.item;
       const lvl = getItemMinLevel(w);
       const owned = brute.weapons.includes(w.id);
-      const inHand = (brute.favoriteWeapon ?? brute.weapons[0]) === w.id;
+      const inHandId = brute.favoriteWeapon ?? brute.weapons[0] ?? null;
+      const inHand = inHandId === w.id;
+      const curWeapon = inHandId ? WEAPON_LIST.find((x) => x.id === inHandId) ?? null : null;
       const q = owned ? getWeaponQuality(brute, w.id) : 0;
-      const after = computePowerRating({ ...brute, weapons: owned ? brute.weapons : [...brute.weapons, w.id], favoriteWeapon: w.id });
+      const candidateItem: ComparableItem = { kind: 'weapon', item: w };
+      const currentItem: ComparableItem | null = curWeapon ? { kind: 'weapon', item: curWeapon } : null;
       preview = <FighterPreview brute={brute} weapon={w.id} flex={flex} className="h-40 lg:h-44" />;
       head = <HeadLine icon={<WeaponIconSvg weaponId={w.id} size={40} />} name={w.name} rarity={w.rarity} sub={`Arme · niveau ${lvl}`} />;
       body = (
         <>
           <Row label="Dégâts" value={describeWeaponDamage(w, q)} />
           {owned && <Row label="Qualité" value={<span style={{ color: WEAPON_QUALITY[q].color }}>{WEAPON_QUALITY[q].label}</span>} />}
-          {!owned && <Row label="Puissance" value={`${after - power >= 0 ? '+' : ''}${after - power} IP`} tone={after >= power ? 'up' : 'down'} />}
+          {!inHand ? (
+            <InlineCompareCard
+              brute={brute}
+              current={currentItem}
+              candidate={candidateItem}
+              isPinnedForCompare={pinnedCompare?.kind === 'weapon' && pinnedCompare.item.id === w.id}
+              onPinForCompare={() => {
+                setPinnedCompare((prev) =>
+                  prev?.kind === 'weapon' && prev.item.id === w.id ? null : candidateItem
+                );
+                if (!desktop) setPick(null);
+              }}
+              onOpenFullCompare={
+                currentItem
+                  ? () =>
+                      setComparePair({
+                        left: currentItem,
+                        right: candidateItem,
+                        leftTag: 'En main',
+                        rightTag: owned ? 'Arsenal' : 'Boutique',
+                      })
+                  : undefined
+              }
+            />
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setPinnedCompare(candidateItem);
+                if (!desktop) setPick(null);
+              }}
+              className="mt-2.5 w-full min-h-[34px] rounded-lg border border-[#3E2E22] bg-[#16100C] hover:border-[#E8B54A] px-3 text-xs font-bold text-[#FEF08A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Scale className="w-3.5 h-3.5" />
+              Comparer à une autre arme
+            </button>
+          )}
           <p className="pt-3 text-xs text-[#7A6753] leading-relaxed">{w.description}</p>
         </>
       );
@@ -631,6 +729,27 @@ export const ShopView: React.FC<ShopViewProps> = ({
           { id: 'fureur', label: 'Fureur' },
         ]}
       />
+      {pinnedCompare && (
+        <div
+          data-testid="shop-compare-pin-banner"
+          className="rounded-xl border border-[#FACC15]/60 bg-[#2E200E] px-3 py-2 text-xs text-[#FEF08A] flex items-center justify-between gap-2"
+        >
+          <span className="flex items-center gap-1.5 min-w-0">
+            <Scale className="w-4 h-4 shrink-0 text-[#FACC15]" />
+            <span className="truncate">
+              Comparaison : <strong>{pinnedCompare.item.name}</strong> · Touchez un 2e objet
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setPinnedCompare(null)}
+            className="shrink-0 p-1 rounded hover:bg-black/25 cursor-pointer"
+            aria-label="Annuler la comparaison"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
       <div className="flex-1 min-h-0 flex gap-4">
         <div className="flex-1 min-w-0 min-h-0 lg:overflow-y-auto lg:pr-1 space-y-3 pb-2">{list}</div>
         <DetailPane
@@ -638,11 +757,57 @@ export const ShopView: React.FC<ShopViewProps> = ({
           open={!!pick}
           onClose={() => setPick(null)}
           testId="shop-detail"
-          empty="Choisissez un objet pour voir ce qu’il apporte, l’essayer et l’acheter."
+          empty="Choisissez un objet pour voir ce qu’il apporte, le comparer à votre équipement et l’acheter."
         >
           {renderDetail()}
         </DetailPane>
       </div>
+      {comparePair && (
+        <ItemCompareModal
+          brute={brute}
+          left={comparePair.left}
+          right={comparePair.right}
+          leftTag={comparePair.leftTag}
+          rightTag={comparePair.rightTag}
+          rightActionLabel={
+            comparePair.right.kind === 'gear'
+              ? ownedGear.includes(comparePair.right.item.id)
+                ? 'Équiper'
+                : brute.level >= getItemMinLevel(comparePair.right.item) && brute.gold >= comparePair.right.item.price
+                ? `Acheter · ${comparePair.right.item.price.toLocaleString('fr-FR')} or`
+                : undefined
+              : brute.weapons.includes(comparePair.right.item.id)
+              ? 'Prendre en main'
+              : brute.level >= getItemMinLevel(comparePair.right.item) && brute.gold >= comparePair.right.item.price
+              ? `Acheter · ${comparePair.right.item.price.toLocaleString('fr-FR')} or`
+              : undefined
+          }
+          onSelectRight={
+            comparePair.right.kind === 'gear'
+              ? ownedGear.includes(comparePair.right.item.id) ||
+                (brute.level >= getItemMinLevel(comparePair.right.item) && brute.gold >= comparePair.right.item.price)
+                ? () => gearAction(comparePair.right.item as GearDef)
+                : undefined
+              : brute.weapons.includes(comparePair.right.item.id) ||
+                (brute.level >= getItemMinLevel(comparePair.right.item) && brute.gold >= comparePair.right.item.price)
+              ? () => weaponAction(comparePair.right.item as WeaponDef)
+              : undefined
+          }
+          onSwap={() =>
+            setComparePair((prev) =>
+              prev
+                ? {
+                    left: prev.right,
+                    right: prev.left,
+                    leftTag: prev.rightTag,
+                    rightTag: prev.leftTag,
+                  }
+                : null
+            )
+          }
+          onClose={() => setComparePair(null)}
+        />
+      )}
       {toast && (
         <div
           role="status"
