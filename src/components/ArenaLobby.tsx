@@ -6,19 +6,29 @@ import {
   Coins,
   Crown,
   Eye,
+  Flame,
+  Gift,
   Globe,
   RefreshCw,
   Search,
   Share2,
   Shield,
+  Skull,
   Sparkles,
   Swords,
   Trophy,
   User,
+  Zap,
 } from 'lucide-react';
 import { getRematchLockStatus } from '../game/antiFarm';
 import { ARENA_LIST, BOSSES, LEAGUES, PETS, SKILLS, WEAPONS } from '../game/catalog';
 import { computeFightRewards, computePowerRating, getBruteCombatClass, getPowerMatchupLabel, RARITY_META } from '../game/balance';
+import {
+  computeChampionSealBonuses,
+  getChampionProfile,
+  getHeroicBossLevel,
+} from '../game/champions';
+import { CHEST_TIERS } from '../game/dailyChest';
 import { computeStreakGoldBonus } from '../game/quests';
 import {
   computeEffectiveStats,
@@ -226,18 +236,28 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     [player.level]
   );
 
-  // Champions (BOSSES est trié par niveau) : le prochain est le premier non vaincu.
+  // Champions PvE : chaque boss a son profil (Sceau permanent, Phase 2, stuff iconique) + Mode Héroïque une fois vaincu !
+  const championSeals = useMemo(() => computeChampionSealBonuses(player), [player]);
   const bossRows = useMemo(
     () =>
       BOSSES.map((boss) => {
-        const bossBrute = createBossBrute(boss);
+        const defeated = player.defeatedBosses.includes(boss.id);
+        const heroicDefeated = (player.defeatedHeroicBosses ?? []).includes(boss.id);
+        const profile = getChampionProfile(boss.id);
+        const heroicLevel = getHeroicBossLevel(boss, player.level);
+        const bossBrute = defeated
+          ? createBossBrute(boss, { heroicLevel })
+          : createBossBrute(boss);
         const power = computePowerRating(bossBrute);
         return {
           boss,
+          profile,
           bossBrute,
           power,
           matchup: getPowerMatchupLabel(playerPower, power),
-          defeated: player.defeatedBosses.includes(boss.id),
+          defeated,
+          heroicDefeated,
+          heroicLevel,
           loot: rollBossLoot(player, boss)?.label ?? null,
         };
       }),
@@ -245,6 +265,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
   );
   const nextBossRow = bossRows.find((r) => !r.defeated) ?? null;
   const defeatedCount = bossRows.filter((r) => r.defeated).length;
+  const heroicDefeatedCount = bossRows.filter((r) => r.heroicDefeated).length;
 
   const selectedArenaDef = ARENA_LIST.find((a) => a.id === selectedArena) ?? ARENA_LIST[0];
   const favoriteWeaponId = player.favoriteWeapon ?? player.weapons[0];
@@ -275,9 +296,12 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     }
   };
 
-  const handleChallengeBoss = (boss: BossDef) => {
+  const handleChallengeBoss = (boss: BossDef, heroic = false) => {
     soundEngine.playClick();
-    onChallenge(createBossBrute(boss), boss.arenaId);
+    const target = heroic
+      ? createBossBrute(boss, { heroicLevel: getHeroicBossLevel(boss, player.level) })
+      : createBossBrute(boss);
+    onChallenge(target, boss.arenaId);
   };
 
   const ownedActiveSpells = useMemo(
@@ -533,39 +557,255 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
   );
 
   const champions = (
-    <div className="space-y-2">
-      {bossRows.map(({ boss, bossBrute, power, matchup, defeated, loot }) => {
-        const isNext = nextBossRow?.boss.id === boss.id;
-        return (
-          <article
-            key={boss.id}
-            className={`flex items-center gap-3 p-2.5 sm:p-3 rounded-xl border ${
-              isNext ? 'bg-[#2A1F18] border-[#E8B54A]/60' : 'bg-[#211813] border-[#33261D]'
-            } ${defeated ? 'opacity-60' : ''}`}
-          >
-            <BrutePortraitSvg appearance={bossBrute.appearance} equippedGear={bossBrute.equippedGear} size={48} className="shrink-0" />
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
-                <h3 className="text-sm sm:text-base font-semibold text-[#F3E9D8] leading-snug">{boss.name}</h3>
-                {isNext && <span className="text-[10px] font-bold uppercase tracking-wide text-[#E8B54A] shrink-0">Prochain</span>}
-                {defeated && <span className="text-[11px] font-semibold text-[#4ADE80] shrink-0">Vaincu</span>}
-              </div>
-              <p className="text-xs text-[#A8957D] leading-snug">
-                niv. {boss.level} · IP {power} · <span style={{ color: MATCH_HEX[matchup.label] }}>{matchup.label}</span>
+    <div className="space-y-3" data-testid="arena-champions-pantheon">
+      {/* En-tête Panthéon PvE & Sceaux Permanents actifs */}
+      <div className="rounded-xl border border-[#E8B54A]/55 bg-gradient-to-br from-[#2B1D12] via-[#221710] to-[#1A120D] p-3.5 space-y-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <Crown className="w-5 h-5 text-[#FACC15] shrink-0" />
+            <div>
+              <h2 className="font-display text-sm sm:text-base font-extrabold text-[#FAF1E2] leading-tight">
+                Panthéon des Champions · Défis PvE d’Élite
+              </h2>
+              <p className="text-[11px] text-[#C8B092] leading-snug mt-0.5">
+                Plus durs que les rivaux, dotés d’une <strong className="text-[#FDBA74]">Phase 2 Enragée à 50 % PV</strong>. Ils offrent des récompenses exclusives introuvables en PvP :{' '}
+                <strong className="text-[#FEF08A]">Sceaux passifs permanents</strong>, gros packs d’Éclats, Coffres garantis et <strong className="text-[#C084FC]">Mode Héroïque ★</strong> !
               </p>
-              {defeated ? (
-                <RewardLine {...winPreview(player, boss.level)} />
-              ) : (
-                <p className="text-[11px] text-[#A8957D] font-mono-num leading-snug">
-                  Première victoire : <span className="text-[#E8B54A]">+{boss.rewardXp} XP · +{boss.rewardGold} or</span>
-                </p>
-              )}
-              {loot && !defeated && <p className="text-[11px] text-[#E8B54A]/80 leading-snug">Butin : {loot}</p>}
             </div>
-            {fightBtn(defeated ? 'Rejouer' : 'Défier', () => handleChallengeBoss(boss), `Défier le boss ${boss.name}`, isNext ? 'gold' : 'primary')}
-          </article>
-        );
-      })}
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0 font-mono-num text-xs font-extrabold">
+            <span className="rounded-full bg-[#18120E] border border-[#E8B54A]/50 px-2.5 py-1 text-[#FACC15]">
+              👑 {defeatedCount}/{BOSSES.length} Sceaux
+            </span>
+            {heroicDefeatedCount > 0 && (
+              <span className="rounded-full bg-[#241432] border border-[#C084FC]/55 px-2.5 py-1 text-[#E9D5FF]">
+                ★ {heroicDefeatedCount}/{BOSSES.length} Héroïques
+              </span>
+            )}
+          </div>
+        </div>
+
+        {championSeals.activeSeals.length > 0 ? (
+          <div className="pt-2 border-t border-[#3E2C1F]">
+            <p className="text-[10px] font-bold uppercase tracking-wider text-[#A8957D] mb-1.5">
+              Vos Sceaux permanents actifs (PvE + PvP) :
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {championSeals.activeSeals.map((s) => (
+                <span
+                  key={s.bossId}
+                  className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-extrabold"
+                  style={{
+                    borderColor: `${s.color}66`,
+                    backgroundColor: `${s.color}1A`,
+                    color: s.color,
+                  }}
+                >
+                  {s.awakened ? '★ ' : '◆ '}
+                  {s.name} · <span className="text-[#FAF1E2]">{s.desc}</span>
+                </span>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <p className="text-[11px] text-[#9A8670] italic pt-1 border-t border-[#3E2C1F]">
+            Terrassez votre premier Champion ci-dessous pour débloquer votre premier Sceau permanent !
+          </p>
+        )}
+      </div>
+
+      {/* Cartes des 9 Champions PvE */}
+      <div className="space-y-2.5">
+        {bossRows.map(({ boss, profile, bossBrute, power, matchup, defeated, heroicDefeated, heroicLevel, loot }) => {
+          const isNext = nextBossRow?.boss.id === boss.id;
+          const isHeroicMode = defeated;
+          const accent = profile?.sealColor ?? '#E8B54A';
+          const chestRarity = profile
+            ? isHeroicMode
+              ? heroicDefeated
+                ? null
+                : profile.heroicClearChest
+              : profile.firstClearChest
+            : null;
+          const chestTier = chestRarity ? CHEST_TIERS[chestRarity] : null;
+          const shardsReward = profile
+            ? isHeroicMode
+              ? heroicDefeated
+                ? profile.heroicRepeatShards
+                : profile.heroicClearShards
+              : profile.firstClearShards
+            : 25;
+          const fureurReward = profile
+            ? isHeroicMode
+              ? heroicDefeated
+                ? 0
+                : profile.heroicClearFureur
+              : profile.firstClearFureur
+            : 2;
+          const arenaName = ARENA_LIST.find((a) => a.id === boss.arenaId)?.name ?? 'Arène';
+          const heroicWin = isHeroicMode ? winPreview(player, heroicLevel) : null;
+
+          return (
+            <article
+              key={boss.id}
+              data-testid={`champion-card-${boss.id}`}
+              className={`rounded-2xl border p-3 sm:p-3.5 transition-colors space-y-2.5 ${
+                isNext
+                  ? 'bg-gradient-to-r from-[#2D2014] to-[#231912] border-[#FACC15]/75 shadow-lg shadow-[#FACC15]/10'
+                  : isHeroicMode
+                  ? 'bg-[#201622]/90 border-[#A855F7]/45'
+                  : 'bg-[#211813] border-[#33261D]'
+              }`}
+              style={{ borderLeftWidth: 4, borderLeftColor: isHeroicMode ? '#C084FC' : accent }}
+            >
+              <div className="flex items-start gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setInspectedProfile({ fighter: bossBrute });
+                  }}
+                  title={`Inspecter le build de ${bossBrute.name}`}
+                  className="shrink-0 cursor-pointer rounded-xl overflow-hidden border border-[#3E2C1F] hover:border-[#FACC15] transition-colors"
+                >
+                  <BrutePortraitSvg
+                    appearance={bossBrute.appearance}
+                    equippedGear={bossBrute.equippedGear}
+                    size={54}
+                  />
+                </button>
+
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="font-display text-sm sm:text-base font-extrabold text-[#FAF1E2] leading-tight">
+                      {boss.name}
+                    </h3>
+                    {isNext && (
+                      <span className="rounded-full bg-[#FACC15] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-[#1A130F]">
+                        Prochain défi
+                      </span>
+                    )}
+                    {isHeroicMode && !heroicDefeated && (
+                      <span className="rounded-full bg-[#7E22CE] border border-[#C084FC]/60 px-2 py-0.5 text-[10px] font-extrabold text-[#F3E8FF]">
+                        ★ Héroïque dispo
+                      </span>
+                    )}
+                    {heroicDefeated && (
+                      <span className="rounded-full bg-[#14532D] border border-[#4ADE80]/50 px-2 py-0.5 text-[10px] font-extrabold text-[#86EFAC]">
+                        ✓ Maîtrisé ★
+                      </span>
+                    )}
+                  </div>
+
+                  <p className="text-xs text-[#C8B092] leading-snug mt-0.5">
+                    {boss.title} · <span className="text-[#9A8670]">{arenaName}</span>
+                  </p>
+
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono-num">
+                    <span className="font-bold text-[#FAF1E2]">
+                      {isHeroicMode ? `★ Niv. ${heroicLevel}` : `Niv. ${boss.level}`}
+                    </span>
+                    <span className="text-[#A8957D]">IP {power}</span>
+                    <span className="font-extrabold" style={{ color: MATCH_HEX[matchup.label] }}>
+                      · {matchup.label}
+                    </span>
+                    <span className="text-[#9A8670]">· {getBruteCombatClass(bossBrute).name}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundEngine.playClick();
+                      setInspectedProfile({ fighter: bossBrute });
+                    }}
+                    title="Inspecter le build & les sorts du Champion"
+                    aria-label={`Inspecter ${boss.name}`}
+                    className="h-9 w-9 rounded-lg border border-[#3E2C1F] bg-[#18120E] hover:border-[#E8B54A] text-[#C8B092] hover:text-[#FEF08A] flex items-center justify-center cursor-pointer"
+                  >
+                    <Eye className="w-4 h-4" />
+                  </button>
+                  {fightBtn(
+                    isHeroicMode ? '★ Héroïque' : 'Défier',
+                    () => handleChallengeBoss(boss, isHeroicMode),
+                    `Défier le champion ${boss.name}${isHeroicMode ? ' en mode Héroïque' : ''}`,
+                    isNext || (isHeroicMode && !heroicDefeated) ? 'gold' : 'primary'
+                  )}
+                </div>
+              </div>
+
+              {/* Mécanique Phase 2 Enragée */}
+              {profile && (
+                <div className="rounded-lg bg-[#16100C] border border-[#35261B] px-2.5 py-1.5 flex items-start gap-2 text-[11px]">
+                  <Flame className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: accent }} />
+                  <p className="text-[#D6C2A5] leading-snug">
+                    <strong className="text-[#FDBA74]">Phase 2 (≤ 50 % PV) · {profile.phase2Name} :</strong>{' '}
+                    {profile.phase2Desc}
+                  </p>
+                </div>
+              )}
+
+              {/* Récompenses exclusives PvE (Sceau Permanent + Éclats + Coffre + Fureur + Arme) */}
+              {profile && (
+                <div className="rounded-lg bg-[#19130F] border border-[#3B2B1E] px-2.5 py-2 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-[11px]">
+                    <span className="font-extrabold flex items-center gap-1" style={{ color: accent }}>
+                      <Skull className="w-3.5 h-3.5 shrink-0" />
+                      {isHeroicMode
+                        ? heroicDefeated
+                          ? `${profile.sealName} ★ : ${profile.sealAwakenedDesc}`
+                          : `Éveil Héroïque ★ : ${profile.sealAwakenedDesc}`
+                        : `Sceau Permanent : ${profile.sealName} (${profile.sealDesc})`}
+                    </span>
+                    {defeated && !heroicDefeated && (
+                      <span className="text-[10px] font-bold text-[#4ADE80]">Sceau actif ✓</span>
+                    )}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] font-mono-num font-bold">
+                    <span className="rounded bg-[#38BDF8]/15 border border-[#38BDF8]/35 px-1.5 py-0.5 text-[#7DD3FC]">
+                      +{shardsReward} Éclats
+                    </span>
+                    {chestTier && (
+                      <span
+                        className="rounded border px-1.5 py-0.5 flex items-center gap-1"
+                        style={{
+                          borderColor: `${chestTier.hex}66`,
+                          backgroundColor: `${chestTier.hex}1A`,
+                          color: chestTier.glowHex,
+                        }}
+                      >
+                        <Gift className="w-3 h-3" />
+                        {chestTier.name}
+                      </span>
+                    )}
+                    {fureurReward > 0 && (
+                      <span className="rounded bg-[#F97316]/15 border border-[#F97316]/35 px-1.5 py-0.5 text-[#FDBA74] flex items-center gap-0.5">
+                        <Zap className="w-3 h-3" />+{fureurReward} Fureur
+                      </span>
+                    )}
+                    {!isHeroicMode ? (
+                      <span className="rounded bg-[#E8B54A]/15 px-1.5 py-0.5 text-[#FACC15]">
+                        +{boss.rewardXp} XP · +{boss.rewardGold} Or
+                      </span>
+                    ) : heroicWin ? (
+                      <span className="rounded bg-[#E8B54A]/15 px-1.5 py-0.5 text-[#FACC15]">
+                        +{heroicDefeated ? heroicWin.xp : Math.round(heroicWin.xp * 1.45)} XP · +{heroicDefeated ? heroicWin.gold : Math.round(heroicWin.gold * 1.35)} Or
+                      </span>
+                    ) : null}
+                    {loot && (!defeated || !heroicDefeated) && (
+                      <span className="rounded bg-[#2A1F18] border border-[#E8B54A]/35 px-1.5 py-0.5 text-[#FEF08A]">
+                        ⚔️ {loot}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
     </div>
   );
 

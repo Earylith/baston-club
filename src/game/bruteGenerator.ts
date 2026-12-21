@@ -45,6 +45,7 @@ import { KIT_REV } from './classContent';
 import { computeAggregatedSetBonuses } from './gearSets';
 import { computeTalentBonuses, getAvailableTalents, getClassTalentTree, getOwnedTalentIds } from './talents';
 import { computeCraftingBonuses } from './crafting';
+import { computeChampionSealBonuses, getChampionProfile } from './champions';
 import {
   BossDef,
   Brute,
@@ -271,6 +272,19 @@ export function computeGearBonuses(brute: Brute): AggregatedGearBonuses {
   result.startingRage += talentBonuses.startingRage;
   result.rageGainBonus += talentBonuses.rageGainBonus;
 
+  // Add permanent PvE Champion Seal bonuses (exclusifs aux victoires sur les Champions)
+  const sealBonuses = computeChampionSealBonuses(brute);
+  result.damageReduction += sealBonuses.damageReduction;
+  result.lifestealRatio += sealBonuses.lifestealRatio;
+  result.critBonus += sealBonuses.critBonus;
+  result.critDamageBonus += sealBonuses.critDamageBonus;
+  result.dodgeBonus += sealBonuses.dodgeBonus;
+  result.counterBonus += sealBonuses.counterBonus;
+  result.blockBonus += sealBonuses.blockBonus;
+  result.spellBoost += sealBonuses.spellBoost;
+  result.postureBonus += sealBonuses.postureBonus;
+  result.startingRage += sealBonuses.startingRage;
+
   result.damageReduction = Math.min(COMBAT_CAPS.maxDamageReduction, result.damageReduction);
   result.reflectRatio = Math.min(COMBAT_CAPS.maxReflectRatio, result.reflectRatio);
   result.lifestealRatio = Math.min(COMBAT_CAPS.maxLifestealRatio, result.lifestealRatio);
@@ -337,7 +351,11 @@ export function computeEffectiveStats(brute: Brute): BruteStats {
   speed += talentBonuses.statBonuses.speed;
   intelligence += talentBonuses.statBonuses.intelligence;
 
-  return { hp: Math.round(hp * VITALITY_MULT), strength, agility, speed, intelligence };
+  // Permanent PvE Champion Seal HP bonus (Gorgon & Kronos)
+  const sealBonuses = computeChampionSealBonuses(brute);
+  const finalHp = Math.round(hp * VITALITY_MULT * (1 + sealBonuses.hpPct));
+
+  return { hp: finalHp, strength, agility, speed, intelligence };
 }
 
 export function createStarterBrute(
@@ -407,44 +425,83 @@ const BOSS_CLASS: Record<string, BuildClassId> = {
 };
 
 /**
- * Surcroît de caractéristiques d'un champion sur un rival de son niveau.
- * Réglé par simulation (.sim/champions.ts) pour qu'un combattant du même niveau gagne
- * environ 70 % contre le premier champion, puis de moins en moins : 33 % contre le dernier.
+ * Surcroît de caractéristiques d'un champion sur un rival de son niveau :
+ * véritable défi PvE supérieur aux rivaux classiques (1.12x -> 1.33x).
  */
 export const BOSS_POWER: Record<string, number> = {
-  boss_gorgon: 0.99,
-  boss_sylla: 0.81,
-  boss_pyrrhos: 1.13,
-  boss_kurokage: 0.99,
-  boss_valkyrie: 1.22,
-  boss_maximus: 0.86,
-  boss_boreas: 0.69,
-  boss_drakonis: 0.79,
-  boss_kronos: 1.03,
+  boss_gorgon: 1.12,
+  boss_sylla: 1.14,
+  boss_pyrrhos: 1.16,
+  boss_kurokage: 1.18,
+  boss_valkyrie: 1.21,
+  boss_maximus: 1.23,
+  boss_boreas: 1.26,
+  boss_drakonis: 1.29,
+  boss_kronos: 1.33,
 };
 
+export interface CreateBossOptions {
+  powerOverride?: number;
+  /** Si défini, génère le Champion en mode Héroïque (scalé au niveau du joueur + 2) */
+  heroicLevel?: number;
+}
+
 /**
- * Champion : un vrai combattant de son niveau et de sa classe (équipement, améliorations,
- * talents, maîtrise), avec ses armes et sorts emblématiques, et un surcroît de puissance.
+ * Champion PvE : combattant d'élite nettement plus coriace qu'un rival classique,
+ * équipé de son armure iconique, d'armes forgées de haute qualité et doté d'une Phase 2 à 50 % PV.
  */
-export function createBossBrute(boss: BossDef, powerOverride?: number): Brute {
+export function createBossBrute(
+  boss: BossDef,
+  options?: number | CreateBossOptions
+): Brute {
+  const opts: CreateBossOptions = typeof options === 'number' ? { powerOverride: options } : options ?? {};
+  const isHeroic = typeof opts.heroicLevel === 'number';
+  const effectiveLevel = isHeroic ? Math.max(boss.level + 4, Math.min(MAX_LEVEL, opts.heroicLevel!)) : boss.level;
   const cls = BOSS_CLASS[boss.id] ?? 'gladiateur';
-  const base = generateRivalBrute(boss.name, boss.level, 4242, cls);
-  const m = powerOverride ?? BOSS_POWER[boss.id] ?? 1;
+  const profile = getChampionProfile(boss.id);
+  const base = generateRivalBrute(boss.name, effectiveLevel, isHeroic ? 8484 : 4242, cls);
+  const basePower = opts.powerOverride ?? profile?.powerMult ?? BOSS_POWER[boss.id] ?? 1.16;
+  const m = isHeroic ? basePower * 1.08 : basePower;
+  const hpMult = (profile?.hpMult ?? 1.26) * (isHeroic ? 1.12 : 1);
   const stats: BruteStats = {
-    hp: Math.round(base.stats.hp * m),
+    hp: Math.round(base.stats.hp * hpMult),
     strength: Math.round(base.stats.strength * m),
     agility: Math.round(base.stats.agility * m),
     speed: Math.round(base.stats.speed * m),
     intelligence: Math.round(base.stats.intelligence * m),
   };
 
-  // Ses armes d'abord, puis celles d'un combattant de sa classe et de son niveau.
+  // Ses armes emblématiques d'abord, forgées selon son rang + qualité Exceptionnelle/Mythique
   const weapons = Array.from(new Set([...boss.weapons, ...base.weapons])).slice(0, Math.max(boss.weapons.length, base.weapons.length));
-  const { weapon: wTier } = getExpectedUpgradeTiers(boss.level);
+  const { weapon: wTier, gear: gTier } = getExpectedUpgradeTiers(effectiveLevel);
+  const bossWeaponTier = Math.min(COMBAT_CAPS.maxUpgradeTier, Math.max(1, wTier + (isHeroic ? 1 : 0)));
   const weaponUpgrades: Partial<Record<WeaponId, number>> = {};
-  if (weapons[0] && wTier > 0) weaponUpgrades[weapons[0]] = wTier;
-  const masteryRank = Math.min(MAX_MASTERY_RANK, 1 + Math.floor(boss.level / 4));
+  if (weapons[0]) weaponUpgrades[weapons[0]] = bossWeaponTier;
+  if (weapons[1]) weaponUpgrades[weapons[1]] = Math.max(1, bossWeaponTier - 1);
+  const masteryRank = Math.min(MAX_MASTERY_RANK, 2 + Math.floor(effectiveLevel / 3.5));
+
+  // Équipement visuel iconique du Champion (en Héroïque, garde le stuff scalé au niveau Héroïque)
+  const validIconic: EquippedGear = {};
+  if (!isHeroic && profile?.iconicGear) {
+    for (const [slot, gId] of Object.entries(profile.iconicGear)) {
+      if (gId && GEAR[gId]) validIconic[slot as keyof EquippedGear] = gId;
+    }
+  }
+  const equippedGear: EquippedGear = {
+    ...(base.equippedGear ?? {}),
+    ...validIconic,
+  };
+  const ownedGear = Array.from(
+    new Set([
+      ...(base.ownedGear ?? []),
+      ...Object.values(equippedGear).filter((id): id is GearId => Boolean(id && GEAR[id])),
+    ])
+  );
+  const gearUpgrades: Partial<Record<GearId, number>> = { ...(base.gearUpgrades ?? {}) };
+  const bossGearTier = Math.min(COMBAT_CAPS.maxUpgradeTier, Math.max(1, gTier + (isHeroic ? 1 : 0)));
+  for (const gId of Object.values(equippedGear)) {
+    if (gId && GEAR[gId]) gearUpgrades[gId] = bossGearTier;
+  }
 
   // Ses sorts d'abord (équipés en priorité), complétés par ceux de sa classe.
   const skills = Array.from(new Set([...boss.skills, ...base.skills]));
@@ -452,28 +509,33 @@ export function createBossBrute(boss: BossDef, powerOverride?: number): Brute {
 
   return {
     ...base,
-    id: boss.id,
+    id: isHeroic ? `${boss.id}_heroic` : boss.id,
     bossId: boss.id,
-    name: boss.name,
+    bossHeroic: isHeroic || undefined,
+    name: isHeroic ? `${boss.name} ★` : boss.name,
     originId: cls,
-    archetype: boss.title,
-    level: boss.level,
-    wins: boss.level * 6,
+    archetype: isHeroic ? `${boss.title} · Héroïque` : boss.title,
+    level: effectiveLevel,
+    wins: effectiveLevel * 7,
     losses: 0,
-    streak: boss.level + 2,
-    bestStreak: boss.level + 4,
+    streak: effectiveLevel + 4,
+    bestStreak: effectiveLevel + 6,
     stats,
     weapons,
     weaponUpgrades,
     masteryXp: MASTERY_RANK_XP[masteryRank - 1] ?? 0,
-    weaponQuality: weapons[0] ? { [weapons[0]]: 1 } : {},
+    weaponQuality: weapons[0] ? { [weapons[0]]: isHeroic ? 3 : 2 } : {},
     favoriteWeapon: weapons[0] ?? null,
+    ownedGear,
+    equippedGear,
+    gearUpgrades,
     skills,
     equippedSpells: actives.slice(0, MAX_EQUIPPED_SPELLS),
     pets: [...boss.pets],
+    petLevels: boss.pets.length > 0 ? Object.fromEntries(boss.pets.map((p) => [p, Math.min(10, 2 + Math.floor(effectiveLevel / 8))])) : undefined,
     defeatedBosses: [],
     appearance: { ...boss.appearance },
-    seed: hashString(boss.id),
+    seed: hashString(isHeroic ? `${boss.id}_heroic_${effectiveLevel}` : boss.id),
   };
 }
 
@@ -1277,27 +1339,32 @@ export interface BossLoot {
 }
 
 /**
- * Butin d'un champion vaincu pour la première fois : une arme de la classe du joueur, parmi les plus
- * récentes à sa portée, de qualité Exceptionnelle au moins. S'il les a déjà, l'une d'elles gagne en qualité.
+ * Butin d'un champion vaincu pour la première fois : une arme de la classe du joueur, calibrée sur le
+ * palier exact du boss (évite que deux champions affichent la même arme !), de qualité Exceptionnelle
+ * à Divine. S'il les a déjà, l'une d'elles gagne en qualité.
  */
 export function rollBossLoot(brute: Brute, boss: Pick<BossDef, 'id' | 'level'>): BossLoot | null {
   const cls = getBruteCombatClass(brute).id;
-  const rng = createRng(hashString(`${brute.id}_butin_${boss.id}`));
-  const pool = WEAPON_LIST.filter((w) => w.allowedClasses?.includes(cls) && getItemMinLevel(w) <= boss.level + 4).sort(
-    (a, b) => getItemMinLevel(b) - getItemMinLevel(a)
-  );
-  if (pool.length === 0) return null;
-  const quality = rollWeaponQuality(rng, 2);
+  const rng = createRng(hashString(`${brute.id}_butin_${boss.id}_${boss.level}`));
+  const classWeapons = WEAPON_LIST.filter((w) => w.allowedClasses?.includes(cls));
+  if (classWeapons.length === 0) return null;
+  // Privilégie les armes proches du niveau du boss (palier dédié) pour que chaque boss propose un butin distinct
+  const nearBoss = classWeapons
+    .filter((w) => getItemMinLevel(w) <= boss.level + 6)
+    .sort((a, b) => Math.abs(getItemMinLevel(a) - boss.level) - Math.abs(getItemMinLevel(b) - boss.level));
+  const pool = nearBoss.length > 0 ? nearBoss : classWeapons;
+  const minQuality = boss.level >= 50 ? 3 : 2;
+  const quality = rollWeaponQuality(rng, minQuality);
   const qLabel = getWeaponQualityInfo(quality).label;
-  const unowned = pool.filter((w) => !brute.weapons.includes(w.id)).slice(0, 3);
+  const unowned = pool.filter((w) => !brute.weapons.includes(w.id)).slice(0, 4);
   if (unowned.length > 0) {
     const w = pick(rng, unowned);
-    return { weapon: w.id, quality, isUpgrade: false, label: `${w.name} · qualité ${qLabel}` };
+    return { weapon: w.id, quality, isUpgrade: false, label: `${w.name} · ${qLabel}` };
   }
-  const upgradable = pool.filter((w) => getWeaponQuality(brute, w.id) < quality).slice(0, 3);
+  const upgradable = pool.filter((w) => getWeaponQuality(brute, w.id) < quality).slice(0, 4);
   if (upgradable.length === 0) return null;
   const w = pick(rng, upgradable);
-  return { weapon: w.id, quality, isUpgrade: true, label: `${w.name} passe en qualité ${qLabel}` };
+  return { weapon: w.id, quality, isUpgrade: true, label: `${w.name} → ${qLabel}` };
 }
 
 export function applyBossLoot(brute: Brute, loot: BossLoot): Brute {

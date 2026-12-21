@@ -31,6 +31,7 @@ import { getPetLevel, getScaledPetCombatStats } from './pets';
 import { getWeaponMasteryBonuses } from './weaponMastery';
 import { AggregatedSetBonuses, computeAggregatedSetBonuses } from './gearSets';
 import { AggregatedTalentBonuses, computeTalentBonuses } from './talents';
+import { AggregatedChampionSeals, computeChampionSealBonuses, getChampionProfile } from './champions';
 import {
   ArenaId,
   ArenaRelic,
@@ -59,6 +60,9 @@ export interface FighterCombatState {
   gearBonuses: AggregatedGearBonuses;
   setBonuses: AggregatedSetBonuses;
   talentBonuses: AggregatedTalentBonuses;
+  sealBonuses: AggregatedChampionSeals;
+  /** Phase 2 Enragée du Champion (se déclenche une fois par duel dès <= 50 % PV) */
+  bossPhase2Triggered: boolean;
   hp: number;
   maxHp: number;
   manaShieldHp: number;
@@ -222,6 +226,7 @@ export class CombatSession {
     const gearBonuses = computeGearBonuses(brute);
     const setBonuses = computeAggregatedSetBonuses(brute);
     const talentBonuses = computeTalentBonuses(brute);
+    const sealBonuses = computeChampionSealBonuses(brute);
     const petId = brute.pets.length > 0 ? brute.pets[0] : null;
     const petDef = petId ? PETS[petId] : null;
     const petCombat = petId
@@ -270,6 +275,8 @@ export class CombatSession {
       gearBonuses,
       setBonuses,
       talentBonuses,
+      sealBonuses,
+      bossPhase2Triggered: false,
       hp: effectiveStats.hp,
       maxHp: effectiveStats.hp,
       manaShieldHp: startingManaShieldHp,
@@ -401,10 +408,10 @@ export class CombatSession {
     f.rage = Math.min(100, Math.round(f.rage + amount));
   }
 
-  /** Multiplicateur de tous les dégâts infligés : réglage de classe, puis bonus mains libres. */
+  /** Multiplicateur de tous les dégâts infligés : réglage de classe, bonus mains libres et Sceaux de Champion. */
   private classPower(f: FighterCombatState): number {
     const noShield = f.gearBonuses.hasShield ? 1 : NO_SHIELD_BONUS.damageMult;
-    return getClassPowerMult(f.combatClass.id, f.brute.level) * noShield;
+    return getClassPowerMult(f.combatClass.id, f.brute.level) * noShield * (1 + f.sealBonuses.allDamagePct);
   }
 
   /** Dégâts des sorts, des techniques et du spécial de classe : l'Intelligence les fait monter pour tous. */
@@ -431,6 +438,7 @@ export class CombatSession {
           defender.combatClass.spellResist +
           defender.setBonuses.spellResist +
           defender.talentBonuses.spellResist +
+          defender.sealBonuses.spellResist +
           bastion +
           Math.min(INTELLIGENCE.spellResistMax, INTELLIGENCE.spellResist * defender.intNorm)
       )
@@ -951,7 +959,8 @@ export class CombatSession {
             (weaponDef.guaranteedDouble ? 1.05 : 0.78) *
             levelWeaponMult *
             mastery.damageMult *
-            getWeaponQualityMult(attacker.brute, attacker.activeWeapon)
+            getWeaponQualityMult(attacker.brute, attacker.activeWeapon) *
+            (1 + attacker.sealBonuses.weaponDamagePct)
         )
       : Math.round(18 * levelWeaponMult);
     const bestOffStat = Math.max(
@@ -1137,6 +1146,104 @@ export class CombatSession {
 
     const preEvents = this.applyDotTicks(attacker, defender);
     if (this.finished) return preEvents;
+
+    // PHASE 2 DU CHAMPION PvE : se déclenche dès qu'un boss passe sous 50 % PV !
+    if (
+      attacker.brute.bossId &&
+      !attacker.bossPhase2Triggered &&
+      attacker.hp > 0 &&
+      attacker.hp <= attacker.maxHp * 0.52
+    ) {
+      const profile = getChampionProfile(attacker.brute.bossId);
+      if (profile) {
+        attacker.bossPhase2Triggered = true;
+        let heal = 0;
+        let statusApplied: CombatEvent['statusApplied'];
+        switch (profile.phase2Kind) {
+          case 'rock_skin':
+            attacker.posture = Math.min(attacker.maxPosture, attacker.posture + 30);
+            attacker.guardActive = true;
+            this.grantRage(attacker, 25);
+            break;
+          case 'canyon_rain':
+            defender.hunterMarks = Math.min(3, defender.hunterMarks + 2);
+            this.addClassCharge(attacker, 2);
+            attacker.evadeBoost = true;
+            attacker.empowered = true;
+            break;
+          case 'inferno_surge':
+            this.gainResource(attacker, 45);
+            this.grantRage(attacker, 30);
+            defender.burnTurns = Math.max(defender.burnTurns, 2);
+            statusApplied = 'burn';
+            break;
+          case 'shadow_dance':
+            this.addClassCharge(attacker, 2);
+            attacker.evadeBoost = true;
+            attacker.venomCoatTurns = Math.max(attacker.venomCoatTurns, 3);
+            statusApplied = 'poison';
+            break;
+          case 'sacred_aegis':
+            heal = Math.round(attacker.maxHp * 0.12);
+            attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
+            attacker.aegisActive = true;
+            attacker.aegisTurns = Math.max(attacker.aegisTurns, 2);
+            attacker.posture = Math.min(attacker.maxPosture, attacker.posture + 35);
+            break;
+          case 'imperial_fury':
+            this.addClassCharge(attacker, 3);
+            this.grantRage(attacker, 40);
+            attacker.unstoppableTurns = Math.max(attacker.unstoppableTurns, 2);
+            attacker.empowered = true;
+            attacker.stunnedTurns = 0;
+            break;
+          case 'absolute_blizzard':
+            attacker.manaShieldHp = Math.max(attacker.manaShieldHp, Math.round(attacker.maxHp * 0.16));
+            this.gainResource(attacker, 50);
+            defender.frostTurns = Math.max(defender.frostTurns, 2);
+            statusApplied = 'frost';
+            break;
+          case 'dragon_breath':
+            heal = Math.round(attacker.maxHp * 0.1);
+            attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
+            this.grantRage(attacker, 40);
+            attacker.empowered = true;
+            defender.burnTurns = Math.max(defender.burnTurns, 2);
+            statusApplied = 'burn';
+            break;
+          case 'time_stop':
+            heal = Math.round(attacker.maxHp * 0.14);
+            attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
+            this.grantRage(attacker, 50);
+            attacker.aegisActive = true;
+            attacker.aegisTurns = Math.max(attacker.aegisTurns, 2);
+            attacker.unstoppableTurns = Math.max(attacker.unstoppableTurns, 2);
+            attacker.stunnedTurns = 0;
+            break;
+        }
+        preEvents.push(
+          this.pushEvent({
+            actor: attacker.side,
+            target: attacker.side,
+            type: 'buff',
+            fxLabel: `PHASE 2 · ${profile.phase2Name}`,
+            fxColor: profile.sealColor,
+            weaponId: attacker.activeWeapon,
+            damage: 0,
+            heal: heal > 0 ? heal : undefined,
+            statusApplied,
+            isCrit: false,
+            isDodged: false,
+            isBlocked: false,
+            isCounter: false,
+            isDisarm: false,
+            comboIndex: 1,
+            comboTotal: 1,
+            message: `⚡ PHASE 2 — ${attacker.brute.name} déchaîne ${profile.phase2Name} ! (${profile.phase2Desc})`,
+          })
+        );
+      }
+    }
 
     // Second Souffle : une fois par combat, sous 30 % de PV.
     if (
@@ -2384,7 +2491,8 @@ export class CombatSession {
               upgradeMult *
               levelWeaponMult *
               atkMastery.damageMult *
-              getWeaponQualityMult(attacker.brute, attacker.activeWeapon)
+              getWeaponQualityMult(attacker.brute, attacker.activeWeapon) *
+              (1 + attacker.sealBonuses.weaponDamagePct)
           )
         : Math.round((7 + Math.floor(this.rng() * 5)) * levelWeaponMult);
 
@@ -2839,9 +2947,14 @@ export class CombatSession {
     const boss = this.right.brute.bossId
       ? BOSSES.find((b) => b.id === this.right.brute.bossId)
       : undefined;
+    const isHeroicBoss = Boolean(boss && this.right.brute.bossHeroic);
     const firstBossClear = Boolean(
-      won && boss && !this.left.brute.defeatedBosses.includes(boss.id)
+      won && boss && !isHeroicBoss && !this.left.brute.defeatedBosses.includes(boss.id)
     );
+    const firstHeroicClear = Boolean(
+      won && boss && isHeroicBoss && !(this.left.brute.defeatedHeroicBosses ?? []).includes(boss.id)
+    );
+    const profile = boss ? getChampionProfile(boss.id) : null;
 
     // Gains selon l'écart de niveau : moins contre plus faible (rien à 5 niveaux), plus contre plus fort.
     const fightRewards = computeFightRewards(
@@ -2850,17 +2963,59 @@ export class CombatSession {
       won,
       this.left.brute.streak
     );
-    const xpEarned = firstBossClear && boss ? boss.rewardXp : fightRewards.xp;
-    const goldEarned = firstBossClear && boss ? boss.rewardGold : fightRewards.gold;
+    const xpEarned = firstBossClear && boss
+      ? boss.rewardXp
+      : firstHeroicClear
+      ? Math.round(fightRewards.xp * 1.45)
+      : fightRewards.xp;
+    const goldEarned = firstBossClear && boss
+      ? boss.rewardGold
+      : firstHeroicClear
+      ? Math.round(fightRewards.gold * 1.35)
+      : fightRewards.gold;
 
     const xpNeeded = getXpForNextLevel(this.left.brute.level);
     const leveledUp =
       this.left.brute.level < MAX_LEVEL && xpNeeded > 0 && this.left.brute.xp + xpEarned >= xpNeeded;
 
-    // Maîtrise : ce que les coups ont rapporté, plus une prime de fin de combat,
-    // soumis au même écart de niveau que l’XP et l’or (entière pour une première victoire de champion).
-    const masteryMult = firstBossClear ? 1 : fightRewards.mult;
+    const masteryMult = firstBossClear || firstHeroicClear ? 1 : fightRewards.mult;
     const masteryXpGained = Math.round((this.playerMasteryXp + (won ? 18 : 8)) * masteryMult);
+
+    const bossShardsWon = won && boss && profile
+      ? firstBossClear
+        ? profile.firstClearShards
+        : firstHeroicClear
+        ? profile.heroicClearShards
+        : isHeroicBoss
+        ? profile.heroicRepeatShards
+        : fightRewards.mult > 0
+        ? 14
+        : 0
+      : undefined;
+
+    const bossChestRarity = won && boss && profile
+      ? firstBossClear
+        ? profile.firstClearChest
+        : firstHeroicClear
+        ? profile.heroicClearChest
+        : undefined
+      : undefined;
+
+    const bossFureurWon = won && boss && profile
+      ? firstBossClear
+        ? profile.firstClearFureur
+        : firstHeroicClear
+        ? profile.heroicClearFureur
+        : undefined
+      : undefined;
+
+    const bossSealLabel = won && boss && profile
+      ? firstBossClear
+        ? `${profile.sealName} débloqué : ${profile.sealDesc}`
+        : firstHeroicClear
+        ? `${profile.sealName} ÉVEILLÉ ★ : ${profile.sealAwakenedDesc}`
+        : undefined
+      : undefined;
 
     return {
       winner,
@@ -2874,9 +3029,14 @@ export class CombatSession {
       playerPostureBreaks: this.playerPostureBreaks,
       xpEarned,
       goldEarned,
-      levelGapMult: firstBossClear ? undefined : fightRewards.mult,
+      levelGapMult: firstBossClear || firstHeroicClear ? undefined : fightRewards.mult,
       leveledUp,
-      bossDefeatedId: firstBossClear && boss ? boss.id : undefined,
+      bossDefeatedId: (firstBossClear || firstHeroicClear) && boss ? boss.id : undefined,
+      bossHeroic: isHeroicBoss || undefined,
+      bossSealLabel,
+      bossChestRarity,
+      bossShardsWon,
+      bossFureurWon,
       masteryXpGained,
       arenaId: this.arenaId,
     };

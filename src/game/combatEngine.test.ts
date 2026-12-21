@@ -58,6 +58,11 @@ import {
   getMaxDrillRankForLevel,
   getWeaponMasteryBonuses,
 } from './weaponMastery';
+import {
+  CHAMPION_PROFILES,
+  computeChampionSealBonuses,
+  getHeroicBossLevel,
+} from './champions';
 import type { Brute as BruteT, GearSlot } from './types';
 
 /** Équipe une pièce de chaque emplacement prise dans une panoplie. */
@@ -2045,4 +2050,53 @@ test('7-day daily streak escalates cleanly from Iron to Solar Legendary + bonus 
   assert.equal(res.bonusShards, 50);
   assert.equal(res.bonusFureur, 5);
   assert.ok((res.brute.shards ?? 0) >= 50, 'Day 7 must grant at least 50 bonus Shards');
+});
+
+test('PvE Champions rework: tougher than rivals, iconic gear, Phase 2 triggers under 50% HP, Seals & Heroic mode work', () => {
+  for (const boss of BOSSES) {
+    assert.ok(CHAMPION_PROFILES[boss.id], `Missing ChampionProfile for ${boss.id}`);
+    const bossBrute = createBossBrute(boss);
+    const sameLevelRival = generateRivalBrute('RivalRef', boss.level, 4242, bossBrute.originId);
+    assert.ok(
+      computePowerRating(bossBrute) > computePowerRating(sameLevelRival),
+      `Champion ${boss.name} (IP ${computePowerRating(bossBrute)}) must exceed same-level rival (IP ${computePowerRating(sameLevelRival)})`
+    );
+  }
+
+  // Vérifie que la Phase 2 se déclenche bien en combat dès que le Champion tombe sous 50 % PV
+  const strongHero = generateRivalBrute('HeroTest', 14, 999, 'gladiateur');
+  const gorgon = createBossBrute(BOSSES[0]);
+  const s = new CombatSession(strongHero, gorgon, 'colosseum', 1337);
+  s.right.hp = Math.floor(s.right.maxHp * 0.45);
+  const events = s.runToCompletion();
+  const phase2Ev = events.find((e) => e.fxLabel?.startsWith('PHASE 2'));
+  assert.ok(phase2Ev, 'Champion Phase 2 event must trigger when boss drops below 50% HP');
+  assert.equal(s.right.bossPhase2Triggered, true);
+
+  // Vérifie les Sceaux permanents PvE + Éveil Héroïque
+  const bare = createStarterBrute('SealTester', 88, 'gladiateur');
+  const bareStats = computeEffectiveStats(bare);
+  const withSeals: BruteT = {
+    ...bare,
+    defeatedBosses: ['boss_gorgon', 'boss_sylla', 'boss_valkyrie'],
+    defeatedHeroicBosses: ['boss_gorgon'],
+  };
+  const seals = computeChampionSealBonuses(withSeals);
+  assert.equal(seals.unlockedCount, 3);
+  assert.equal(seals.awakenedCount, 1);
+  assert.ok(seals.hpPct >= 0.07, 'Awakened Gorgon seal must grant >= 7% HP');
+  assert.ok(seals.critBonus >= 0.03, 'Sylla seal must grant >= 3% crit');
+  assert.ok(seals.blockBonus >= 0.04, 'Valkyrie seal must grant >= 4% block');
+  assert.ok(
+    computeEffectiveStats(withSeals).hp > bareStats.hp,
+    'Champion HP seals must increase computeEffectiveStats().hp'
+  );
+
+  // Vérifie le scaling du Mode Héroïque
+  const hLevel = getHeroicBossLevel(BOSSES[0], 25);
+  assert.equal(hLevel, 27);
+  const heroicGorgon = createBossBrute(BOSSES[0], { heroicLevel: hLevel });
+  assert.equal(heroicGorgon.bossHeroic, true);
+  assert.equal(heroicGorgon.level, 27);
+  assert.ok(heroicGorgon.name.includes('★'));
 });

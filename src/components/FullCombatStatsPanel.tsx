@@ -262,6 +262,12 @@ export const FullCombatStatsPanel: React.FC<FullCombatStatsPanelProps> = ({
             Mains Libres (+22 % dég · +8 % crit/combo)
           </span>
         )}
+        {full.championSeals.unlockedCount > 0 && (
+          <span className="rounded-full border border-[#FACC15]/55 bg-[#2B1F0F] px-2 py-0.5 text-[#FEF08A]">
+            👑 {full.championSeals.unlockedCount}/9 Sceaux PvE
+            {full.championSeals.awakenedCount > 0 ? ` (${full.championSeals.awakenedCount} ★)` : ''}
+          </span>
+        )}
       </div>
 
       {/* Détail des 5 stats de base vs bonus stuff */}
@@ -297,6 +303,30 @@ export const FullCombatStatsPanel: React.FC<FullCombatStatsPanelProps> = ({
       {renderGroup('Défense & Survie', <Shield className="w-3.5 h-3.5 text-[#38BDF8]" />, defensiveStats)}
       {renderGroup('Attaque & Dégâts', <Swords className="w-3.5 h-3.5 text-[#FB923C]" />, offensiveStats)}
       {renderGroup('Ressources & Maîtrise', <Flame className="w-3.5 h-3.5 text-[#E8B54A]" />, resourceStats)}
+
+      {full.championSeals.activeSeals.length > 0 && (
+        <div className="rounded-lg border border-[#E8B54A]/35 bg-[#1B130D] p-2.5 space-y-1.5">
+          <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#FACC15]">
+            Sceaux de Champion PvE actifs ({full.championSeals.unlockedCount}/9)
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {full.championSeals.activeSeals.map((s) => (
+              <span
+                key={s.bossId}
+                className="rounded-md border px-1.5 py-0.5 text-[10px] font-bold"
+                style={{
+                  borderColor: `${s.color}55`,
+                  backgroundColor: `${s.color}18`,
+                  color: s.color,
+                }}
+              >
+                {s.awakened ? '★ ' : '◆ '}
+                {s.name} · <span className="text-[#FAF1E2]">{s.desc}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
 
       {selected ? (
         <div className="rounded-lg border border-[#E8B54A]/45 bg-[#1B130D] px-3 py-2 text-xs text-[#E6D5BE] leading-relaxed flex items-start gap-2">

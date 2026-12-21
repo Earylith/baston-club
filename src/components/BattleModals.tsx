@@ -11,6 +11,7 @@ import {
   TRAIN_STATS,
 } from '../game/bruteGenerator';
 import { describeGearBonuses, describeWeaponDamage, qualityLabel, slotLabel } from '../game/describe';
+import { CHEST_TIERS } from '../game/dailyChest';
 import { getGearSetForItem } from '../game/gearSets';
 import { soundEngine } from '../game/soundEngine';
 import { findTalentNode } from '../game/talents';
@@ -220,9 +221,9 @@ export const ResultModal: React.FC<ResultModalProps> = ({
               Postures brisées : {summary.playerPostureBreaks}
             </span>
           )}
-          {won && (summary.levelGapMult ?? 1) > 0 && (
+          {won && (summary.bossShardsWon ? summary.bossShardsWon > 0 : (summary.levelGapMult ?? 1) > 0) && (
             <span className="rounded-lg bg-[#DBEAFE] border border-[#2563EB]/30 px-2 py-1 font-mono-num text-[#1D4ED8]">
-              +{opponent.bossId ? 18 : 5} Éclats d’Acier
+              +{summary.bossShardsWon ?? (opponent.bossId ? 18 : 5)} Éclats d’Acier
             </span>
           )}
           {summary.eloDelta !== undefined && (
@@ -266,13 +267,40 @@ export const ResultModal: React.FC<ResultModalProps> = ({
           </div>
         )}
 
-        {/* Boss First-Clear Guaranteed Loot Callout */}
-        {summary.bossLootLabel && (
-          <div className="rounded-xl bg-[#241A15] border border-[#E6A229] px-3.5 py-2.5 text-center">
-            <p className="text-[11px] font-extrabold text-[#FACC15] tracking-wide">Butin du champion</p>
-            <p className="font-display text-sm font-extrabold text-[#FAF1E2] mt-0.5">
-              {summary.bossLootLabel}
+        {/* Boss PvE Exclusive Victory Callout (Sceau Permanent + Coffre + Fureur + Arme) */}
+        {(summary.bossSealLabel || summary.bossLootLabel || summary.bossChestRarity) && (
+          <div className="rounded-xl bg-[#241A15] border-2 border-[#E6A229] px-3.5 py-3 text-center space-y-1.5">
+            <p className="text-[11px] font-extrabold text-[#FACC15] tracking-wide uppercase">
+              {summary.bossHeroic ? '★ Triomphe Héroïque · Récompenses PvE ★' : '👑 Triomphe sur le Champion · Butin PvE'}
             </p>
+            {summary.bossSealLabel && (
+              <p className="font-display text-xs sm:text-sm font-extrabold text-[#4ADE80]">
+                🏅 {summary.bossSealLabel}
+              </p>
+            )}
+            {summary.bossLootLabel && (
+              <p className="font-display text-sm font-extrabold text-[#FAF1E2]">
+                ⚔️ {summary.bossLootLabel}
+              </p>
+            )}
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5 text-[11px] font-mono-num font-bold">
+              {summary.bossChestRarity && (
+                <span
+                  className="rounded-md border px-2 py-0.5"
+                  style={{
+                    borderColor: `${CHEST_TIERS[summary.bossChestRarity].hex}88`,
+                    color: CHEST_TIERS[summary.bossChestRarity].glowHex,
+                  }}
+                >
+                  🎁 {CHEST_TIERS[summary.bossChestRarity].name} ajouté en réserve
+                </span>
+              )}
+              {summary.bossFureurWon && summary.bossFureurWon > 0 ? (
+                <span className="rounded-md bg-[#F97316]/20 border border-[#F97316]/50 px-2 py-0.5 text-[#FDBA74]">
+                  🔥 +{summary.bossFureurWon} Fureur offerte
+                </span>
+              ) : null}
+            </div>
           </div>
         )}
 

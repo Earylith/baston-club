@@ -280,6 +280,8 @@ export interface Brute {
   /** Verrous anti-farm : max 2 victoires par adversaire tant que les deux n'ont pas évolué */
   rematchWinLocks?: Record<string, RematchWinLock>;
   bossId?: string;
+  /** Indique un affrontement Champion en mode Héroïque (scalé au niveau du joueur + 2) */
+  bossHeroic?: boolean;
   level: number;
   xp: number;
   gold: number;
@@ -315,6 +317,8 @@ export interface Brute {
   /** Niveau d'entraînement de chaque compagnon (1 à 10). */
   petLevels?: Partial<Record<PetId, number>>;
   defeatedBosses: string[];
+  /** Champions déjà vaincus en mode Héroïque (Sceaux Éveillés ★) */
+  defeatedHeroicBosses?: string[];
   appearance: BruteAppearance;
   seed: number;
   /** version des kits de classe avec laquelle le combattant a été enregistré */
@@ -628,7 +632,12 @@ export interface CombatSummary {
   levelGapMult?: number;
   leveledUp: boolean;
   bossDefeatedId?: string;
+  bossHeroic?: boolean;
   bossLootLabel?: string;
+  bossSealLabel?: string;
+  bossChestRarity?: Rarity;
+  bossShardsWon?: number;
+  bossFureurWon?: number;
   masteryXpGained?: number;
   eloDelta?: number;
   arenaId: ArenaId;

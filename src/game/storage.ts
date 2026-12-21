@@ -269,6 +269,7 @@ function migrateBrute(raw: Partial<Brute>): Brute {
     elo: typeof raw.elo === 'number' ? raw.elo : 1000,
     gold: typeof raw.gold === 'number' ? raw.gold : base.gold,
     defeatedBosses: Array.isArray(raw.defeatedBosses) ? raw.defeatedBosses : [],
+    defeatedHeroicBosses: Array.isArray(raw.defeatedHeroicBosses) ? raw.defeatedHeroicBosses : [],
     favoriteWeapon: raw.favoriteWeapon ?? raw.weapons?.[0] ?? base.weapons[0],
     weapons: Array.isArray(raw.weapons) && raw.weapons.length > 0 ? raw.weapons : base.weapons,
     weaponUpgrades: raw.weaponUpgrades && typeof raw.weaponUpgrades === 'object' ? raw.weaponUpgrades : {},

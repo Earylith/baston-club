@@ -656,12 +656,16 @@ export default function App() {
 
       // Determine Boss first-clear rewards before storing summary
       const bossDef = opp?.bossId ? BOSSES.find((b) => b.id === opp.bossId) : undefined;
+      const isHeroicBoss = Boolean(bossDef && opp?.bossHeroic);
       const isFirstBossClear = Boolean(
-        won && bossDef && !save.player.defeatedBosses.includes(bossDef.id)
+        won && bossDef && !isHeroicBoss && !save.player.defeatedBosses.includes(bossDef.id)
+      );
+      const isFirstHeroicClear = Boolean(
+        won && bossDef && isHeroicBoss && !(save.player.defeatedHeroicBosses ?? []).includes(bossDef.id)
       );
 
-      // Butin du champion : une arme de la classe du joueur, de belle qualité (le tirage est fixé par le duo joueur + champion).
-      const bossLoot = isFirstBossClear && bossDef ? rollBossLoot(save.player, bossDef) : null;
+      // Butin du champion : arme exclusive sur 1ère victoire normale (ou upgrade en Héroïque si améliorable)
+      const bossLoot = (isFirstBossClear || isFirstHeroicClear) && bossDef ? rollBossLoot(save.player, bossDef) : null;
       if (bossLoot) {
         bossLootLabel = bossLoot.isUpgrade ? bossLoot.label : `Nouvelle arme : ${bossLoot.label}`;
       }
@@ -686,7 +690,7 @@ export default function App() {
         goldEarned: boostedBaseGold + streakBonusGold,
         streakBonusGold,
         eloDelta,
-        bossDefeatedId: isFirstBossClear && bossDef ? bossDef.id : undefined,
+        bossDefeatedId: (isFirstBossClear || isFirstHeroicClear) && bossDef ? bossDef.id : undefined,
         bossLootLabel,
       };
 
@@ -721,10 +725,19 @@ export default function App() {
       setSave((prev) => {
         const nextStreak = won ? prev.player.streak + 1 : 0;
         const nextDefeatedBosses = [...prev.player.defeatedBosses];
-        const firstClear = Boolean(won && bossDef && !nextDefeatedBosses.includes(bossDef.id));
+        const nextDefeatedHeroicBosses = [...(prev.player.defeatedHeroicBosses ?? [])];
+        const firstClear = Boolean(won && bossDef && !isHeroicBoss && !nextDefeatedBosses.includes(bossDef.id));
+        const firstHeroic = Boolean(won && bossDef && isHeroicBoss && !nextDefeatedHeroicBosses.includes(bossDef.id));
         if (won && bossDef && firstClear) nextDefeatedBosses.push(bossDef.id);
+        if (won && bossDef && firstHeroic) nextDefeatedHeroicBosses.push(bossDef.id);
 
-        const shardsWon = won ? (bossDef ? 18 : 5) : 0;
+        const shardsWon = won
+          ? bossDef
+            ? finalSummary.bossShardsWon ?? 18
+            : (finalSummary.levelGapMult ?? 1) > 0
+            ? 5
+            : 0
+          : 0;
         const baseUpdatedPlayer: Brute = {
           ...prev.player,
           xp: prev.player.xp + finalSummary.xpEarned,
@@ -739,8 +752,9 @@ export default function App() {
           streak: nextStreak,
           bestStreak: Math.max(prev.player.bestStreak, nextStreak),
           defeatedBosses: nextDefeatedBosses,
+          defeatedHeroicBosses: nextDefeatedHeroicBosses,
         };
-        const loot = firstClear && bossDef ? rollBossLoot(prev.player, bossDef) : null;
+        const loot = (firstClear || firstHeroic) && bossDef ? rollBossLoot(prev.player, bossDef) : null;
         const lootedPlayer = loot ? applyBossLoot(baseUpdatedPlayer, loot) : baseUpdatedPlayer;
         const masteryPlayer = finalSummary.masteryXpGained
           ? applyMasteryXpGains(lootedPlayer, finalSummary.masteryXpGained)
@@ -790,18 +804,23 @@ export default function App() {
           victoryChestsReady:
             (prev.dailyChest?.victoryChestsReady ?? 0) + (earnedVictoryChest ? 1 : 0),
         };
-        if (won && bossDef) {
-          const bossChestRarity: Rarity = bossDef.level >= 24 ? 'epique' : 'rare';
-          nextDailyChest = awardColoredChest(nextDailyChest, bossChestRarity, 1);
-        } else if (won && nextStreak > 0 && nextStreak % 3 === 0) {
+        if (won && bossDef && finalSummary.bossChestRarity) {
+          nextDailyChest = awardColoredChest(nextDailyChest, finalSummary.bossChestRarity, 1);
+        } else if (won && !bossDef && nextStreak > 0 && nextStreak % 3 === 0) {
           nextDailyChest = awardColoredChest(nextDailyChest, 'peu_commun', 1);
         }
+
+        const nextFureur =
+          won && bossDef && finalSummary.bossFureurWon
+            ? grantFureur(prev.fureur, finalSummary.bossFureurWon, Date.now())
+            : prev.fureur;
 
         return syncActiveSlot({
           ...prev,
           player: updatedPlayer,
           questProgress: updatedQuestProgress,
           dailyChest: nextDailyChest,
+          fureur: nextFureur,
           history: newRecord ? [newRecord, ...prev.history].slice(0, 30) : prev.history,
         });
       });

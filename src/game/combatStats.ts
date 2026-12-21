@@ -13,6 +13,7 @@ import { computeCraftingBonuses } from './crafting';
 import { computeActiveGearSets, computeAggregatedSetBonuses } from './gearSets';
 import { INTELLIGENCE, RESOURCE, resourceKindOf } from './spells';
 import { computeTalentBonuses, getOwnedTalentIds } from './talents';
+import { AggregatedChampionSeals, computeChampionSealBonuses } from './champions';
 import { Brute, ResourceKind, WeaponId } from './types';
 import { getWeaponMasteryBonuses } from './weaponMastery';
 
@@ -71,6 +72,7 @@ export interface FullCombatStats {
   talentsCount: number;
   gemsCount: number;
   enchantsCount: number;
+  championSeals: AggregatedChampionSeals;
   /** Part directe apportée par l'équipement + gemmes + enchantements + panoplies + talents */
   gearContribution: {
     dodgeBonus: number;
@@ -106,6 +108,7 @@ export function computeFullCombatStats(brute: Brute): FullCombatStats {
   const setBonuses = computeAggregatedSetBonuses(brute);
   const talentBonuses = computeTalentBonuses(brute);
   const craftBonuses = computeCraftingBonuses(brute);
+  const championSeals = computeChampionSealBonuses(brute);
   const activeSets = computeActiveGearSets(brute);
 
   const activeWeaponId: WeaponId | null =
@@ -216,7 +219,9 @@ export function computeFullCombatStats(brute: Brute): FullCombatStats {
       (1 + upg * COMBAT_CAPS.weaponDamageBonusPerTier) *
       getLevelWeaponMasteryMult(brute.level) *
       mastery.damageMult *
-      getWeaponQualityMult(brute, activeWeaponId);
+      getWeaponQualityMult(brute, activeWeaponId) *
+      (1 + championSeals.weaponDamagePct) *
+      (1 + championSeals.allDamagePct);
     activeWeaponDmg = {
       min: Math.round(weaponDef.minDmg * mult),
       max: Math.round(weaponDef.maxDmg * mult),
@@ -262,6 +267,7 @@ export function computeFullCombatStats(brute: Brute): FullCombatStats {
       cls.spellResist +
       setBonuses.spellResist +
       talentBonuses.spellResist +
+      championSeals.spellResist +
       Math.min(INTELLIGENCE.spellResistMax, INTELLIGENCE.spellResist * intNorm)
   );
 
@@ -339,6 +345,7 @@ export function computeFullCombatStats(brute: Brute): FullCombatStats {
     talentsCount: getOwnedTalentIds(brute).length,
     gemsCount: craftBonuses.socketedGemCount,
     enchantsCount: craftBonuses.enchantedCount,
+    championSeals,
     gearContribution: {
       dodgeBonus: gearBonuses.dodgeBonus,
       blockBonus: gearBonuses.blockBonus,
