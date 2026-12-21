@@ -553,6 +553,7 @@ export const DojoView: React.FC<DojoViewProps> = ({
       {inspectedFighter && (
         <FighterProfileModal
           fighter={inspectedFighter}
+          viewerBrute={player}
           isSelf={inspectedFighter.id === player.id}
           hasFureur={canFight}
           onChallenge={(target) => {

@@ -158,6 +158,7 @@ import {
   isAdminUser,
 } from './adminService';
 import { compareGearItems, compareWeaponItems } from './itemCompare';
+import { computeFullCombatStats } from './combatStats';
 import {
   GUEST_MAX_LEVEL,
   hasPermanentAccount,
@@ -1902,4 +1903,37 @@ test('chest RNG drop tables sum to 100%, follow weighted odds, roll weapon quali
       assert.ok(getItemMinLevel(WEAPONS[rw.weaponId]) <= 27, `Lv 21 hero received over-leveled weapon ${rw.weaponId}`);
     }
   }
+});
+
+test('computeFullCombatStats aggregates dodge, block, counter, crit, DR, spell resist, posture, and respects PvP caps', () => {
+  const base = createStarterBrute('StatCheck', 909, 'gladiateur');
+  base.equippedGear = {};
+  base.ownedGear = [];
+  const bare = computeFullCombatStats(base);
+  assert.equal(bare.noShieldActive, true);
+  assert.ok(bare.dodgeChance >= 0.04 && bare.dodgeChance <= COMBAT_CAPS.maxDodgeChance);
+  assert.ok(bare.blockChance >= 0.06 && bare.blockChance <= COMBAT_CAPS.maxBlockChance);
+  assert.ok(bare.counterChance >= 0.1 && bare.counterChance <= COMBAT_CAPS.maxCounterChance);
+  assert.ok(bare.critChance >= 0.11 && bare.critChance <= COMBAT_CAPS.maxCritChance);
+  assert.ok(bare.maxPosture >= 100);
+
+  // Équiper un bouclier + armure + casque augmente la Parade, la Réduction de dégâts et désactive Mains Libres
+  const geared: Brute = {
+    ...base,
+    level: 25,
+    ownedGear: ['heaume_gladiateur', 'lorica_gladiateur', 'bouclier_spartiate'],
+    equippedGear: { helm: 'heaume_gladiateur', armor: 'lorica_gladiateur', shield: 'bouclier_spartiate' },
+    gearUpgrades: { lorica_gladiateur: 2, bouclier_spartiate: 2 },
+    gearGems: { lorica_gladiateur: 'saphir_rempart' },
+    gearEnchants: { heaume_gladiateur: 'rune_titan' },
+  };
+  const full = computeFullCombatStats(geared);
+  assert.equal(full.noShieldActive, false);
+  assert.equal(full.equippedGearCount, 3);
+  assert.equal(full.gemsCount, 1);
+  assert.equal(full.enchantsCount, 1);
+  assert.ok(full.blockChance > bare.blockChance, 'Equipped shield & gem must raise blockChance');
+  assert.ok(full.damageReduction > bare.damageReduction, 'Equipped armor & rune must raise damageReduction');
+  assert.ok(full.core.hp.bonus > 0, 'Gear + gem + enchant must add bonus HP');
+  assert.ok(full.maxPosture > bare.maxPosture, 'Shield & gem must increase maxPosture');
 });

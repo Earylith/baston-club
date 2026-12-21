@@ -453,33 +453,43 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
         const gain = winPreview(player, rival.level);
         const rivalElo = rival.onlineElo ?? rival.elo ?? DEFAULT_ELO;
         return (
-          <article key={rival.id} className="flex items-center gap-3 p-2.5 sm:p-3 rounded-xl bg-[#211813] border border-[#33261D]">
-            <BrutePortraitSvg appearance={rival.appearance} equippedGear={rival.equippedGear} size={48} className="shrink-0" />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 min-w-0">
-                <h3 className="text-sm sm:text-base font-semibold text-[#F3E9D8] truncate">{rival.name}</h3>
-                {rival.isRealPlayer ? (
-                  <span className="inline-flex items-center gap-0.5 rounded bg-[#14532D] px-1.5 py-0.5 text-[10px] font-bold text-[#4ADE80] shrink-0">
-                    <User className="w-2.5 h-2.5" />
-                    Joueur
+          <article key={rival.id} className="flex items-center gap-2.5 sm:gap-3 p-2.5 sm:p-3 rounded-xl bg-[#211813] border border-[#33261D]">
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setInspectedProfile({ fighter: rival });
+              }}
+              title={`Inspecter le profil et le stuff de ${rival.name}`}
+              className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 text-left rounded-lg hover:bg-[#2A1F18]/60 -m-1 p-1 transition-colors cursor-pointer"
+            >
+              <BrutePortraitSvg appearance={rival.appearance} equippedGear={rival.equippedGear} size={48} className="shrink-0" />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <h3 className="text-sm sm:text-base font-semibold text-[#F3E9D8] truncate">{rival.name}</h3>
+                  {rival.isRealPlayer ? (
+                    <span className="inline-flex items-center gap-0.5 rounded bg-[#14532D] px-1.5 py-0.5 text-[10px] font-bold text-[#4ADE80] shrink-0">
+                      <User className="w-2.5 h-2.5" />
+                      Joueur
+                    </span>
+                  ) : (
+                    <span className="rounded bg-[#2C211A] px-1.5 py-0.5 text-[10px] font-semibold text-[#9A8670] shrink-0">
+                      Bot
+                    </span>
+                  )}
+                  <span className="text-[11px] font-semibold shrink-0" style={{ color: MATCH_HEX[m.label] }}>
+                    {m.label}
                   </span>
-                ) : (
-                  <span className="rounded bg-[#2C211A] px-1.5 py-0.5 text-[10px] font-semibold text-[#9A8670] shrink-0">
-                    Bot
-                  </span>
-                )}
-                <span className="text-[11px] font-semibold shrink-0" style={{ color: MATCH_HEX[m.label] }}>
-                  {m.label}
-                </span>
+                </div>
+                <p className="text-xs text-[#A8957D] leading-snug font-mono-num">
+                  {getBruteCombatClass(rival).name} · niv. {rival.level} · IP {rp} · {rivalElo} ELO
+                </p>
+                <RewardLine xp={gain.xp} gold={gain.gold} mult={gain.mult} />
+                <p className="hidden sm:block text-[11px] text-[#6B5A48] font-mono-num truncate">
+                  {eff.hp} PV · {eff.strength} FOR · {eff.agility} AGI · {eff.speed} RAP
+                </p>
               </div>
-              <p className="text-xs text-[#A8957D] leading-snug font-mono-num">
-                {getBruteCombatClass(rival).name} · niv. {rival.level} · IP {rp} · {rivalElo} ELO
-              </p>
-              <RewardLine xp={gain.xp} gold={gain.gold} mult={gain.mult} />
-              <p className="hidden sm:block text-[11px] text-[#6B5A48] font-mono-num truncate">
-                {eff.hp} PV · {eff.strength} FOR · {eff.agility} AGI · {eff.speed} RAP
-              </p>
-            </div>
+            </button>
             <div className="hidden md:flex items-center gap-1 shrink-0">
               {rival.weapons.slice(0, 3).map((wId) => (
                 <span key={wId} title={WEAPONS[wId].name} className="w-8 h-8 rounded-md bg-[#18120E] flex items-center justify-center">
@@ -492,6 +502,18 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                 </span>
               ))}
             </div>
+            <button
+              type="button"
+              onClick={() => {
+                soundEngine.playClick();
+                setInspectedProfile({ fighter: rival });
+              }}
+              aria-label={`Voir le profil de ${rival.name}`}
+              title="Voir le skin et le stuff"
+              className="h-9 w-9 rounded-lg border border-[#33261D] bg-[#18120E] hover:border-[#E8B54A] text-[#C8B092] hover:text-[#FEF08A] flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <Eye className="w-4 h-4" />
+            </button>
             {fightBtn(
               'Défier',
               () => {
@@ -970,6 +992,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
       {inspectedProfile && (
         <FighterProfileModal
           fighter={inspectedProfile.fighter}
+          viewerBrute={player}
           rank={inspectedProfile.rank}
           isSelf={inspectedProfile.isSelf}
           hasFureur={canFight}

@@ -2290,10 +2290,11 @@ export class CombatSession {
 
     const isArcaneOrb =
       (weaponDef?.type === 'arcane' || weaponDef?.id === 'canon_mitraille') && !isCounter;
+    const bowKey = weaponDef ? weaponDef.visualKey ?? weaponDef.id : '';
     const isArrow =
       weaponDef?.type === 'ranged' &&
       !isArcaneOrb &&
-      ((weaponDef.visualKey ?? weaponDef.id) === 'arc_court' || (weaponDef.visualKey ?? weaponDef.id) === 'arc_chasse') &&
+      (bowKey === 'arc_court' || bowKey === 'arc_chasse' || bowKey === 'arc_composite' || bowKey === 'arc_cristal' || bowKey === 'arbalete') &&
       !isCounter;
     const isThrow = Boolean(weaponDef?.throwable && !isArcaneOrb && !isArrow && !isCounter);
     const isRangedShot = isThrow || isArrow || isArcaneOrb;

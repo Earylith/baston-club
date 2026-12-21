@@ -2,6 +2,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
   Crown,
   Gift,
   Hammer,
@@ -78,8 +80,10 @@ import {
 } from '../game/types';
 import { FUREUR_CONFIG } from '../game/fureur';
 import { BrutePortraitSvg, GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
+import { FullCombatStatsPanel } from './FullCombatStatsPanel';
 import { FureurBadge } from './FureurBadge';
 import { GameGuideModal } from './GameGuideModal';
+import { computeFullCombatStats } from '../game/combatStats';
 import { buildChallengeUrl, checkPseudoAvailability, DEFAULT_ELO, getLadderTier, publishBruteSnapshot } from '../game/pvpService';
 import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { screenDpr } from '../game/renderQuality';
@@ -155,6 +159,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   const [createNameError, setCreateNameError] = useState<string | null>(null);
   const [creatingChar, setCreatingChar] = useState(false);
   const [selectedStatKey, setSelectedStatKey] = useState<string | null>(null);
+  const [showFullStats, setShowFullStats] = useState(false);
   const [newClassId, setNewClassId] = useState<BuildClassId>('arcaniste');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -166,6 +171,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   weaponIdxRef.current = previewWeaponIdx;
 
   const effectiveStats = computeEffectiveStats(brute);
+  const fullCombatStats = computeFullCombatStats(brute);
   const powerRating = computePowerRating(brute);
   const combatClass = getBruteCombatClass(brute);
   const league = getLeagueForLevel(brute.level);
@@ -746,6 +752,57 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                 </p>
               ) : null;
             })()}
+
+            {/* Aperçu rapide des taux clés (Esquive, Parade, Contre, Critique) + panneau dépliable complet */}
+            <div className="mt-2.5 grid grid-cols-4 gap-1.5 text-center" data-testid="cell-combat-rates-summary">
+              {[
+                { label: 'Esquive', val: `${Math.round(fullCombatStats.dodgeChance * 100)} %`, color: '#4ADE80' },
+                { label: 'Parade', val: `${Math.round(fullCombatStats.blockChance * 100)} %`, color: '#38BDF8' },
+                { label: 'Contre', val: `${Math.round(fullCombatStats.counterChance * 100)} %`, color: '#F59E0B' },
+                { label: 'Critique', val: `${Math.round(fullCombatStats.critChance * 100)} %`, color: '#FACC15' },
+              ].map((r) => (
+                <button
+                  key={r.label}
+                  type="button"
+                  onClick={() => {
+                    soundEngine.playClick();
+                    setShowFullStats((v) => !v);
+                  }}
+                  className="rounded-lg bg-[#18120E] border border-[#2D221A] hover:border-[#4E3B2B] px-1.5 py-1.5 cursor-pointer transition-colors"
+                >
+                  <div className="font-mono-num text-xs sm:text-sm font-extrabold" style={{ color: r.color }}>
+                    {r.val}
+                  </div>
+                  <div className="text-[10px] font-semibold text-[#9A8670] truncate">{r.label}</div>
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              data-testid="cell-toggle-full-stats"
+              aria-expanded={showFullStats}
+              onClick={() => {
+                soundEngine.playClick();
+                setShowFullStats((v) => !v);
+              }}
+              className="mt-2 w-full min-h-[34px] rounded-lg border border-[#3A2B20] bg-[#18120E] hover:border-[#E8B54A]/65 px-3 py-1.5 text-xs font-bold text-[#E6D5BE] hover:text-[#FEF08A] flex items-center justify-between gap-2 transition-colors cursor-pointer"
+            >
+              <span>
+                {showFullStats ? 'Masquer les statistiques complètes' : 'Voir toutes les statistiques (stuff, bonus, taux…)'}
+              </span>
+              {showFullStats ? (
+                <ChevronUp className="w-4 h-4 text-[#E8B54A] shrink-0" />
+              ) : (
+                <ChevronDown className="w-4 h-4 text-[#E8B54A] shrink-0" />
+              )}
+            </button>
+
+            {showFullStats && (
+              <div className="mt-3 pt-3 border-t border-[#33261D]">
+                <FullCombatStatsPanel brute={brute} compact />
+              </div>
+            )}
             {brute.pets.length > 0 && (
               <div className="mt-3 pt-3 border-t border-[#33261D]" data-testid="active-pet-selector">
                 <div className="flex items-center justify-between gap-2 mb-1.5">
