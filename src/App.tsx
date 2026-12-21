@@ -52,6 +52,7 @@ import {
   computeEloDelta,
   DEFAULT_ELO,
   fetchFighterById,
+  formatPseudo,
   publishBruteSnapshot,
   recordPvpDefense,
   releasePseudo,
@@ -423,7 +424,7 @@ export default function App() {
   }, [save.player.name, save.player.originId]);
 
   const handleConfirmReset = useCallback(() => {
-    const cleaned = resetName.trim().slice(0, 18) || 'Kaelen';
+    const cleaned = formatPseudo(resetName) || 'Kaelen';
     soundEngine.unlock();
     soundEngine.playQuestClaim();
     const fresh = resetSaveData(resetClassId, cleaned, {
@@ -1393,10 +1394,10 @@ export default function App() {
           <button
             type="button"
             onClick={() => setScreen('cell')}
-            className="text-left font-display font-bold text-[#F3E9D8] cursor-pointer whitespace-nowrap"
+            className="text-left font-display font-bold text-[#F3E9D8] cursor-pointer break-words leading-snug"
           >
             {save.player.name}{' '}
-            <span className="font-mono-num text-[11px] font-normal text-[#9A8670]">Niv.{save.player.level}</span>
+            <span className="font-mono-num text-[11px] font-normal text-[#9A8670] whitespace-nowrap">Niv.{save.player.level}</span>
           </button>
           <div className="flex items-center gap-1.5 shrink-0 ml-auto">
             <span className="font-semibold text-[#E8B54A]">{save.player.gold} or</span>

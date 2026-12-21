@@ -7,7 +7,7 @@ import {
   signInWithGoogle,
   signUpWithEmail,
 } from '../game/authService';
-import { checkPseudoAvailability } from '../game/pvpService';
+import { checkPseudoAvailability, formatPseudo, formatPseudoLive } from '../game/pvpService';
 import { soundEngine } from '../game/soundEngine';
 
 interface AuthModalProps {
@@ -26,7 +26,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   onClose,
 }) => {
   const [mode, setMode] = useState<'signup' | 'login'>('signup');
-  const [pseudo, setPseudo] = useState(defaultPseudo);
+  const [pseudo, setPseudo] = useState(() => formatPseudo(defaultPseudo));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -52,8 +52,15 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     setError(null);
     setLoading(true);
 
+    const formattedPseudo = formatPseudo(pseudo);
     if (mode === 'signup') {
-      const check = await checkPseudoAvailability(pseudo, {
+      if (formattedPseudo.length < 2) {
+        setLoading(false);
+        setError('Choisissez un pseudo de 2 à 12 caractères.');
+        return;
+      }
+      setPseudo(formattedPseudo);
+      const check = await checkPseudoAvailability(formattedPseudo, {
         excludeFighterId: currentFighterId,
       });
       if (!check.available) {
@@ -65,7 +72,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
     const res =
       mode === 'signup'
-        ? await signUpWithEmail(pseudo, email, password)
+        ? await signUpWithEmail(formattedPseudo, email, password)
         : await signInWithEmail(email, password);
 
     setLoading(false);
@@ -74,7 +81,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       return;
     }
     soundEngine.playVictory();
-    onSuccess(res.user, mode === 'signup' ? pseudo.trim().slice(0, 12) : undefined);
+    onSuccess(res.user, mode === 'signup' ? formattedPseudo : undefined);
   };
 
   return (
@@ -187,8 +194,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                   minLength={2}
                   maxLength={12}
                   value={pseudo}
-                  onChange={(e) => setPseudo(e.target.value)}
-                  placeholder="Ex: Kaelen, IronFist…"
+                  onChange={(e) => setPseudo(formatPseudoLive(e.target.value))}
+                  placeholder="Ex: Kaelen, Ironfist…"
                   className="w-full min-h-[42px] rounded-xl bg-[#FFFDF8] border-2 border-[#2A1C14] pl-9 pr-3 text-sm font-bold text-[#1E130D] focus:outline-none focus:ring-2 focus:ring-[#D94126]"
                 />
               </div>

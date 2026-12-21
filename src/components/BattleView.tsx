@@ -246,16 +246,16 @@ const FighterHud: React.FC<FighterHudProps> = (p) => {
         className="hidden shrink-0 sm:block"
       />
       <div className="min-w-0 flex-1 rounded-lg sm:rounded-xl bg-[#1C130E] sm:bg-[#140D09]/75 px-2 py-1 sm:px-2.5 sm:py-1.5">
-        <div className={`flex items-baseline justify-between gap-1.5 ${right ? 'flex-row-reverse' : ''}`}>
-          <div className={`flex min-w-0 items-baseline gap-1.5 ${right ? 'flex-row-reverse' : ''}`}>
-            <span className="truncate font-display text-xs font-extrabold text-[#FAF1E2] sm:text-base">
+        <div className={`flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-0.5 sm:gap-1.5 ${right ? 'items-end sm:flex-row-reverse' : 'items-start'}`}>
+          <div className={`flex min-w-0 max-w-full items-baseline gap-1.5 ${right ? 'flex-row-reverse' : ''}`}>
+            <span className="font-display text-[11px] sm:text-base font-extrabold text-[#FAF1E2] leading-tight break-words">
               {p.brute.name}
             </span>
             <span className="hidden shrink-0 text-[10px] font-bold sm:inline sm:text-[11px]" style={{ color: accentOnDark(p.classDef.accentColor) }}>
               {p.classDef.name}
             </span>
           </div>
-          <span className="shrink-0 font-mono-num text-[11px] font-bold text-[#FAF1E2] sm:text-sm">
+          <span className="shrink-0 font-mono-num text-[11px] font-bold text-[#FAF1E2] sm:text-sm leading-none">
             {p.hp}/{p.maxHp}
             {p.manaShield > 0 && <span className="ml-1 text-[#7DD3FC]">+{p.manaShield}</span>}
           </span>

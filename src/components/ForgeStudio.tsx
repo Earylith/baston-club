@@ -89,13 +89,8 @@ import {
 } from '../game/pets';
 import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { getShowStatHints, setShowStatHints } from '../game/uiPrefs';
-import {
-  Brute,
-  BruteAppearance,
-  BruteStats,
-  GearId,
-  WeaponId,
-} from '../game/types';
+import { Brute, BruteAppearance, BruteStats, GearId, WeaponId } from '../game/types';
+import { formatPseudo, formatPseudoLive } from '../game/pvpService';
 import { PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { ForgeCraftingPanel } from './ForgeCraftingPanel';
 import { TalentTreePanel } from './TalentTreePanel';
@@ -374,15 +369,12 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
 
   const handleSaveName = (e: React.FormEvent) => {
     e.preventDefault();
-    const cleaned = nameInput.trim();
+    const cleaned = formatPseudo(nameInput);
     if (cleaned.length < 2) {
       setNameError('Minimum 2 caractères.');
       return;
     }
-    if (cleaned.length > 18) {
-      setNameError('Maximum 18 caractères.');
-      return;
-    }
+    setNameInput(cleaned);
     setNameError('');
     soundEngine.playClick();
     onUpdateBrute({ ...brute, name: cleaned });
@@ -686,7 +678,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                       id="forge-name-input"
                       type="text"
                       value={nameInput}
-                      onChange={(e) => setNameInput(e.target.value)}
+                      onChange={(e) => setNameInput(formatPseudoLive(e.target.value))}
                       maxLength={12}
                       className="flex-1 min-w-0 min-h-[40px] rounded-xl bg-[#FFFDF8] border border-[#2A1C14] px-3 text-sm font-bold text-[#1E130D] focus:outline-none focus:ring-2 focus:ring-[#D94126]"
                     />

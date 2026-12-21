@@ -5,6 +5,7 @@ import { canClassUseItem, getBruteCombatClass } from './balance';
 import { GEAR, SKILLS, WEAPONS } from './catalog';
 import { KIT_REV } from './classContent';
 import { getMasteryXp } from './weaponMastery';
+import { formatPseudo } from './pvpService';
 import {
   ArenaId,
   Brute,
@@ -90,7 +91,8 @@ export function createCharacterSlot(
   name = 'Valkor',
   seedOverride?: number
 ): CharacterSlot {
-  const brute = createStarterBrute(name, seedOverride, originId);
+  const formattedName = formatPseudo(name) || 'Valkor';
+  const brute = createStarterBrute(formattedName, seedOverride, originId);
   return {
     id: brute.id,
     brute,
@@ -132,7 +134,7 @@ export function createCustomizedSave(
   appearance: BruteAppearance,
   prevPrefs?: Pick<SaveData, 'muted' | 'musicMuted' | 'combatMode' | 'speedMultiplier'>
 ): SaveData {
-  const cleanedName = name.trim().slice(0, MAX_PSEUDO_LENGTH) || 'Kaelen';
+  const cleanedName = formatPseudo(name) || 'Kaelen';
   const uniqueSeed =
     ((Date.now() % 2147483647) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0 || 1337;
   const slot = createCharacterSlot(originId, cleanedName, uniqueSeed);

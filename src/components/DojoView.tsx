@@ -464,12 +464,12 @@ export const DojoView: React.FC<DojoViewProps> = ({
                           </div>
                         )}
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <h4 className="font-display text-sm font-extrabold text-[#FAF1E2] truncate">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h4 className="font-display text-sm font-extrabold text-[#FAF1E2] leading-snug break-words">
                               {p.padawanName}
                             </h4>
                             <span
-                              className="rounded bg-[#241A14] px-1.5 py-0.5 text-[10px] font-bold"
+                              className="rounded bg-[#241A14] px-1.5 py-0.5 text-[10px] font-bold shrink-0"
                               style={{ color: cls.auraColor }}
                             >
                               {cls.name}

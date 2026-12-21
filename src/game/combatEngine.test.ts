@@ -147,6 +147,8 @@ import {
   computeEloDelta,
   fetchLeaderboard,
   fetchMatchmakingOpponents,
+  formatPseudo,
+  formatPseudoLive,
   getLadderTier,
   normalizePseudoKey,
   parseChallengeIdFromInput,
@@ -1557,8 +1559,8 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', as
   cloudSave.roster[0].brute.level = 12;
   cloudSave.roster[0].brute.wins = 35;
   cloudSave.player = cloudSave.roster[0].brute;
-  assert.equal(pickRicherSave(localSave, cloudSave).player.name, 'CloudHero');
-  assert.equal(pickRicherSave(cloudSave, localSave).player.name, 'CloudHero');
+  assert.equal(pickRicherSave(localSave, cloudSave).player.name, 'Cloudhero');
+  assert.equal(pickRicherSave(cloudSave, localSave).player.name, 'Cloudhero');
 
   // Première visite -> onboarded = false ; après création personnalisée -> onboarded = true avec pseudo/classe/look
   assert.equal(localSave.onboarded, false);
@@ -1957,4 +1959,13 @@ test('item comparator strictly allows only same-slot gear or weapon vs weapon co
   assert.equal(canCompareItems(helmA, armorA), false, 'Helm vs Armor must NOT be comparable');
   assert.equal(canCompareItems(helmA, wepA), false, 'Gear vs Weapon must NOT be comparable');
   assert.equal(canCompareItems(helmA, helmA), false, 'Item vs itself must NOT be comparable');
+});
+
+test('formatPseudo forbids ALL-CAPS and enforces only first letter uppercase (max 12 chars)', () => {
+  assert.equal(formatPseudo('BRUTUS'), 'Brutus');
+  assert.equal(formatPseudo('KAELEN'), 'Kaelen');
+  assert.equal(formatPseudo('sHaDoW'), 'Shadow');
+  assert.equal(formatPseudo('  éaRyLiTh  '), 'Éarylith');
+  assert.equal(formatPseudo('SUPERCALIFRAGILISTIC'), 'Supercalifra');
+  assert.equal(formatPseudoLive('VALKOR'), 'Valkor');
 });

@@ -77,11 +77,11 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ player, history, onRem
                   <span className="w-1 self-stretch rounded-full shrink-0" style={{ backgroundColor: rec.won ? '#4CC38A' : '#E2553B' }} />
                   <BrutePortraitSvg appearance={rec.opponentAppearance} size={40} className="shrink-0" />
                   <div className="flex-1 min-w-0">
-                    <div className="flex items-baseline gap-2 min-w-0">
+                    <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 min-w-0">
                       <span className={`text-xs font-semibold shrink-0 ${rec.won ? 'text-[#4CC38A]' : 'text-[#E2553B]'}`}>
                         {rec.won ? 'Victoire' : 'Défaite'}
                       </span>
-                      <span className="text-[13px] font-semibold text-[#F3E9D8] truncate">
+                      <span className="text-[13px] font-semibold text-[#F3E9D8] leading-snug break-words">
                         {rec.opponentName}
                         {rec.wasBoss ? ' · champion' : ''}
                       </span>

@@ -84,7 +84,7 @@ import { FullCombatStatsPanel } from './FullCombatStatsPanel';
 import { FureurBadge } from './FureurBadge';
 import { GameGuideModal } from './GameGuideModal';
 import { computeFullCombatStats } from '../game/combatStats';
-import { buildChallengeUrl, checkPseudoAvailability, DEFAULT_ELO, getLadderTier, publishBruteSnapshot } from '../game/pvpService';
+import { buildChallengeUrl, checkPseudoAvailability, DEFAULT_ELO, formatPseudo, formatPseudoLive, getLadderTier, publishBruteSnapshot } from '../game/pvpService';
 import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { screenDpr } from '../game/renderQuality';
 import { Btn, Panel, PanelTitle } from './kit';
@@ -407,11 +407,12 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   const handleConfirmCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creatingChar) return;
-    const cleaned = newName.trim().slice(0, 12);
+    const cleaned = formatPseudo(newName);
     if (cleaned.length < 2) {
       setCreateNameError('Choisissez un pseudo unique (2 à 12 caractères).');
       return;
     }
+    setNewName(cleaned);
     setCreatingChar(true);
     setCreateNameError(null);
     const check = await checkPseudoAvailability(cleaned, {
@@ -596,7 +597,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                     >
                       <BrutePortraitSvg appearance={slot.brute.appearance} equippedGear={slot.brute.equippedGear} size={34} className="shrink-0" />
                       <span className="min-w-0">
-                        <span className="block text-sm font-semibold text-[#F3E9D8] truncate">{slot.brute.name}</span>
+                        <span className="block text-sm font-semibold text-[#F3E9D8] break-words leading-snug">{slot.brute.name}</span>
                         <span className="block text-xs text-[#A8957D] truncate">
                           <span style={{ color: sc.auraColor }}>{sc.name}</span> · niv. {slot.brute.level}
                         </span>
@@ -1173,10 +1174,10 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                   type="text"
                   value={newName}
                   onChange={(e) => {
-                    setNewName(e.target.value);
+                    setNewName(formatPseudoLive(e.target.value));
                     if (createNameError) setCreateNameError(null);
                   }}
-                  placeholder={`Ex. ${COMBAT_CLASSES[newClassId].name} d’Or`}
+                  placeholder={`Ex. ${COMBAT_CLASSES[newClassId].name}`}
                   maxLength={12}
                   className="w-full min-h-[40px] rounded-xl bg-[#FFFDF8] border border-[#2A1C14] px-3 text-sm font-bold text-[#1E130D] focus:outline-none focus:ring-2 focus:ring-[#D94126]"
                 />

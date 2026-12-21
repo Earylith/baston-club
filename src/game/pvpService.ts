@@ -137,6 +137,28 @@ export function parseChallengeIdFromInput(raw: string): string | null {
   return null;
 }
 
+export const MAX_PSEUDO_LENGTH = 12;
+
+/**
+ * Formate un pseudo en direct pendant la saisie : pas de TOUT EN MAJUSCULES,
+ * uniquement la première lettre en majuscule et le reste en minuscule.
+ */
+export function formatPseudoLive(raw: string): string {
+  const noLead = raw.replace(/^\s+/, '').replace(/\s{2,}/g, ' ').slice(0, MAX_PSEUDO_LENGTH);
+  if (!noLead) return '';
+  const chars = Array.from(noLead);
+  return chars[0].toLocaleUpperCase('fr-FR') + chars.slice(1).join('').toLocaleLowerCase('fr-FR');
+}
+
+/**
+ * Formate définitivement un pseudo : trim, max 12 caractères,
+ * première lettre en majuscule et tout le reste en minuscule.
+ * Ex: "BRUTUS" -> "Brutus", "kAeLeN" -> "Kaelen".
+ */
+export function formatPseudo(raw: string): string {
+  return formatPseudoLive(raw).trim();
+}
+
 /**
  * Normalise un pseudo en clé unique insensible à la casse, aux accents et aux espaces superflus.
  * Ex: "Éarylith " -> "earylith".

@@ -31,7 +31,7 @@ import {
 import { COMBAT_CLASSES } from '../game/balance';
 import { CLASS_GUIDE_BY_ID, STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { createStarterBrute, randomAppearance } from '../game/bruteGenerator';
-import { checkPseudoAvailability } from '../game/pvpService';
+import { checkPseudoAvailability, formatPseudo, formatPseudoLive } from '../game/pvpService';
 import { drawSlashArc, FighterPose } from '../game/fighterArt';
 import { drawBruteFrontInk } from '../game/ink/front';
 import { screenDpr } from '../game/renderQuality';
@@ -191,13 +191,14 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
   const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (submitting) return;
-    const cleaned = name.trim().slice(0, 12);
+    const cleaned = formatPseudo(name);
     if (cleaned.length < 2) {
       setNameError('Choisissez un pseudo (2 à 12 caractères) avant d’entrer.');
       nameInputRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       window.setTimeout(() => nameInputRef.current?.focus(), 220);
       return;
     }
+    setName(cleaned);
     setSubmitting(true);
     const check = await checkPseudoAvailability(cleaned);
     setSubmitting(false);
@@ -528,7 +529,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
             {/* Bottom hero nameplate + Swing preview */}
             <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-[#140F0B] via-[#140F0B]/70 to-transparent px-3 sm:px-4 pt-6 pb-2 sm:pb-3 flex items-end justify-between gap-2">
               <div className="min-w-0">
-                <p className="font-display text-lg sm:text-2xl font-extrabold text-[#FAF1E2] truncate leading-tight">
+                <p className="font-display text-lg sm:text-2xl font-extrabold text-[#FAF1E2] break-words leading-tight">
                   {name.trim() || 'Votre Héros'}
                 </p>
                 <p className="text-[11px] sm:text-xs text-[#C8B092] truncate">
@@ -579,7 +580,9 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                 <User className="h-3.5 w-3.5" />
                 Pseudo du Combattant
               </span>
-              <span className="font-mono-num text-[11px] text-[#9A8670]">{name.trim().length}/12</span>
+              <span className="font-mono-num text-[11px] text-[#9A8670]">
+                1re maj. · {name.trim().length}/12
+              </span>
             </label>
             <div className="flex gap-2">
               <input
@@ -590,7 +593,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                 maxLength={12}
                 value={name}
                 onChange={(e) => {
-                  setName(e.target.value);
+                  setName(formatPseudoLive(e.target.value));
                   if (nameError) setNameError('');
                 }}
                 placeholder="Ex : Kaelen, Freya, Brutus…"

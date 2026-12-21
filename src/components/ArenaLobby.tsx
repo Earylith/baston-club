@@ -453,7 +453,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
         const gain = winPreview(player, rival.level);
         const rivalElo = rival.onlineElo ?? rival.elo ?? DEFAULT_ELO;
         return (
-          <article key={rival.id} className="flex items-center gap-2.5 sm:gap-3 p-2.5 sm:p-3 rounded-xl bg-[#211813] border border-[#33261D]">
+          <article key={rival.id} className="flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 p-2.5 sm:p-3 rounded-xl bg-[#211813] border border-[#33261D]">
             <button
               type="button"
               onClick={() => {
@@ -461,12 +461,12 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                 setInspectedProfile({ fighter: rival });
               }}
               title={`Inspecter le profil et le stuff de ${rival.name}`}
-              className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 text-left rounded-lg hover:bg-[#2A1F18]/60 -m-1 p-1 transition-colors cursor-pointer"
+              className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 basis-[200px] text-left rounded-lg hover:bg-[#2A1F18]/60 -m-1 p-1 transition-colors cursor-pointer"
             >
-              <BrutePortraitSvg appearance={rival.appearance} equippedGear={rival.equippedGear} size={48} className="shrink-0" />
+              <BrutePortraitSvg appearance={rival.appearance} equippedGear={rival.equippedGear} size={46} className="shrink-0" />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <h3 className="text-sm sm:text-base font-semibold text-[#F3E9D8] truncate">{rival.name}</h3>
+                <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
+                  <h3 className="text-sm sm:text-base font-semibold text-[#F3E9D8] leading-snug break-words">{rival.name}</h3>
                   {rival.isRealPlayer ? (
                     <span className="inline-flex items-center gap-0.5 rounded bg-[#14532D] px-1.5 py-0.5 text-[10px] font-bold text-[#4ADE80] shrink-0">
                       <User className="w-2.5 h-2.5" />
@@ -502,28 +502,30 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                 </span>
               ))}
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                soundEngine.playClick();
-                setInspectedProfile({ fighter: rival });
-              }}
-              aria-label={`Voir le profil de ${rival.name}`}
-              title="Voir le skin et le stuff"
-              className="h-9 w-9 rounded-lg border border-[#33261D] bg-[#18120E] hover:border-[#E8B54A] text-[#C8B092] hover:text-[#FEF08A] flex items-center justify-center shrink-0 cursor-pointer"
-            >
-              <Eye className="w-4 h-4" />
-            </button>
-            {fightBtn(
-              'Défier',
-              () => {
-                soundEngine.playClick();
-                onChallenge(rival);
-              },
-              `Défier ${rival.name}`,
-              'primary',
-              getRematchLockStatus(player, rival).reason
-            )}
+            <div className="flex items-center gap-1.5 ml-auto shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  soundEngine.playClick();
+                  setInspectedProfile({ fighter: rival });
+                }}
+                aria-label={`Voir le profil de ${rival.name}`}
+                title="Voir le skin et le stuff"
+                className="h-9 w-9 rounded-lg border border-[#33261D] bg-[#18120E] hover:border-[#E8B54A] text-[#C8B092] hover:text-[#FEF08A] flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <Eye className="w-4 h-4" />
+              </button>
+              {fightBtn(
+                'Défier',
+                () => {
+                  soundEngine.playClick();
+                  onChallenge(rival);
+                },
+                `Défier ${rival.name}`,
+                'primary',
+                getRematchLockStatus(player, rival).reason
+              )}
+            </div>
           </article>
         );
       })}
