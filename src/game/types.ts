@@ -351,9 +351,12 @@ export interface ChestReward {
   statAmount?: number;
   gearId?: GearId;
   weaponId?: WeaponId;
+  weaponQuality?: number;
   skillId?: SkillId;
   consumableId?: ConsumableId;
   consumableQty?: number;
+  /** True si la carte a tiré une rareté supérieure à celle du coffre (coup de chance RNG). */
+  isLuckyRoll?: boolean;
 }
 
 export type ChestInventory = Record<Rarity, number>;

@@ -231,6 +231,22 @@ const HS = {
   spectreLines: P('M10 -30 C16 -26 26 -26 34 -30 M14 -20 C20 -17 27 -17 32 -21 M22 -60 L22 -55'),
   eclipse: circ(23, -70.5, 5.6),
   eclipseCut: circ(25.6, -72.4, 4.4),
+  // Nouveaux skins de casques (6 silhouettes inédites)
+  knightHelm: P('M-34 -12 L-37 -56 C-37 -76 -16 -90 6 -90 C28 -90 42 -76 43 -54 L41 -14 C24 -4 -8 -4 -34 -12 Z'),
+  knightSlit: P('M4 -48 L41 -48 L41 -41 L4 -41 Z'),
+  knightCross: P('M22 -56 L26 -56 L26 -20 L22 -20 Z M10 -46 L38 -46 L38 -43 L10 -43 Z'),
+  wolfHood: P('M-38 -14 C-42 -34 -42 -60 -34 -76 C-24 -88 2 -92 22 -86 C36 -80 46 -68 48 -54 L36 -58 L30 -50 L22 -58 L12 -52 C6 -42 6 -24 10 -8 C-4 -2 -24 -4 -38 -14 Z'),
+  wolfEars: P('M-16 -84 L-26 -112 L-2 -90 Z M8 -86 L4 -114 L22 -88 Z'),
+  wolfFangs: P('M24 -58 L28 -47 L33 -57 Z M34 -57 L39 -47 L43 -55 Z'),
+  oniMask: P('M4 -60 C16 -66 36 -64 42 -52 C45 -42 44 -28 40 -16 C34 -4 20 0 8 -4 C2 -10 0 -22 1 -36 Z M7 -46 C10 -52 20 -53 23 -47 C22 -41 14 -38 8 -41 Z M27 -47 C29 -52 36 -52 38 -47 C37 -41 31 -39 27 -42 Z'),
+  oniTusks: P('M20 -16 L24 -27 L29 -15 Z M31 -17 L36 -27 L39 -16 Z'),
+  oniHorns: P('M-4 -66 C-12 -82 -8 -102 4 -112 C2 -98 4 -86 10 -76 Z M24 -68 C22 -86 30 -100 42 -108 C36 -94 34 -84 36 -72 Z'),
+  wizBrim: P('M-52 -52 C-24 -62 24 -62 56 -52 C32 -44 -22 -44 -52 -52 Z'),
+  wizCone: P('M-34 -54 L-12 -118 L-28 -126 L12 -102 L34 -54 Z'),
+  wizBand: P('M-32 -57 C-10 -63 14 -63 32 -57 L30 -50 C12 -55 -10 -55 -30 -50 Z'),
+  wizBuckle: P('M14 -58 L24 -58 L24 -49 L14 -49 Z'),
+  sunCrown: P('M-33 -60 C-10 -68 18 -68 39 -60 L38 -53 C18 -60 -8 -60 -32 -53 Z M-28 -61 L-36 -84 L-18 -65 Z M-12 -66 L-14 -94 L-2 -68 Z M4 -68 L10 -100 L16 -68 Z M22 -66 L34 -92 L32 -63 Z M34 -62 L48 -78 L38 -56 Z'),
+  valkWing: P('M-8 -66 C-24 -76 -42 -92 -48 -114 C-34 -102 -24 -94 -12 -90 C-22 -96 -28 -104 -30 -116 C-16 -100 -4 -90 10 -84 L2 -66 Z'),
 };
 const RIV_GL = [0.1, 0.28, 0.46, 0.64, 0.82, 0.95].map((t) => {
   const q = bez([-35.5, -50.5], [-8, -62.75], [18, -62.75], [42.5, -56.5], t);
@@ -602,6 +618,67 @@ export const HELMS: Record<string, HelmDef> = {
       sparkle(dc, 14, -64, 8, 1300);
     },
   },
+  heaume_chevalier: {
+    hair: 'none', ear: false,
+    back(dc) { swing(dc, 2, -90, 0.7, () => { shp(dc.ctx, HS.glPlume.p, M(dc, 'plume'), { d: 4, rim: 1.5, lw: 2.2 }); }); },
+    front(dc) {
+      const ctx = dc.ctx;
+      shp(ctx, HS.knightHelm, M(dc, 'steel'), { d: 6, rim: 2.4, lw: 2.4 });
+      solid(ctx, HS.knightSlit, '#1A110C');
+      shp(ctx, HS.knightCross, M(dc, 'gold'), { d: 1.5, rim: 1, lw: 1.5 });
+      sparkle(dc, 28, -72, 7, 500);
+    },
+  },
+  casque_loup: {
+    hair: 'none', ear: false, beard: true,
+    front(dc) {
+      const ctx = dc.ctx;
+      shp(ctx, HS.wolfEars, M(dc, 'furDark'), { d: 2.5, rim: 1, lw: 2 });
+      shp(ctx, HS.wolfHood, M(dc, 'fur'), { d: 5, rim: 1.8, lw: 2.4 });
+      shp(ctx, HS.wolfFangs, M(dc, 'bone'), { d: 1, rim: 0.8, lw: 1.4 });
+    },
+  },
+  masque_oni: {
+    hair: 'nape', ear: false,
+    front(dc) {
+      const ctx = dc.ctx;
+      shp(ctx, HS.oniHorns, M(dc, 'gold'), { d: 2.5, rim: 1.4, lw: 2.2 });
+      shp(ctx, HS.oniMask, M(dc, 'crimsonSteel'), { d: 5, rim: 2, lw: 2.4, rule: 'evenodd' });
+      visorEyes(dc, HS.spHoles, dc.flash ? undefined : '#FACC15');
+      shp(ctx, HS.oniTusks, M(dc, 'bone'), { d: 1.2, rim: 0.8, lw: 1.5 });
+    },
+  },
+  chapeau_mage: {
+    hair: 'nape', ear: true, beard: true,
+    front(dc) {
+      const ctx = dc.ctx;
+      shp(ctx, HS.wizCone, M(dc, 'amethyst'), { d: 5, rim: 1.8, lw: 2.4 });
+      shp(ctx, HS.wizBrim, M(dc, 'amethyst'), { d: 4, rim: 1.6, lw: 2.4 });
+      shp(ctx, HS.wizBand, M(dc, 'gold'), { d: 1.4, rim: 1, lw: 1.6 });
+      shp(ctx, HS.wizBuckle, M(dc, 'gemY'), { d: 1, rim: 0.8, lw: 1.4 });
+      sparkle(dc, -10, -108, 8, 1200);
+    },
+  },
+  couronne_solaire: {
+    hair: 'full', ear: true, beard: true,
+    front(dc) {
+      const ctx = dc.ctx;
+      shp(ctx, HS.sunCrown, M(dc, 'sunGold'), { d: 3, rim: 1.8, lw: 2.2 });
+      shp(ctx, circ(10, -64, 4.2), M(dc, 'gemR'), { d: 1.2, rim: 1, lw: 1.4 });
+      sparkle(dc, 10, -94, 9, 300);
+    },
+  },
+  casque_valkyrie: {
+    hair: 'nape', ear: false, beard: true,
+    back(dc) { const ctx = dc.ctx; ctx.save(); ctx.translate(22, -4); ctx.scale(0.82, 0.82); shp(ctx, HS.valkWing, MF(dc, 'white'), { d: 2, rim: 1, lw: 2 }); ctx.restore(); },
+    front(dc) {
+      const ctx = dc.ctx;
+      shp(ctx, HS.glDome, M(dc, 'mithril'), { d: 6, rim: 2.2, lw: 2.4 });
+      shp(ctx, HS.glRim, M(dc, 'gold'), { d: 2, rim: 1.2, lw: 1.8 });
+      shp(ctx, HS.valkWing, M(dc, 'white'), { d: 3, rim: 1.6, lw: 2.2 });
+      sparkle(dc, 18, -80, 8, 700);
+    },
+  },
 };
 /** Un casque inconnu du catalogue prend le modèle de sa famille. */
 export function helmFor(id: GearId | null | undefined): HelmDef | null {
@@ -645,6 +722,12 @@ const HELM_TINT: Record<string, { main?: RawKey; alt?: RawKey; trim?: RawKey; ge
   masque_assassin: { main: 'mask' },
   heaume_warlord: { main: 'gold', trim: 'steel', gem: 'gemR', cloth: 'plumeP' },
   couronne_olympe: { main: 'gold', gem: 'gemB' },
+  heaume_chevalier: { main: 'steel', trim: 'gold', cloth: 'plume' },
+  casque_loup: { main: 'fur', shade: 'furDark', trim: 'bone' },
+  masque_oni: { main: 'crimsonSteel', trim: 'gold' },
+  chapeau_mage: { main: 'amethyst', trim: 'gold', gem: 'gemY' },
+  couronne_solaire: { main: 'sunGold', gem: 'gemR' },
+  casque_valkyrie: { main: 'mithril', trim: 'gold', cloth: 'white' },
 };
 const rawKey = (k: string): MatRaw => (k in RAW ? RAW[k as RawKey] : rawOf(k));
 /** Matières d'un casque généré, aux couleurs de son rang (null pour une pièce du catalogue). */
@@ -656,8 +739,11 @@ export function helmRemap(id: GearId | null | undefined): Partial<Record<string,
   const out: Partial<Record<string, MatRaw>> = {};
   const m = g.lookMat;
   const t = g.lookTrim;
-  const metal = (k?: string) => !!k && ['iron', 'darkiron', 'steel', 'bronze', 'bronzeD', 'brass', 'gold', 'silver', 'obsidian'].includes(k);
-  const gem = (k?: string) => !!k && k.startsWith('gem');
+  const metal = (k?: string) => !!k && [
+    'iron', 'darkiron', 'steel', 'bronze', 'bronzeD', 'brass', 'gold', 'silver', 'obsidian',
+    'mithril', 'crimsonSteel', 'jade', 'cobalt', 'amethyst', 'voidSteel', 'sunGold', 'emeraldSteel', 'copper', 'frostCrystal', 'roseGold',
+  ].includes(k);
+  const gem = (k?: string) => !!k && (k.startsWith('gem') || k === 'ice' || k === 'fire' || k === 'frostCrystal');
   if (m && spec.main) {
     out[spec.main] = rawKey(m);
     if (spec.alt) out[spec.alt] = rawKey(m);

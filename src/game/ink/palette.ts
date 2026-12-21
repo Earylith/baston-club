@@ -132,6 +132,18 @@ export const RAW = {
   mask: H('#4B3B68', '#2F2543', '#7C6AA2'),
   shadowCloth: H('#34314A', '#1E1C2C', '#5A5678'),
   ash: H('#5A514D', '#3C3532', '#7E7570'),
+  mithril: H('#CFE8F7', '#7BA2BE', '#FFFFFF'),
+  crimsonSteel: H('#A62B2B', '#601418', '#EF7A7A'),
+  jade: H('#2FA474', '#186346', '#92F2C8'),
+  cobalt: H('#3468B5', '#1B3A6E', '#92C7FF'),
+  amethyst: H('#8848C4', '#4B2276', '#DCAEFF'),
+  voidSteel: H('#2C2440', '#161124', '#8574B5'),
+  sunGold: H('#F5BE38', '#AE7312', '#FFF5B8'),
+  emeraldSteel: H('#367D56', '#1D4D34', '#88DAA9'),
+  copper: H('#C8703D', '#83431E', '#F7B78A'),
+  frostCrystal: H('#82D8FC', '#3486BC', '#F0FAFF'),
+  roseGold: H('#DC8D74', '#944F3D', '#FFD4C2'),
+  boneDark: H('#C8B494', '#877256', '#F4E6CE'),
 };
 export type RawKey = keyof typeof RAW;
 

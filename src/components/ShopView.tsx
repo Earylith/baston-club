@@ -8,10 +8,11 @@ import {
   getItemMinLevel,
   getMinLevelForPet,
   getWeaponQuality,
+  RARITY_META,
   WEAPON_QUALITY,
 } from '../game/balance';
 import { describeGearBonuses, describeWeaponDamage, slotLabel } from '../game/describe';
-import { CHEST_TIER_ORDER, CHEST_TIERS, getChestShopPrice } from '../game/dailyChest';
+import { CHEST_DROP_RATES, CHEST_TIER_ORDER, CHEST_TIERS, getChestShopPrice } from '../game/dailyChest';
 import { FUREUR_SHOP_PACKS, FureurShopPack, getGoldFureurPackPrice } from '../game/fureur';
 import { computeActiveGearSets, getGearSetForItem } from '../game/gearSets';
 import { describeSpell, getSpellSpec } from '../game/spells';
@@ -91,6 +92,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
   const power = useMemo(() => computePowerRating(brute), [brute]);
   const [tab, setTab] = useState<ShopTab>('gear');
   const [slot, setSlot] = useState<'all' | GearSlot>('all');
+  const [rarityFilter, setRarityFilter] = useState<'all' | Rarity>('all');
   const [showLater, setShowLater] = useState(false);
   const [pick, setPick] = useState<Pick | null>(null);
   const [pinnedCompare, setPinnedCompare] = useState<ComparableItem | null>(null);
@@ -109,15 +111,28 @@ export const ShopView: React.FC<ShopViewProps> = ({
   const consumables = brute.consumables ?? {};
 
   const gear = useMemo(
-    () => GEAR_LIST.filter((g) => canClassUseItem(g, cls.id) && (slot === 'all' || g.slot === slot)),
-    [cls.id, slot]
+    () =>
+      GEAR_LIST.filter(
+        (g) =>
+          canClassUseItem(g, cls.id) &&
+          (slot === 'all' || g.slot === slot) &&
+          (rarityFilter === 'all' || g.rarity === rarityFilter)
+      ),
+    [cls.id, slot, rarityFilter]
   );
-  const weapons = useMemo(() => WEAPON_LIST.filter((w) => canClassUseItem(w, cls.id)), [cls.id]);
+  const weapons = useMemo(
+    () =>
+      WEAPON_LIST.filter(
+        (w) => canClassUseItem(w, cls.id) && (rarityFilter === 'all' || w.rarity === rarityFilter)
+      ),
+    [cls.id, rarityFilter]
+  );
   const skills = useMemo(() => SKILL_LIST.filter((s) => canClassUseItem(s, cls.id)), [cls.id]);
 
   const changeTab = (t: ShopTab) => {
     soundEngine.playClick();
     setTab(t);
+    setRarityFilter('all');
     setShowLater(false);
     setPick(null);
     setPinnedCompare(null);
@@ -317,10 +332,40 @@ export const ShopView: React.FC<ShopViewProps> = ({
               </Chip>
             ))}
           </div>
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+            <Chip active={rarityFilter === 'all'} onClick={() => setRarityFilter('all')}>
+              Toutes couleurs
+            </Chip>
+            {CHEST_TIER_ORDER.map((r) => (
+              <Chip key={r} active={rarityFilter === r} onClick={() => setRarityFilter(r)}>
+                <span className="inline-flex items-center gap-1.5">
+                  <RarityDot rarity={r} />
+                  {RARITY_META[r].label}
+                </span>
+              </Chip>
+            ))}
+          </div>
           {banded(gear, getItemMinLevel, gearTile)}
         </>
       )}
-      {tab === 'weapons' && banded(weapons, getItemMinLevel, weaponTile)}
+      {tab === 'weapons' && (
+        <>
+          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+            <Chip active={rarityFilter === 'all'} onClick={() => setRarityFilter('all')}>
+              Toutes couleurs
+            </Chip>
+            {CHEST_TIER_ORDER.map((r) => (
+              <Chip key={r} active={rarityFilter === r} onClick={() => setRarityFilter(r)}>
+                <span className="inline-flex items-center gap-1.5">
+                  <RarityDot rarity={r} />
+                  {RARITY_META[r].label}
+                </span>
+              </Chip>
+            ))}
+          </div>
+          {banded(weapons, getItemMinLevel, weaponTile)}
+        </>
+      )}
       {tab === 'skills' && banded(skills, getItemMinLevel, skillTile)}
       {tab === 'pets' && (
         <TileGrid min={110}>
@@ -641,12 +686,44 @@ export const ShopView: React.FC<ShopViewProps> = ({
       const r = pick.rarity;
       const t = CHEST_TIERS[r];
       const shopPrice = getChestShopPrice(r, brute.level);
-      head = <HeadLine icon={<Gift className="w-8 h-8" style={{ color: t.glowHex }} />} name={t.name} rarity={r} sub={`${t.cards} cartes de butin`} />;
+      const rates = CHEST_DROP_RATES[r];
+      head = <HeadLine icon={<Gift className="w-8 h-8" style={{ color: t.glowHex }} />} name={t.name} rarity={r} sub={`${t.cards} cartes de butin · RNG par carte`} />;
       body = (
-        <>
+        <div className="space-y-3">
           <p className="text-sm text-[#E6D5BE] leading-relaxed">{t.subtitle}</p>
-          <p className="pt-2 text-xs text-[#7A6753] leading-relaxed">Le butin est tiré pour votre classe (avec Éclats d’Acier en boutique). Environ une carte sur six monte d’une rareté.</p>
-        </>
+          <div className="rounded-xl border border-[#3A2B20] bg-[#16100C] p-3 space-y-2" data-testid="chest-drop-rates">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#C9B59C]">
+              Taux de drop RNG (par carte de butin)
+            </p>
+            <div className="space-y-1.5">
+              {CHEST_TIER_ORDER.map((rr) => {
+                const pct = rates[rr];
+                if (pct <= 0) return null;
+                const rm = RARITY_META[rr];
+                return (
+                  <div key={rr} className="space-y-0.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-bold" style={{ color: rm.hex }}>
+                        <RarityDot rarity={rr} />
+                        {rm.label}
+                      </span>
+                      <span className="font-mono font-bold text-[#FAF1E2]">{pct} %</span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-[#2A1F17] overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{ width: `${Math.max(3, pct)}%`, backgroundColor: rm.hex }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+          <p className="text-xs text-[#7A6753] leading-relaxed">
+            Les armes tirées roulent aussi une <strong>Qualité aléatoire</strong> (Normale → Mythique +22 % dégâts). 16 % de chance que le coffre entier monte d’un rang (garanti tous les 10 coffres).
+          </p>
+        </div>
       );
       action = buyButton(shopPrice, 1, () => onBuyColoredChest?.(r), 'Ouvrir', !onBuyColoredChest);
     } else if (pick.kind === 'fureur') {

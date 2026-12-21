@@ -11,8 +11,11 @@ const mat = (k: RawKey | string): MatRaw => (k in RAW ? RAW[k as RawKey] : rawOf
 export const gearMat = mat;
 
 /* ================= Pièces générées et main gauche ================= */
-const METALS = new Set(['iron', 'darkiron', 'steel', 'bronze', 'bronzeD', 'brass', 'gold', 'silver', 'obsidian']);
-const GEMS = new Set(['gemB', 'gemR', 'gemG', 'gemP', 'gemY']);
+const METALS = new Set([
+  'iron', 'darkiron', 'steel', 'bronze', 'bronzeD', 'brass', 'gold', 'silver', 'obsidian',
+  'mithril', 'crimsonSteel', 'jade', 'cobalt', 'amethyst', 'voidSteel', 'sunGold', 'emeraldSteel', 'copper', 'frostCrystal', 'roseGold',
+]);
+const GEMS = new Set(['gemB', 'gemR', 'gemG', 'gemP', 'gemY', 'ice', 'fire', 'frostCrystal']);
 export const isMetalKey = (k?: string) => !!k && METALS.has(k);
 export const isGemKey = (k?: string) => !!k && GEMS.has(k);
 /** Pièce générée : son modèle et les couleurs de son rang. */
@@ -204,6 +207,13 @@ export const ARMORS: Record<string, ArmorDef> = {
   robe_etoiles: { fam: 'robe', mat: '#2B3566', trim: 'silver', detail: 'stars', sleeve: true, skirt: true },
   manteau_pyro: { fam: 'coat', mat: '#B8402A', trim: '#F2A03A', detail: 'flames', sleeve: true, skirt: true, cape: '#7C2416' },
   manteau_spectre: { fam: 'coat', mat: '#3A3A46', trim: 'shadowCloth', detail: 'tatters', sleeve: true, skirt: true, cape: '#26252F' },
+  // Nouveaux skins d'armures (6 styles inédits)
+  armure_dragon: { fam: 'plate', mat: 'crimsonSteel', trim: 'sunGold', detail: 'ridges', cape: '#7F1D1D' },
+  cuirasse_runique: { fam: 'plate', mat: 'cobalt', trim: 'mithril', detail: 'stars', cape: '#1E3A8A' },
+  tunique_loup: { fam: 'leather', mat: 'emeraldSteel', trim: 'furWhite', detail: 'fur', cape: '#1E3F2B' },
+  veste_oni: { fam: 'segment', mat: 'voidSteel', trim: 'crimsonSteel', detail: 'gem', cape: '#3B0F26' },
+  robe_cosmos: { fam: 'robe', mat: 'voidSteel', trim: 'sunGold', detail: 'stars', sleeve: true, skirt: true, cape: '#3B1D6A' },
+  harnais_titan: { fam: 'harness', mat: 'crimsonSteel', trim: 'sunGold', detail: 'gem', cape: '#5C1814' },
 };
 export function armorFor(id: GearId | null | undefined): ArmorDef | null {
   if (!id) return null;
@@ -408,6 +418,11 @@ const SHOULDERS: Record<string, ShDef> = {
   epaulieres_titan: { fam: 'plate', mat: 'gold', lames: 2 },
   epaulieres_warlord: { fam: 'plate', mat: 'darkiron', lames: 1, spikes: true },
   epaulieres_immortel: { fam: 'plate', mat: 'gold', lames: 2, laurel: true },
+  // Nouveaux skins d'épaulières
+  epaulieres_dragon: { fam: 'plate', mat: 'crimsonSteel', trim: 'sunGold', lames: 2, spikes: true },
+  epaulieres_soleil: { fam: 'wing', mat: 'sunGold', trim: 'gemR' },
+  epaulieres_oni: { fam: 'plate', mat: 'voidSteel', trim: 'crimsonSteel', lames: 2, ridge: true },
+  epaulieres_cosmos: { fam: 'mantle', mat: 'amethyst', trim: 'sunGold' },
 };
 function shoulderFor(id: GearId): ShDef {
   const own = tinted(SHOULDERS, id, (b, m, t) => (b.fam === 'skull' ? { ...b, trim: m ?? b.trim } : { ...b, mat: m ?? b.mat, trim: t ?? b.trim }));
@@ -515,6 +530,10 @@ const GLOVES: Record<string, GlDef> = {
   gantelets_dragon: { fam: 'plate', mat: '#B8322A', trim: 'gold', scales: true },
   gantelets_celestes: { fam: 'plate', mat: 'silver', trim: 'gemB' },
   gantelets_olympe: { fam: 'plate', mat: 'gold', trim: 'gemR' },
+  // Nouveaux skins de gants
+  gantelets_mithril: { fam: 'plate', mat: 'mithril', trim: 'gemB', scales: true },
+  gantelets_oni: { fam: 'plate', mat: 'voidSteel', trim: 'gemP', spikes: true },
+  gants_cosmos: { fam: 'mitt', mat: 'amethyst', trim: 'gemY' },
 };
 function gloveFor(id: GearId): GlDef {
   return tinted(GLOVES, id, (b, m, t) => ({ ...b, mat: m ?? b.mat, trim: t ?? b.trim })) ?? { fam: 'plate', mat: GEAR[id]?.rarity === 'legendaire' ? 'gold' : 'iron' };
@@ -596,6 +615,10 @@ const AMULETS: Record<string, { fam: AmFam; mat: string; gem?: string }> = {
   plume_vent: { fam: 'feather', mat: 'plumeW' },
   talisman_vent: { fam: 'feather', mat: 'gemB' },
   totem_rage: { fam: 'totem', mat: 'darkwood' },
+  // Nouveaux skins d'amulettes
+  amulette_dragon: { fam: 'heart', mat: 'crimsonSteel', gem: 'fire' },
+  pendentif_astral: { fam: 'prism', mat: 'amethyst', gem: 'gemY' },
+  sceau_solaire: { fam: 'disc', mat: 'sunGold', gem: 'gemR' },
 };
 /** Amulette sur la poitrine (repère du buste). */
 export function drawAmulet(dc: DC, id: GearId) {
@@ -706,6 +729,12 @@ const SHIELDS: Record<string, SdDef> = {
   rempart_olympe: { fam: 'tower', mat: 'gold', rim: 'ribbon', emb: 'sun' },
   focus_astral: { fam: 'focus', mat: 'gemB', rim: 'gold' },
   tome_celeste: { fam: 'book', mat: '#2B3566', rim: 'gold' },
+  // Nouveaux skins de boucliers & grimoires
+  bouclier_lion: { fam: 'hoplon', mat: 'cobalt', rim: 'sunGold', emb: 'sun' },
+  bouclier_glace: { fam: 'kite', mat: 'frostCrystal', rim: 'mithril', emb: 'wings' },
+  bouclier_crimson: { fam: 'scutum', mat: 'crimsonSteel', rim: 'sunGold', emb: 'dragon' },
+  grimoire_neant: { fam: 'book', mat: 'voidSteel', rim: 'amethyst' },
+  focus_solaire: { fam: 'focus', mat: 'fire', rim: 'sunGold' },
 };
 /** Bouclier ou grimoire : le sien, sinon le modèle de son rang à ses couleurs (bord en métal seulement). */
 function shieldDef(id: GearId): SdDef {

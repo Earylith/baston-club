@@ -1,5 +1,6 @@
 import { BuildClassId, BruteStats, GearDef, GearId, GearSlot, OffhandKind, Rarity, SkillDef, SkillId, WeaponDef, WeaponId } from './types';
 import { describeSpell, SPELL_SPECS } from './spells';
+import { buildExpandedGear, EXPANDED_WEAPONS } from './lootExpansion';
 
 /**
  * Ce qui appartient en propre à chaque classe : ses armes, ses sorts et passifs, son équipement.
@@ -53,25 +54,25 @@ export const NEW_WEAPONS: Record<WeaponId, WeaponDef> = {
     description: 'Javelots lourds lancés de loin. Ils font saigner et ébranlent la posture.',
   }),
   arbalete_double: weapon('arbalete_double', {
-    name: 'Arbalète à Deux Carreaux', type: 'ranged', visualKey: 'arc_chasse', masteryFamily: 'ranged', minLevel: 14, allowedClasses: ['archer'],
+    name: 'Arbalète à Deux Carreaux', type: 'ranged', visualKey: 'arbalete', masteryFamily: 'ranged', minLevel: 14, allowedClasses: ['archer'],
     minDmg: 12, maxDmg: 17, speedBonus: 3, reach: 2.4, comboChance: 0.3, throwable: true, guaranteedDouble: true,
     rarity: 'rare', price: 250, accentColor: '#38BDF8',
     description: 'Deux carreaux à chaque tir, sans exception.',
   }),
   arc_givre: weapon('arc_givre', {
-    name: 'Arc de Givre', type: 'ranged', visualKey: 'arc_chasse', masteryFamily: 'ranged', minLevel: 24, allowedClasses: ['archer'],
+    name: 'Arc de Givre', type: 'ranged', visualKey: 'arc_cristal', masteryFamily: 'ranged', minLevel: 24, allowedClasses: ['archer'],
     minDmg: 22, maxDmg: 32, speedBonus: 4, reach: 2.5, comboChance: 0.28, throwable: true, inflictsFrost: true,
     rarity: 'epique', price: 400, accentColor: '#7DD3FC',
     description: 'Ses flèches gèlent la cible : elle joue moins vite et frappe moins fort.',
   }),
   arc_long_guerre: weapon('arc_long_guerre', {
-    name: 'Arc Long de Guerre', type: 'ranged', visualKey: 'arc_chasse', masteryFamily: 'ranged', minLevel: 40, allowedClasses: ['archer'],
+    name: 'Arc Long de Guerre', type: 'ranged', visualKey: 'arc_composite', masteryFamily: 'ranged', minLevel: 40, allowedClasses: ['archer'],
     minDmg: 26, maxDmg: 38, speedBonus: 1, reach: 2.8, comboChance: 0.2, throwable: true, guardBreak: true,
     rarity: 'epique', price: 600, accentColor: '#C084FC',
     description: 'Lent et puissant : ses flèches traversent la Garde.',
   }),
   arbalete_siege: weapon('arbalete_siege', {
-    name: 'Arbalète de Siège', type: 'ranged', visualKey: 'arc_chasse', masteryFamily: 'ranged', minLevel: 56, allowedClasses: ['archer'],
+    name: 'Arbalète de Siège', type: 'ranged', visualKey: 'arbalete', masteryFamily: 'ranged', minLevel: 56, allowedClasses: ['archer'],
     minDmg: 30, maxDmg: 43, speedBonus: -1, reach: 2.8, comboChance: 0.14, throwable: true, guardBreak: true, inflictsStun: true, extraPostureDmg: 14,
     rarity: 'legendaire', price: 860, accentColor: '#FACC15',
     description: 'Un carreau qui renverse un cheval : il traverse la Garde et peut étourdir.',
@@ -103,7 +104,7 @@ export const NEW_WEAPONS: Record<WeaponId, WeaponDef> = {
     description: 'Chaque tir rend au lanceur une part des dégâts.',
   }),
   baton_ombres: weapon('baton_ombres', {
-    name: 'Bâton des Ombres', type: 'arcane', visualKey: 'baton_arcanique', masteryFamily: 'arcane', minLevel: 40, allowedClasses: ['arcaniste'],
+    name: 'Bâton des Ombres', type: 'arcane', visualKey: 'baton_neant', masteryFamily: 'arcane', minLevel: 40, allowedClasses: ['arcaniste'],
     minDmg: 24, maxDmg: 35, speedBonus: 4, reach: 3, comboChance: 0.28, throwable: true, inflictsBleed: true,
     rarity: 'epique', price: 600, accentColor: '#7C3AED',
     description: 'Ses traits d’ombre laissent des plaies qui saignent.',
@@ -209,10 +210,25 @@ function calibrateItemPrice(rawPrice: number, rarity: Rarity): number {
   return Math.max(85, Math.round((rawPrice * ITEM_PRICE_MULT[rarity]) / 5) * 5);
 }
 
+/** Retouches de rareté/skin des armes de base pour éviter la saturation Légendaire dès le Niv. 20. */
+const WEAPON_PATCH: Record<WeaponId, Partial<WeaponDef>> = {
+  glaive_arene: { visualKey: 'glaive_romain' },
+  cimeterre_sable: { visualKey: 'cimeterre_sable' },
+  hallebarde: { rarity: 'epique', accentColor: '#C084FC' },
+  espadon: { rarity: 'epique', accentColor: '#C084FC' },
+  lame_givre: { rarity: 'epique', accentColor: '#C084FC' },
+  canon_mitraille: { rarity: 'epique', accentColor: '#C084FC' },
+  sceptre_givre: { rarity: 'epique', minLevel: 20, accentColor: '#C084FC' },
+  marteau_tonnerre: { rarity: 'epique', accentColor: '#C084FC' },
+  lance_dragon: { rarity: 'epique', accentColor: '#C084FC' },
+  lance_phenix: { visualKey: 'lance_soleil' },
+};
+
 /** Armes de base et armes ajoutées, chacune rendue à sa classe. Le couteau reste à tous. */
 export function buildWeapons(base: Record<WeaponId, WeaponDef>): Record<WeaponId, WeaponDef> {
   const out: Record<WeaponId, WeaponDef> = {};
-  for (const w of [...Object.values(base), ...Object.values(NEW_WEAPONS)]) {
+  for (const raw of [...Object.values(base), ...Object.values(NEW_WEAPONS), ...Object.values(EXPANDED_WEAPONS)]) {
+    const w: WeaponDef = { ...raw, ...(WEAPON_PATCH[raw.id] ?? {}) };
     const home = WEAPON_HOME[w.id];
     const scaledPrice = calibrateItemPrice(w.price, w.rarity);
     out[w.id] = home
@@ -494,6 +510,12 @@ const GEAR_PATCH: Record<GearId, Partial<GearDef>> = {
   focus_astral: { offhand: 'focus', blockBonus: undefined, comboPenalty: undefined, postureBonus: undefined, resourceRegen: 2, description: 'Cristal qui flotte près de la main : il nourrit les sorts.' },
   tome_celeste: { offhand: 'focus', blockBonus: undefined, comboPenalty: undefined, postureBonus: undefined, damageReduction: undefined, resourceRegen: 3, description: 'Grimoire des constellations : il nourrit les sorts.' },
   pavois_runique: { spellBoost: undefined, counterBonus: 0.06 },
+  // Les anciennes pièces Niv. 20 à stats intermédiaires passent en Épique (le Légendaire devient du vrai prestige Niv. 38–75).
+  masque_dragon: { rarity: 'epique', minLevel: 20, accentColor: '#C084FC' },
+  diademe_titan: { rarity: 'epique', minLevel: 20, accentColor: '#C084FC' },
+  armure_pantheon: { rarity: 'epique', minLevel: 20, accentColor: '#C084FC' },
+  coeur_furie: { rarity: 'epique', minLevel: 20, accentColor: '#C084FC' },
+  egide_solaire: { rarity: 'epique', minLevel: 20, accentColor: '#C084FC' },
   // Comble le creux d'équipement du Gladiateur entre les niveaux 62 et 68 (aligné sur l'arrivée échelonnée du Rang 7).
   couronne_olympe: { minLevel: 64 },
   medaillon_olympe: { minLevel: 65 },
@@ -811,6 +833,11 @@ export function buildGear(base: Record<GearId, GearDef>): Record<GearId, GearDef
         out[piece.id] = piece;
       }
     }
+  }
+  // Ajoute les 150 pièces thématiques multi-raretés (Commun -> Légendaire) pour enrichir le stuff de chaque classe.
+  const expanded = buildExpandedGear();
+  for (const piece of Object.values(expanded)) {
+    if (!out[piece.id]) out[piece.id] = piece;
   }
   return out;
 }

@@ -139,6 +139,46 @@ const S = {
   gauntlet: P('M-11 -6 C-12 -12 12 -12 12 -6 L13 14 C13 22 -11 22 -12 14 Z'),
   gauntletPlates: P('M-11 0 L12 0 M-11.6 6 L12.6 6'),
   gauntletKnuckles: P('M-10 14 L12 14 L12.6 19 C8 23 -6 23 -10.6 19 Z'),
+  // Nouveaux skins d'armes (16 silhouettes inédites)
+  scimitar: P('M-5 -12 C-8 -44 -2 -82 18 -114 C20 -94 14 -58 5 -12 Z'),
+  scimitarEdge: P('M5 -16 C12 -52 17 -84 18 -108'),
+  scimitarGuard: P('M-16 -10 C-10 -4 10 -4 18 -14 C14 -16 6 -12 0 -11 C-6 -11 -12 -14 -16 -10 Z'),
+  gladius: P('M-9 -13 L-9.5 -78 L0 -100 L9.5 -78 L9 -13 Z'),
+  gladiusRib: P('M0 -18 L0 -92 M-4 -18 L-4 -76 M4 -18 L4 -76'),
+  gladiusGuard: P('M-15 -10 C-15 -16 15 -16 15 -10 L13 -7 L-13 -7 Z'),
+  dblAxeL: P('M-2 -106 C-14 -116 -34 -114 -42 -98 C-36 -84 -36 -72 -42 -58 C-34 -44 -14 -46 -2 -56 Z'),
+  dblAxeR: P('M2 -106 C14 -116 34 -114 42 -98 C36 -84 36 -72 42 -58 C34 -44 14 -46 2 -56 Z'),
+  dblAxeSpike: P('M-4 -104 L0 -128 L4 -104 Z'),
+  dblAxeEdgeL: P('M-38 -96 C-33 -84 -33 -72 -38 -60'),
+  dblAxeEdgeR: P('M38 -96 C33 -84 33 -72 38 -60'),
+  mornHead: circ(0, -86, 15),
+  mornSpikes: P('M-4 -100 L0 -116 L4 -100 Z M12 -94 L26 -104 L16 -86 Z M14 -82 L30 -82 L14 -74 Z M-12 -94 L-26 -104 L-16 -86 Z M-14 -82 L-30 -82 L-14 -74 Z M-10 -72 L-20 -60 L-4 -72 Z M10 -72 L20 -60 L4 -72 Z'),
+  sunSpearBlade: P('M0 -174 C8 -158 10 -142 6 -124 L-6 -124 C-10 -142 -8 -158 0 -174 Z'),
+  sunSpearWings: P('M-6 -126 C-16 -136 -24 -134 -26 -122 C-18 -124 -12 -118 -6 -114 Z M6 -126 C16 -136 24 -134 26 -122 C18 -124 12 -118 6 -114 Z'),
+  xbowStock: P('M-4.5 -58 L4.5 -58 L6 16 L-6 22 Z'),
+  xbowProd: P('M-34 -42 C-22 -58 22 -58 34 -42 L30 -36 C18 -49 -18 -49 -30 -36 Z'),
+  xbowString: P('M-32 -39 L0 -18 L32 -39'),
+  xbowBolt: P('M0 -18 L0 -66 M-4 -58 L0 -70 L4 -58 Z'),
+  tomeOpenL: P('M-2 -34 L-22 -38 L-24 -2 L-2 2 Z'),
+  tomeOpenR: P('M2 -34 L22 -38 L24 -2 L2 2 Z'),
+  tomeSpine: P('M-3 -35 L3 -35 L3 3 L-3 3 Z'),
+  tomeStar: P('M0 -56 L4 -46 L14 -44 L5 -38 L8 -28 L0 -34 L-8 -28 L-5 -38 L-14 -44 L-4 -46 Z'),
+  sunStaffRing: P('M0 -148 A17 17 0 1 0 0.1 -148 Z M0 -142 A11 11 0 1 1 -0.1 -142 Z'),
+  sunStaffRays: P('M0 -168 L0 -158 M0 -116 L0 -106 M-28 -131 L-18 -131 M18 -131 L28 -131 M-20 -152 L-13 -145 M13 -118 L20 -111 M20 -152 L13 -145 M-13 -118 L-20 -111'),
+  voidCrescent: P('M-4 -116 C-22 -120 -26 -144 -10 -156 C2 -164 16 -158 20 -146 C10 -152 -4 -150 -10 -138 C-14 -128 -6 -118 8 -116 Z'),
+  voidOrb: circ(5, -136, 9),
+  clawBase: P('M-11 -10 L11 -10 L9 6 L-9 6 Z'),
+  clawBlades: P('M-9 -10 L-13 -54 L-5 -10 Z M-3 -10 L0 -68 L3 -10 Z M5 -10 L13 -54 L9 -10 Z'),
+  kusaHandle: P('M-3 -44 L3 -44 L3.4 14 L-3.4 14 Z'),
+  kusaBlade: P('M2 -44 C18 -54 34 -48 40 -32 C28 -38 16 -38 2 -32 Z'),
+  kusaEdge: P('M4 -36 C18 -42 28 -40 36 -34'),
+  runeGreat: P('M-10 -16 L-11 -128 L0 -154 L11 -128 L10 -16 Z'),
+  runeGuard: P('M-26 -14 L-16 -22 L0 -14 L16 -22 L26 -14 L18 -8 L0 -11 L-18 -8 Z'),
+  runeGlyphs: P('M0 -34 L0 -122 M-5 -48 L5 -42 M-5 -68 L5 -62 M-5 -88 L5 -82 M-4 -108 L4 -102'),
+  crysScy: P('M2 -116 L-24 -132 L-48 -120 L-76 -94 L-50 -104 L-28 -108 L2 -96 Z'),
+  crysScyInner: P('M-64 -98 L-34 -116 L-4 -106'),
+  forgeHamHead: P('M-24 -104 L24 -104 L28 -90 L24 -66 L-24 -66 L-28 -90 Z'),
+  forgeHamCracks: P('M-18 -96 L-6 -84 L-12 -72 M18 -94 L6 -82 L14 -72 M-6 -84 L6 -82'),
 };
 
 const M = (dc: DC, k: keyof typeof RAW) => dc.m(RAW[k]);
@@ -469,6 +509,171 @@ export const MODELS: Record<string, WeaponModel> = {
       void a;
     },
   },
+  cimeterre_sable: {
+    fam: 'blade', tip: -114, mid: -56, slash: '#FFE1A6',
+    draw(dc, a, t) {
+      shp(dc.ctx, S.scimitar, M(dc, 'steel'), { d: 3, rim: 1.8, lw: 2.2 });
+      ink(dc.ctx, S.scimitarEdge, 1.3, 'rgba(255,255,255,.9)');
+      accentGrip(dc, a);
+      shp(dc.ctx, S.scimitarGuard, M(dc, 'sunGold'), { d: 1.8, rim: 1.2, lw: 1.8 });
+      shp(dc.ctx, S.pommel, M(dc, 'gold'), { d: 1.5, rim: 1, lw: 1.8 });
+      tierRing(dc, t);
+    },
+  },
+  glaive_romain: {
+    fam: 'blade', tip: -100, mid: -52, slash: '#FFD8A8',
+    draw(dc, a, t) {
+      shp(dc.ctx, S.gladius, M(dc, 'steel'), { d: 3.2, rim: 1.8, lw: 2.2 });
+      ink(dc.ctx, S.gladiusRib, 1.1, 'rgba(42,24,16,.55)');
+      accentGrip(dc, a);
+      shp(dc.ctx, S.gladiusGuard, M(dc, 'bronzeD'), { d: 2, rim: 1.2, lw: 2 });
+      shp(dc.ctx, S.pommel, M(dc, 'bronzeD'), { d: 1.8, rim: 1, lw: 1.8 });
+      tierRing(dc, t);
+    },
+  },
+  hache_double: {
+    fam: 'heavy', twoHand: true, grip2: 26, tip: -128, mid: -82, slash: '#FFA88C',
+    draw(dc, a, t) {
+      shp(dc.ctx, S.haft, M(dc, 'darkwood'), { d: 1.5, rim: 0.8, lw: 1.8 });
+      shp(dc.ctx, S.dblAxeSpike, M(dc, 'steel'), { d: 1.8, rim: 1, lw: 1.8 });
+      shp(dc.ctx, S.dblAxeL, M(dc, 'steel'), { d: 3.5, rim: 1.8, lw: 2.4 });
+      shp(dc.ctx, S.dblAxeR, M(dc, 'steel'), { d: 3.5, rim: 1.8, lw: 2.4 });
+      ink(dc.ctx, S.dblAxeEdgeL, 1.3, 'rgba(255,255,255,.9)');
+      ink(dc.ctx, S.dblAxeEdgeR, 1.3, 'rgba(255,255,255,.9)');
+      shp(dc.ctx, circ(0, -82, 6), dc.m(a), { d: 1.5, rim: 1, lw: 1.8 });
+      ink(dc.ctx, P('M-3.6 16 L3.6 19 M-3.6 22 L3.6 25'), 1.6, dc.m(a).b);
+      tierRing(dc, t);
+    },
+  },
+  morgenstern: {
+    fam: 'heavy', twoHand: true, grip2: 22, tip: -116, mid: -84, slash: '#E2E8F0',
+    draw(dc, a, t) {
+      shp(dc.ctx, S.haftShort, M(dc, 'darkwood'), { d: 1.5, rim: 0.8, lw: 1.8 });
+      shp(dc.ctx, S.mornSpikes, M(dc, 'steel'), { d: 1.8, rim: 1.2, lw: 1.8 });
+      shp(dc.ctx, S.mornHead, M(dc, 'darkiron'), { d: 3.5, rim: 1.8, lw: 2.4 });
+      shp(dc.ctx, circ(0, -86, 5), dc.m(a), { d: 1.2, rim: 0.8, lw: 1.4 });
+      ink(dc.ctx, S.gripWrap, 1.6, dc.m(a).b);
+      tierRing(dc, t);
+    },
+  },
+  lance_soleil: {
+    fam: 'pole', twoHand: true, grip2: 30, tip: -174, mid: -136, slash: '#FEF08A',
+    draw(dc, a, t) {
+      shp(dc.ctx, S.shaft, M(dc, 'sunGold'), { d: 1.5, rim: 1, lw: 1.8 });
+      shp(dc.ctx, S.sunSpearWings, M(dc, 'gold'), { d: 2, rim: 1.2, lw: 2 });
+      shp(dc.ctx, S.sunSpearBlade, M(dc, 'mithril'), { d: 2.8, rim: 1.8, lw: 2.2 });
+      if (!dc.flash) shp(dc.ctx, circ(0, -124, 4.6), dc.m(a), { d: 1.2, rim: 1, lw: 1.4 });
+      ink(dc.ctx, P('M-3.4 -108 L3.4 -105 M-3.4 -102 L3.4 -99'), 1.8, dc.m(a).b);
+      tierRing(dc, t);
+    },
+  },
+  arbalete: {
+    fam: 'gun', twoHand: true, grip2: 18, tip: -70, mid: -45, slash: '#C8F0D8',
+    draw(dc, a, t) {
+      ink(dc.ctx, S.xbowString, 1.5, '#F4EBDA');
+      shp(dc.ctx, S.xbowProd, M(dc, 'steel'), { d: 2.5, rim: 1.4, lw: 2.2 });
+      shp(dc.ctx, S.xbowStock, M(dc, 'darkwood'), { d: 2.2, rim: 1, lw: 2 });
+      shp(dc.ctx, S.xbowBolt, M(dc, 'mithril'), { d: 1, rim: 0.8, lw: 1.6 });
+      ink(dc.ctx, P('M-4.6 -42 L4.6 -42 M-4.6 -26 L4.6 -26'), 1.6, dc.m(a).b);
+      tierRing(dc, t, 2);
+    },
+  },
+  arc_composite: { fam: 'bow', tip: -54, mid: -26, slash: '#FDE68A', draw() {} },
+  arc_cristal: { fam: 'bow', tip: -56, mid: -26, slash: '#BAE6FD', draw() {} },
+  grimoire_astral: {
+    fam: 'book', tip: -56, mid: -28, slash: '#DDD6FE',
+    draw(dc, a) {
+      const bob = Math.sin(dc.t * 3.8) * 2.5;
+      dc.ctx.save();
+      dc.ctx.translate(0, bob - 6);
+      shp(dc.ctx, S.tomeOpenL, M(dc, 'cloth'), { d: 2, rim: 1, lw: 2 });
+      shp(dc.ctx, S.tomeOpenR, M(dc, 'cloth'), { d: 2, rim: 1, lw: 2 });
+      shp(dc.ctx, S.tomeSpine, M(dc, 'gold'), { d: 1.2, rim: 0.8, lw: 1.8 });
+      if (!dc.flash) {
+        shp(dc.ctx, S.tomeStar, dc.m(a), { d: 1.6, rim: 1.2, lw: 1.5 });
+      }
+      dc.ctx.restore();
+    },
+  },
+  baton_soleil: {
+    fam: 'staff', twoHand: true, grip2: 30, tip: -168, mid: -130, slash: '#FDE047',
+    draw(dc, a, t) {
+      shp(dc.ctx, S.staff, M(dc, 'sunGold'), { d: 1.5, rim: 1, lw: 1.8 });
+      if (!dc.flash) ink(dc.ctx, S.sunStaffRays, 2, M(dc, 'gold').l);
+      shp(dc.ctx, S.sunStaffRing, M(dc, 'gold'), { d: 2, rim: 1.4, lw: 2, rule: 'evenodd' });
+      if (!dc.flash) shp(dc.ctx, circ(0, -131, 7.5), dc.m(a), { d: 1.6, rim: 1.2, lw: 1.6 });
+      ink(dc.ctx, P('M-3.6 -96 L3.6 -93 M-3.6 -90 L3.6 -87'), 1.8, dc.m(a).b);
+      tierRing(dc, t);
+    },
+  },
+  baton_neant: {
+    fam: 'staff', twoHand: true, grip2: 30, tip: -162, mid: -132, slash: '#C084FC',
+    draw(dc, a, t) {
+      shp(dc.ctx, S.staff, M(dc, 'voidSteel'), { d: 1.5, rim: 1, lw: 1.8 });
+      shp(dc.ctx, S.voidCrescent, M(dc, 'amethyst'), { d: 2.5, rim: 1.6, lw: 2.2 });
+      if (!dc.flash) {
+        const pulse = 1 + Math.sin(dc.t * 6) * 0.1;
+        dc.ctx.save();
+        dc.ctx.translate(5, -136);
+        dc.ctx.scale(pulse, pulse);
+        dc.ctx.translate(-5, 136);
+        shp(dc.ctx, S.voidOrb, dc.m(a), { d: 1.8, rim: 1.4, lw: 1.6 });
+        dc.ctx.restore();
+      }
+      ink(dc.ctx, P('M-3.6 -98 L3.6 -95 M-3.6 -92 L3.6 -89'), 1.8, dc.m(a).b);
+      tierRing(dc, t);
+    },
+  },
+  griffe_ombre: {
+    fam: 'twin', tip: -68, mid: -34, slash: '#C4B5FD',
+    draw(dc, a, t) {
+      shp(dc.ctx, S.clawBlades, M(dc, 'steel'), { d: 2.4, rim: 1.6, lw: 2 });
+      shp(dc.ctx, S.clawBase, M(dc, 'voidSteel'), { d: 2, rim: 1, lw: 1.8 });
+      shp(dc.ctx, circ(0, -2, 3.4), dc.m(a), { d: 0.8, rim: 0.8, lw: 1.2 });
+      tierRing(dc, t, 4);
+    },
+  },
+  kusarigama: {
+    fam: 'twin', tip: -52, mid: -34, slash: '#A7F3D0',
+    draw(dc, a, t) {
+      shp(dc.ctx, S.kusaBlade, M(dc, 'steel'), { d: 2.6, rim: 1.4, lw: 2.2 });
+      ink(dc.ctx, S.kusaEdge, 1.2, 'rgba(255,255,255,.9)');
+      shp(dc.ctx, S.kusaHandle, M(dc, 'darkwood'), { d: 1.5, lw: 1.8 });
+      ink(dc.ctx, S.gripWrap, 1.5, dc.m(a).b);
+      tierRing(dc, t, 6);
+    },
+  },
+  lame_runique: {
+    fam: 'heavy', twoHand: true, grip2: 20, tip: -154, mid: -72, slash: '#7DD3FC',
+    draw(dc, a, t) {
+      shp(dc.ctx, S.runeGreat, M(dc, 'mithril'), { d: 3.4, rim: 1.8, lw: 2.2 });
+      if (!dc.flash) ink(dc.ctx, S.runeGlyphs, 2, dc.m(a).l);
+      accentGrip(dc, a, true);
+      shp(dc.ctx, S.runeGuard, M(dc, 'gold'), { d: 2, rim: 1.4, lw: 2 });
+      shp(dc.ctx, circ(0, 30, 5.4), dc.m(a), { d: 1.8, rim: 1.2, lw: 1.8 });
+      tierRing(dc, t);
+    },
+  },
+  faux_cristal: {
+    fam: 'heavy', twoHand: true, grip2: 28, tip: -132, mid: -104, slash: '#93C5FD',
+    draw(dc, a, t) {
+      shp(dc.ctx, S.haft, M(dc, 'voidSteel'), { d: 1.5, rim: 1, lw: 1.8 });
+      shp(dc.ctx, S.crysScy, M(dc, 'frostCrystal'), { d: 3, rim: 1.8, lw: 2.2 });
+      ink(dc.ctx, S.crysScyInner, 1.4, 'rgba(255,255,255,.9)');
+      shp(dc.ctx, S.scyCollar, dc.m(a), { d: 1.2, rim: 1, lw: 1.6 });
+      tierRing(dc, t);
+    },
+  },
+  marteau_forge: {
+    fam: 'heavy', twoHand: true, grip2: 24, tip: -104, mid: -84, slash: '#FB923C',
+    draw(dc, a, t) {
+      shp(dc.ctx, S.haftShort, M(dc, 'darkiron'), { d: 1.5, rim: 0.8, lw: 1.8 });
+      shp(dc.ctx, S.forgeHamHead, M(dc, 'crimsonSteel'), { d: 4, rim: 2, lw: 2.4 });
+      if (!dc.flash) ink(dc.ctx, S.forgeHamCracks, 2.2, M(dc, 'fire').l);
+      ink(dc.ctx, P('M-3.6 16 L3.6 19 M-3.6 22 L3.6 25'), 1.6, dc.m(a).b);
+      tierRing(dc, t);
+    },
+  },
 };
 /** Gantelets de Titan : dessinés sur les poings. */
 export function drawTitanGauntlet(dc: DC, far: boolean) {
@@ -482,6 +687,8 @@ export function drawTitanGauntlet(dc: DC, far: boolean) {
 const BOWS = {
   arc_court: { limb: P('M-2 -4 C6 -18 6 -36 -4 -48 L-8 -46 C0 -36 0 -18 -6 -4 Z'), tipY: 48, tipX: -6, mat: 'wood' as const },
   arc_chasse: { limb: P('M-2 -4 C8 -20 10 -42 0 -58 C-4 -62 -10 -62 -12 -58 L-8 -56 C-4 -56 -2 -58 -4 -56 C2 -42 2 -20 -6 -4 Z'), tipY: 58, tipX: -10, mat: 'darkwood' as const },
+  arc_composite: { limb: P('M-2 -4 C11 -20 12 -40 2 -54 C-4 -62 -12 -64 -16 -58 L-11 -54 C-6 -57 -2 -55 -2 -50 C5 -38 4 -20 -6 -4 Z'), tipY: 58, tipX: -13, mat: 'sunGold' as const },
+  arc_cristal: { limb: P('M-2 -4 C12 -22 14 -44 0 -60 C-6 -64 -13 -64 -15 -58 L-10 -55 C-5 -58 -1 -56 -3 -51 C6 -38 5 -20 -6 -4 Z'), tipY: 60, tipX: -12, mat: 'frostCrystal' as const },
 };
 /** Arc dans la main éloignée (repère de l'arc : poignée en 0,0, branches haut et bas, ventre vers +x). */
 export function drawBow(dc: DC, key: string, accent: MatRaw, pull: V2 | null) {

@@ -83,6 +83,8 @@ import { CombatSession } from './combatEngine';
 import {
   awardColoredChest,
   canClaimDailyChest,
+  CHEST_DROP_RATES,
+  CHEST_TIER_ORDER,
   CHEST_TIERS,
   createDefaultDailyChestState,
   getChestPityProgress,
@@ -92,8 +94,13 @@ import {
   openColoredChest,
   openDailyChest,
   openVictoryChest,
+  rollCardRarity,
+  rollWeaponQualityForDrop,
   VICTORY_CHEST_WINS_TARGET,
 } from './dailyChest';
+import { createRng } from './bruteGenerator';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   canFightOpponent,
   getRematchLockStatus,
@@ -527,31 +534,34 @@ test('weapon upgrades (+3) increase melee strike damage over base (+0) under ide
 });
 
 test('combat stances modify outgoing damage (aggressive > balanced > defensive)', () => {
-  const strikeWithStance = (stance: 'balanced' | 'aggressive' | 'defensive') => {
-    const p = createStarterBrute('Stratege', 303, 'berserker');
-    p.stats.speed = 35;
-    p.weapons = ['hache'];
-    p.favoriteWeapon = 'hache';
-    p.skills = [];
-    p.equippedGear = {};
-    const r = generateRivalBrute('Mannequin', 3, 0);
-    r.originId = 'berserker';
-    r.equippedGear = {};
-    r.skills = [];
-    const s = new CombatSession(p, r, 'colosseum', 6262);
-    while (!s.awaitingPlayerInput && !s.finished) s.advanceOrStep(true);
-    s.right.effectiveStats.agility = 0;
-    s.right.guardActive = false;
-    s.setPlayerStance(stance);
-    const evs = s.executeManualAction({ kind: 'attack' });
-    return evs[0].damage;
+  const avgWithStance = (stance: 'balanced' | 'aggressive' | 'defensive') => {
+    let total = 0;
+    for (let k = 0; k < 25; k++) {
+      const p = createStarterBrute('Stratege', 303, 'berserker');
+      p.stats.speed = 35;
+      p.weapons = ['hache'];
+      p.favoriteWeapon = 'hache';
+      p.skills = [];
+      p.equippedGear = {};
+      const r = createStarterBrute('Mannequin', 99, 'berserker');
+      r.equippedGear = {};
+      r.skills = [];
+      const s = new CombatSession(p, r, 'colosseum', 6262 + k * 17);
+      while (!s.awaitingPlayerInput && !s.finished) s.advanceOrStep(true);
+      s.right.effectiveStats.agility = 0;
+      s.right.guardActive = false;
+      s.setPlayerStance(stance);
+      const evs = s.executeManualAction({ kind: 'attack' });
+      total += evs[0].damage;
+    }
+    return total / 25;
   };
 
-  const agg = strikeWithStance('aggressive');
-  const bal = strikeWithStance('balanced');
-  const def = strikeWithStance('defensive');
-  assert.ok(agg > bal, `Expected aggressive (${agg}) > balanced (${bal})`);
-  assert.ok(bal > def, `Expected balanced (${bal}) > defensive (${def})`);
+  const agg = avgWithStance('aggressive');
+  const bal = avgWithStance('balanced');
+  const def = avgWithStance('defensive');
+  assert.ok(agg > bal, `Expected aggressive (${agg.toFixed(1)}) > balanced (${bal.toFixed(1)})`);
+  assert.ok(bal > def, `Expected balanced (${bal.toFixed(1)}) > defensive (${def.toFixed(1)})`);
 });
 
 test('in-battle consumables heal/buff once per turn and frost/poison statuses apply cleanly', () => {
@@ -827,56 +837,70 @@ test('all 5 combat classes start cleanly at Level 1 with distinct kits and activ
   }
 
   // L'arcaniste est un mage : son sort frappe bien plus fort que son arme, et il le paie en mana.
-  const firstTurn = (action: 'spell' | 'attack') => {
-    const p = createStarterBrute('MageTest', 555, 'arcaniste');
-    p.skills = ['boule_feu'];
-    p.equippedSpells = ['boule_feu'];
-    p.equippedGear = {};
-    const r = generateRivalBrute('Cible', 3, 0);
-    r.equippedGear = {};
-    const s = new CombatSession(p, r, 'colosseum', 8181);
-    while (!s.awaitingPlayerInput && !s.finished) s.advanceOrStep(true);
-    const before = s.left.resource;
-    const evs = s.executeManualAction(action === 'spell' ? { kind: 'spell', skillId: 'boule_feu' } : { kind: 'attack' });
-    const dmg = evs.filter((e) => e.actor === 'left').reduce((t, e) => t + (e.damage ?? 0), 0);
-    return { dmg, spent: before - s.left.resource, kind: s.left.resourceKind };
+  const avgFirstTurn = (action: 'spell' | 'attack') => {
+    let totalDmg = 0;
+    let spent = 0;
+    let kind: 'mana' | 'energy' = 'mana';
+    for (let k = 0; k < 25; k++) {
+      const p = createStarterBrute('MageTest', 555, 'arcaniste');
+      p.equippedSpells = ['boule_feu'];
+      p.equippedGear = {};
+      const r = createStarterBrute('Cible', 99, 'archer');
+      r.equippedGear = {};
+      r.skills = [];
+      const s = new CombatSession(p, r, 'colosseum', 8181 + k * 13);
+      while (!s.awaitingPlayerInput && !s.finished) s.advanceOrStep(true);
+      const before = s.left.resource;
+      const evs = s.executeManualAction(action === 'spell' ? { kind: 'spell', skillId: 'boule_feu' } : { kind: 'attack' });
+      totalDmg += evs.filter((e) => e.actor === 'left').reduce((t, e) => t + (e.damage ?? 0), 0);
+      spent = before - s.left.resource;
+      kind = s.left.resourceKind;
+    }
+    return { dmg: totalDmg / 25, spent, kind };
   };
-  const spell = firstTurn('spell');
-  const staff = firstTurn('attack');
+  const spell = avgFirstTurn('spell');
+  const staff = avgFirstTurn('attack');
   assert.equal(spell.kind, 'mana');
   assert.ok(spell.spent > 0, 'Boule de feu must cost mana');
-  assert.ok(spell.dmg > staff.dmg * 1.5, `Fireball (${spell.dmg}) must hit far harder than the staff (${staff.dmg})`);
+  assert.ok(spell.dmg > staff.dmg * 1.5, `Fireball (${spell.dmg.toFixed(1)}) must hit far harder than the staff (${staff.dmg.toFixed(1)})`);
 });
 
 test('Shield vs Mains Libres creates a real tactical trade-off (no-shield boosts damage, shield boosts block & blocks arrows)', () => {
   assert.ok(NO_SHIELD_BONUS.damageMult > 1.05);
 
-  const strikeOnce = (withShield: boolean) => {
-    const p = createStarterBrute('Bretteur', 777, 'berserker');
-    p.stats = { hp: 140, strength: 16, agility: 10, speed: 30, intelligence: 6 };
-    p.weapons = ['epee_large'];
-    p.favoriteWeapon = 'epee_large';
-    p.skills = [];
-    // rondache_bois gives +8 HP and +10% block, 0 strength -> lets us cleanly compare Mains Libres vs Shield damage
-    p.ownedGear = withShield ? ['rondache_bois'] : [];
-    p.equippedGear = withShield ? { shield: 'rondache_bois' } : {};
-    const r = generateRivalBrute('Mannequin', 3, 0);
-    r.equippedGear = {};
-    const s = new CombatSession(p, r, 'colosseum', 6161);
-    while (!s.awaitingPlayerInput && !s.finished) s.advanceOrStep(true);
-    s.right.effectiveStats.agility = 0;
-    const evs = s.executeManualAction({ kind: 'attack' });
-    return { dmg: evs[0].damage, hasShield: s.left.gearBonuses.hasShield, blockBonus: s.left.gearBonuses.blockBonus };
+  const avgStrike = (withShield: boolean) => {
+    let totalDmg = 0;
+    let hasShield = false;
+    let blockBonus = 0;
+    for (let k = 0; k < 25; k++) {
+      const p = createStarterBrute('Bretteur', 777, 'berserker');
+      p.stats = { hp: 140, strength: 16, agility: 10, speed: 30, intelligence: 6 };
+      p.weapons = ['epee_large'];
+      p.favoriteWeapon = 'epee_large';
+      p.skills = [];
+      p.ownedGear = withShield ? ['rondache_bois'] : [];
+      p.equippedGear = withShield ? { shield: 'rondache_bois' } : {};
+      const r = createStarterBrute('Mannequin', 99, 'berserker');
+      r.equippedGear = {};
+      const s = new CombatSession(p, r, 'colosseum', 6161 + k * 19);
+      while (!s.awaitingPlayerInput && !s.finished) s.advanceOrStep(true);
+      s.right.effectiveStats.agility = 0;
+      const evs = s.executeManualAction({ kind: 'attack' });
+      totalDmg += evs[0].damage;
+      hasShield = s.left.gearBonuses.hasShield;
+      blockBonus = s.left.gearBonuses.blockBonus;
+    }
+    return { dmg: totalDmg / 25, hasShield, blockBonus };
   };
 
-  const noShield = strikeOnce(false);
-  const withShield = strikeOnce(true);
+  const noShield = avgStrike(false);
+  const withShield = avgStrike(true);
   assert.equal(noShield.hasShield, false);
   assert.equal(withShield.hasShield, true);
   assert.ok(withShield.blockBonus >= 0.07, 'Shield must grant block bonus');
   assert.ok(
     noShield.dmg > withShield.dmg,
-    `Mains Libres dmg (${noShield.dmg}) must exceed shielded dmg (${withShield.dmg})`
+    `Mains Libres dmg (${noShield.dmg.toFixed(1)}) must exceed shielded dmg (${withShield.dmg.toFixed(1)})`
   );
 });
 
@@ -1778,7 +1802,7 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', as
     let heavies = 0;
     let leftTurns = 0;
     let totalDmg = 0;
-    for (let seed = 1; seed <= 12; seed++) {
+    for (let seed = 1; seed <= 36; seed++) {
       const a = generateRivalBrute('AutoGlad', 12, seed, 'gladiateur');
       const b = generateRivalBrute('AutoBers', 12, seed + 50, 'berserker');
       const s = new CombatSession(a, b, 'colosseum', 7000 + seed);
@@ -1804,4 +1828,78 @@ test('boutique de Fureur et sélection de sauvegarde cloud (pickRicherSave)', as
   assert.ok(defAuto.guardRate > aggAuto.guardRate * 3, `Defensive guard rate (${defAuto.guardRate.toFixed(2)}) must be >> aggressive (${aggAuto.guardRate.toFixed(2)})`);
   assert.ok(aggAuto.heavyRate > defAuto.heavyRate, `Aggressive heavy rate (${aggAuto.heavyRate.toFixed(2)}) must exceed defensive (${defAuto.heavyRate.toFixed(2)})`);
   assert.ok(aggAuto.dmgPerTurn > defAuto.dmgPerTurn * 1.25, `Aggressive dmg/turn (${aggAuto.dmgPerTurn.toFixed(1)}) must exceed defensive (${defAuto.dmgPerTurn.toFixed(1)})`);
+});
+
+test('expanded loot catalog spans all 5 rarities per class, delays Legendaries to Lv 38+, and maps every weapon skin cleanly', () => {
+  assert.ok(GEAR_LIST.length >= 380, `Expected >= 380 gear pieces, got ${GEAR_LIST.length}`);
+  assert.ok(WEAPON_LIST.length >= 120, `Expected >= 120 weapons, got ${WEAPON_LIST.length}`);
+
+  // Aucun objet Légendaire en boutique avant le niveau 38 (corrige la saturation full-Légendaire au Niv. 21)
+  const earlyLegGear = GEAR_LIST.filter((g) => g.rarity === 'legendaire' && getItemMinLevel(g) < 38);
+  const earlyLegWeapons = WEAPON_LIST.filter((w) => w.rarity === 'legendaire' && getItemMinLevel(w) < 38);
+  assert.equal(earlyLegGear.length, 0, `Unexpected early Legendary gear: ${earlyLegGear.map((g) => g.id).join(', ')}`);
+  assert.equal(earlyLegWeapons.length, 0, `Unexpected early Legendary weapons: ${earlyLegWeapons.map((w) => w.id).join(', ')}`);
+
+  // Chaque classe dispose de stuff et d'armes dans les 5 couleurs
+  for (const cls of COMBAT_CLASS_LIST) {
+    for (const r of CHEST_TIER_ORDER) {
+      const gCount = GEAR_LIST.filter((g) => canClassUseItem(g, cls.id) && g.rarity === r).length;
+      const wCount = WEAPON_LIST.filter((w) => canClassUseItem(w, cls.id) && w.rarity === r).length;
+      assert.ok(gCount >= 6, `Class ${cls.id} must have >= 6 ${r} gear pieces, got ${gCount}`);
+      assert.ok(wCount >= 2, `Class ${cls.id} must have >= 2 ${r} weapons, got ${wCount}`);
+    }
+  }
+
+  // Chaque visualKey d'arme correspond à un modèle dessiné valide dans ink/weapons.ts
+  const weaponsInkSrc = readFileSync(join(process.cwd(), 'src/game/ink/weapons.ts'), 'utf8');
+  for (const w of WEAPON_LIST) {
+    const key = w.visualKey ?? w.id;
+    assert.ok(
+      weaponsInkSrc.includes(`${key}:`),
+      `Missing Canvas2D weapon skin '${key}' for weapon '${w.id}'`
+    );
+  }
+});
+
+test('chest RNG drop tables sum to 100%, follow weighted odds, roll weapon qualities, and respect player level band', () => {
+  for (const chestRarity of CHEST_TIER_ORDER) {
+    const table = CHEST_DROP_RATES[chestRarity];
+    const sum = CHEST_TIER_ORDER.reduce((acc, r) => acc + table[r], 0);
+    assert.ok(Math.abs(sum - 100) < 0.001, `Drop table for ${chestRarity} sums to ${sum}, expected 100`);
+  }
+
+  // Vérification empirique sur 3000 tirages d'un Coffre de Fer (commun)
+  const rng = createRng(987654);
+  const counts: Record<string, number> = { commun: 0, peu_commun: 0, rare: 0, epique: 0, legendaire: 0 };
+  for (let i = 0; i < 3000; i++) {
+    counts[rollCardRarity('commun', rng)]++;
+  }
+  assert.ok(counts.commun > 1400 && counts.commun < 1950, `Commun roll count out of range: ${counts.commun}`);
+  assert.ok(counts.peu_commun > 700 && counts.peu_commun < 1100, `Peu commun roll count out of range: ${counts.peu_commun}`);
+  assert.ok(counts.rare > 200 && counts.rare < 480, `Rare roll count out of range: ${counts.rare}`);
+  assert.ok(counts.epique + counts.legendaire > 30, 'Commun chest must allow rare lucky Epic/Legendary rolls');
+
+  // Qualité d'arme : un tirage Légendaire donne en moyenne une meilleure qualité qu'un tirage Commun
+  let sumComQ = 0;
+  let sumLegQ = 0;
+  for (let i = 0; i < 1000; i++) {
+    sumComQ += rollWeaponQualityForDrop(rng, 'commun');
+    sumLegQ += rollWeaponQualityForDrop(rng, 'legendaire');
+  }
+  assert.ok(sumLegQ > sumComQ * 1.4, `Legendary avg quality (${sumLegQ / 1000}) should clearly exceed Common (${sumComQ / 1000})`);
+
+  // Un joueur Niv. 21 ouvrant un Coffre Solaire ne reçoit jamais une pièce Niv. 50+
+  const lv21 = createStarterBrute('Niv21', 2121, 'gladiateur');
+  lv21.level = 21;
+  const st = awardColoredChest(createDefaultDailyChestState(), 'legendaire', 1);
+  const opened = openColoredChest(lv21, st, 'legendaire', { seedOverride: 424242 });
+  assert.ok(opened !== null);
+  for (const rw of opened!.rewards) {
+    if (rw.gearId) {
+      assert.ok(getItemMinLevel(GEAR[rw.gearId]) <= 27, `Lv 21 hero received over-leveled gear ${rw.gearId}`);
+    }
+    if (rw.weaponId) {
+      assert.ok(getItemMinLevel(WEAPONS[rw.weaponId]) <= 27, `Lv 21 hero received over-leveled weapon ${rw.weaponId}`);
+    }
+  }
 });

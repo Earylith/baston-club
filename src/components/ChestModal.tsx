@@ -12,7 +12,7 @@ import {
   Star,
 } from 'lucide-react';
 import { GEAR } from '../game/catalog';
-import { RARITY_META } from '../game/balance';
+import { RARITY_META, WEAPON_QUALITY } from '../game/balance';
 import { CHEST_TIERS } from '../game/dailyChest';
 import { soundEngine } from '../game/soundEngine';
 import { ChestReward, Rarity } from '../game/types';
@@ -1006,6 +1006,22 @@ export const ChestModal: React.FC<ChestModalProps> = ({
                               {statusTag && (
                                 <span className="px-1.5 py-0.5 rounded bg-[#4ADE80]/20 text-[#4ADE80] text-[9px] font-extrabold leading-none">
                                   {statusTag}
+                                </span>
+                              )}
+                              {reward.isLuckyRoll && (
+                                <span className="px-1.5 py-0.5 rounded bg-[#FACC15]/25 text-[#FEF08A] text-[9px] font-extrabold leading-none">
+                                  ✦ RNG !
+                                </span>
+                              )}
+                              {typeof reward.weaponQuality === 'number' && reward.weaponQuality > 0 && (
+                                <span
+                                  className="px-1.5 py-0.5 rounded text-[9px] font-extrabold leading-none"
+                                  style={{
+                                    backgroundColor: `${WEAPON_QUALITY[reward.weaponQuality].color}26`,
+                                    color: WEAPON_QUALITY[reward.weaponQuality].color,
+                                  }}
+                                >
+                                  {WEAPON_QUALITY[reward.weaponQuality].label}
                                 </span>
                               )}
                             </div>

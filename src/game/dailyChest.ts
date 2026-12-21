@@ -13,6 +13,8 @@ import {
   COMBAT_CAPS,
   getBruteCombatClass,
   getItemMinLevel,
+  MAX_WEAPON_QUALITY,
+  WEAPON_QUALITY,
 } from './balance';
 import { createRng, hashString } from './bruteGenerator';
 import {
@@ -84,6 +86,65 @@ export const CHEST_TIER_ORDER: Rarity[] = [
   'legendaire',
 ];
 
+/**
+ * Tables de taux de drop RNG (%) par couleur de coffre (somme = 100 %).
+ * Chaque carte de butin tire sa propre rareté de manière indépendante :
+ * même un Coffre de Fer peut créer un coup de chance Épique ou Légendaire !
+ */
+export const CHEST_DROP_RATES: Record<Rarity, Record<Rarity, number>> = {
+  commun: { commun: 56, peu_commun: 30, rare: 11, epique: 2.5, legendaire: 0.5 },
+  peu_commun: { commun: 12, peu_commun: 54, rare: 25, epique: 7.5, legendaire: 1.5 },
+  rare: { commun: 0, peu_commun: 14, rare: 56, epique: 25, legendaire: 5 },
+  epique: { commun: 0, peu_commun: 0, rare: 18, epique: 66, legendaire: 16 },
+  legendaire: { commun: 0, peu_commun: 0, rare: 0, epique: 28, legendaire: 72 },
+};
+
+/** Poids de qualité d'arme (Normale / Supérieure / Exceptionnelle / Mythique) selon la rareté tirée. */
+export const DROP_QUALITY_WEIGHTS: Record<Rarity, readonly [number, number, number, number]> = {
+  commun: [68, 24, 7, 1],
+  peu_commun: [64, 26, 8, 2],
+  rare: [56, 28, 13, 3],
+  epique: [46, 32, 17, 5],
+  legendaire: [34, 34, 23, 9],
+};
+
+/** Tire la rareté d'une carte selon la table pondérée du coffre. */
+export function rollCardRarity(chestRarity: Rarity, rng: () => number): Rarity {
+  const table = CHEST_DROP_RATES[chestRarity];
+  const roll = rng() * 100;
+  let acc = 0;
+  for (const r of CHEST_TIER_ORDER) {
+    acc += table[r];
+    if (roll < acc) return r;
+  }
+  return chestRarity;
+}
+
+/** Tire la qualité aléatoire d'une arme droppée (0 Normale -> 3 Mythique). */
+export function rollWeaponQualityForDrop(rng: () => number, rarity: Rarity, bonusStep = 0): number {
+  const weights = DROP_QUALITY_WEIGHTS[rarity];
+  const total = weights[0] + weights[1] + weights[2] + weights[3];
+  const roll = rng() * total;
+  let acc = 0;
+  let q = 0;
+  for (let i = 0; i < weights.length; i++) {
+    acc += weights[i];
+    if (roll < acc) {
+      q = i;
+      break;
+    }
+  }
+  return Math.min(MAX_WEAPON_QUALITY, q + bonusStep);
+}
+
+const RARITY_RANK: Record<Rarity, number> = {
+  commun: 0,
+  peu_commun: 1,
+  rare: 2,
+  epique: 3,
+  legendaire: 4,
+};
+
 export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
   commun: {
     rarity: 'commun',
@@ -96,7 +157,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     woodDark: '#44352B',
     woodLight: '#6E5544',
     metalHex: '#A8A29E',
-    subtitle: 'Or, stats & stuff de classe (Gris → Vert)',
+    subtitle: 'Tirage RNG : 56 % Commun · 30 % Vert · 11 % Rare · 3 % Épique+',
   },
   peu_commun: {
     rarity: 'peu_commun',
@@ -109,7 +170,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     woodDark: '#173A26',
     woodLight: '#245E3B',
     metalHex: '#4ADE80',
-    subtitle: 'Stuff Inhabituel garanti + chance Rare',
+    subtitle: 'Tirage RNG : 54 % Vert · 25 % Rare · 7,5 % Épique · 1,5 % Lég.',
   },
   rare: {
     rarity: 'rare',
@@ -122,7 +183,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     woodDark: '#142C47',
     woodLight: '#1E4670',
     metalHex: '#38BDF8',
-    subtitle: 'Équipement Rare / Sort + chance Épique',
+    subtitle: 'Tirage RNG : 56 % Rare · 25 % Épique · 5 % Légendaire',
   },
   epique: {
     rarity: 'epique',
@@ -135,7 +196,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     woodDark: '#33174D',
     woodLight: '#54267D',
     metalHex: '#C084FC',
-    subtitle: '4 cartes · Épique garanti + chance Légendaire',
+    subtitle: '4 cartes · Tirage RNG : 66 % Épique · 16 % Légendaire',
   },
   legendaire: {
     rarity: 'legendaire',
@@ -148,7 +209,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     woodDark: '#4E310A',
     woodLight: '#855312',
     metalHex: '#FACC15',
-    subtitle: '4 cartes · Butin Légendaire de classe garanti',
+    subtitle: '4 cartes · Tirage RNG : 72 % Légendaire · 28 % Épique (qualité boostée)',
   },
 };
 
@@ -294,23 +355,18 @@ const STAT_META: Record<keyof BruteStats, { label: string; amount: number; color
 function rollLootCard(
   brute: Brute,
   rng: () => number,
-  targetRarity: Rarity,
+  chestRarity: Rarity,
   allowHighTierBonus: boolean,
   maxJackpotGold?: number
 ): { updatedBrute: Brute; reward: ChestReward } {
   const cls = getBruteCombatClass(brute);
-  const rarityBoostLvl =
-    targetRarity === 'legendaire'
-      ? 14
-      : targetRarity === 'epique'
-      ? 10
-      : targetRarity === 'rare'
-      ? 6
-      : 4;
-  const maxAllowedLevel = Math.max(
-    brute.level + (allowHighTierBonus ? 6 : 3),
-    rarityBoostLvl
-  );
+  // Véritable tirage RNG pondéré par couleur de coffre !
+  const rolledRarity = rollCardRarity(chestRarity, rng);
+  const isLuckyRoll = RARITY_RANK[rolledRarity] > RARITY_RANK[chestRarity];
+  // Fenêtre de niveau respectueuse de la progression (pas de Légendaire Niv. 60 au Niv. 18 !)
+  const maxAllowedLevel = brute.level + (isLuckyRoll ? 6 : allowHighTierBonus ? 4 : 3);
+  const minPreferredLevel = Math.max(1, brute.level - 12);
+
   const ownedGear = brute.ownedGear ?? [];
   const ownedWeapons = brute.weapons;
   const ownedSkills = brute.skills;
@@ -334,14 +390,36 @@ function rollLootCard(
       getItemMinLevel(s) <= maxAllowedLevel
   );
 
-  // Prefer matching target rarity & class-exclusive items first!
-  const pickWeighted = <T extends { rarity: Rarity; allowedClasses?: string[] }>(pool: T[]): T | null => {
+  // Cherche d'abord la rareté tirée au RNG, sinon redescend palier par palier (pour un joueur bas niveau qui tire Légendaire)
+  // puis privilégie les objets proches du niveau du combattant et exclusifs à sa classe.
+  const pickWeighted = <T extends { rarity: Rarity; minLevel?: number; allowedClasses?: string[] }>(
+    pool: T[]
+  ): { item: T; steppedDown: boolean } | null => {
     if (pool.length === 0) return null;
-    const exact = pool.filter((x) => x.rarity === targetRarity);
-    const sub = exact.length > 0 ? exact : pool;
-    const classExclusive = sub.filter((x) => x.allowedClasses && x.allowedClasses.length > 0);
-    const chosenPool = classExclusive.length > 0 && rng() < 0.72 ? classExclusive : sub;
-    return chosenPool[Math.floor(rng() * chosenPool.length)];
+    const startIdx = RARITY_RANK[rolledRarity];
+    let matched: T[] = [];
+    let steppedDown = false;
+    for (let idx = startIdx; idx >= 0; idx--) {
+      const r = CHEST_TIER_ORDER[idx];
+      const exact = pool.filter((x) => x.rarity === r);
+      if (exact.length > 0) {
+        matched = exact;
+        steppedDown = idx < startIdx;
+        break;
+      }
+    }
+    if (matched.length === 0) {
+      // Si aucune pièce <= rolledRarity n'est dispo, prend la plus proche au-dessus
+      matched = pool;
+    }
+    const nearLevel = matched.filter((x) => getItemMinLevel(x) >= minPreferredLevel);
+    const levelPool = nearLevel.length > 0 && rng() < 0.78 ? nearLevel : matched;
+    const classExclusive = levelPool.filter((x) => x.allowedClasses && x.allowedClasses.length > 0);
+    const chosenPool = classExclusive.length > 0 && rng() < 0.78 ? classExclusive : levelPool;
+    return {
+      item: chosenPool[Math.floor(rng() * chosenPool.length)],
+      steppedDown,
+    };
   };
 
   const pickedGear = pickWeighted(unownedGear);
@@ -350,63 +428,80 @@ function rollLootCard(
 
   const rollType = rng();
 
-  if (pickedSkill && rollType < 0.22) {
+  if (pickedSkill && rollType < 0.16) {
+    const s = pickedSkill.item;
+    const luckyShards = pickedSkill.steppedDown && rolledRarity === 'legendaire' ? 20 : 0;
     return {
       updatedBrute: {
         ...brute,
-        skills: [...ownedSkills, pickedSkill.id],
+        shards: (brute.shards ?? 0) + luckyShards,
+        skills: [...ownedSkills, s.id],
       },
       reward: {
-        id: `chest_skill_${pickedSkill.id}_${Math.floor(rng() * 9999)}`,
+        id: `chest_skill_${s.id}_${Math.floor(rng() * 9999)}`,
         kind: 'skill',
-        title: `Sort : ${pickedSkill.name}`,
-        subtitle: pickedSkill.description,
-        rarity: pickedSkill.rarity,
-        accentColor: pickedSkill.accentColor,
-        skillId: pickedSkill.id,
+        title: `Sort : ${s.name}`,
+        subtitle: luckyShards > 0 ? `${s.description} (+${luckyShards} Éclats bonus RNG)` : s.description,
+        rarity: s.rarity,
+        accentColor: s.accentColor,
+        skillId: s.id,
+        isLuckyRoll,
       },
     };
   }
 
-  if (pickedGear && (rollType < 0.68 || !pickedWeapon)) {
-    const slotEmpty = !brute.equippedGear?.[pickedGear.slot];
+  if (pickedGear && (rollType < 0.62 || !pickedWeapon)) {
+    const g = pickedGear.item;
+    const luckyShards = pickedGear.steppedDown && RARITY_RANK[rolledRarity] >= 3 ? 20 : 0;
+    const slotEmpty = !brute.equippedGear?.[g.slot];
     const nextEquipped = slotEmpty
-      ? { ...(brute.equippedGear ?? {}), [pickedGear.slot]: pickedGear.id }
+      ? { ...(brute.equippedGear ?? {}), [g.slot]: g.id }
       : brute.equippedGear ?? {};
+    const luckyNote = luckyShards > 0 ? ` · +${luckyShards} Éclats (coup de chance RNG)` : isLuckyRoll ? ' · Coup de chance RNG !' : '';
     return {
       updatedBrute: {
         ...brute,
-        ownedGear: [...ownedGear, pickedGear.id],
+        shards: (brute.shards ?? 0) + luckyShards,
+        ownedGear: [...ownedGear, g.id],
         equippedGear: nextEquipped,
       },
       reward: {
-        id: `chest_gear_${pickedGear.id}_${Math.floor(rng() * 9999)}`,
+        id: `chest_gear_${g.id}_${Math.floor(rng() * 9999)}`,
         kind: 'gear',
-        title: pickedGear.name,
-        subtitle: slotEmpty
-          ? 'Nouveau Stuff · Équipé automatiquement !'
-          : 'Nouveau Stuff ajouté à votre Équipement',
-        rarity: pickedGear.rarity,
-        accentColor: pickedGear.accentColor,
-        gearId: pickedGear.id,
+        title: g.name,
+        subtitle:
+          (slotEmpty ? 'Nouveau Stuff · Équipé automatiquement' : 'Nouveau Stuff ajouté à votre Équipement') +
+          luckyNote,
+        rarity: g.rarity,
+        accentColor: g.accentColor,
+        gearId: g.id,
+        isLuckyRoll,
       },
     };
   }
 
   if (pickedWeapon) {
+    const w = pickedWeapon.item;
+    const bonusQuality = pickedWeapon.steppedDown && RARITY_RANK[rolledRarity] >= 3 ? 1 : 0;
+    const quality = rollWeaponQualityForDrop(rng, w.rarity, bonusQuality);
+    const qInfo = WEAPON_QUALITY[quality];
+    const qualityLabel = quality > 0 ? ` · Qualité ${qInfo.label} (+${Math.round((qInfo.mult - 1) * 100)} %)` : '';
     return {
       updatedBrute: {
         ...brute,
-        weapons: [...ownedWeapons, pickedWeapon.id],
+        weapons: [...ownedWeapons, w.id],
+        weaponQuality: { ...(brute.weaponQuality ?? {}), [w.id]: quality },
       },
       reward: {
-        id: `chest_weapon_${pickedWeapon.id}_${Math.floor(rng() * 9999)}`,
+        id: `chest_weapon_${w.id}_${Math.floor(rng() * 9999)}`,
         kind: 'weapon',
-        title: pickedWeapon.name,
-        subtitle: 'Nouvelle Arme ajoutée à votre Arsenal !',
-        rarity: pickedWeapon.rarity,
-        accentColor: pickedWeapon.accentColor,
-        weaponId: pickedWeapon.id,
+        title: w.name,
+        subtitle: `Nouvelle Arme ajoutée à l’Arsenal${qualityLabel}`,
+        rarity: w.rarity,
+        accentColor: w.accentColor,
+        weaponId: w.id,
+        weaponQuality: quality,
+        isLuckyRoll: isLuckyRoll || quality >= 2,
       },
     };
   }
@@ -602,11 +697,10 @@ export function openColoredChest(
   workingBrute = loot1.updatedBrute;
   rewards.push(loot1.reward);
 
-  // Card 3 (for Epic / Legendary): Bonus second Loot or Upgrade!
+  // Card 3 (for Epic / Legendary): Bonus second independent RNG Loot or Upgrade!
   if (tierDef.cards >= 4) {
-    const secondRarity: Rarity =
-      finalRarity === 'legendaire' ? (rng() < 0.5 ? 'legendaire' : 'epique') : 'rare';
-    const loot2 = rollLootCard(workingBrute, rng, secondRarity, true, maxShopJackpot);
+    const secondChestTable: Rarity = finalRarity === 'legendaire' ? 'epique' : 'rare';
+    const loot2 = rollLootCard(workingBrute, rng, secondChestTable, true, maxShopJackpot);
     workingBrute = loot2.updatedBrute;
     rewards.push(loot2.reward);
   }
