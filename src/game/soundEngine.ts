@@ -14,26 +14,9 @@ class SoundEngine {
   private stepIdx = 0;
   private nextStepTime = 0;
 
-  private createHallImpulse(ctx: AudioContext, duration = 1.75, decay = 2.6): AudioBuffer {
-    const length = Math.floor(ctx.sampleRate * duration);
-    const impulse = ctx.createBuffer(2, length, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const data = impulse.getChannelData(ch);
-      let lp = 0;
-      for (let i = 0; i < length; i++) {
-        const t = i / length;
-        const env = Math.pow(1 - t, decay);
-        const white = Math.random() * 2 - 1;
-        lp = lp * 0.68 + white * 0.32;
-        data[i] = lp * env;
-      }
-    }
-    return impulse;
-  }
-
   private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
     if (this.noiseBuf && this.noiseBuf.sampleRate === ctx.sampleRate) return this.noiseBuf;
-    const len = Math.floor(ctx.sampleRate * 1.2);
+    const len = Math.floor(ctx.sampleRate * 0.9);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const d = buf.getChannelData(0);
     for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
@@ -65,33 +48,42 @@ class SoundEngine {
         musicBus.connect(compressor);
         compressor.connect(ctx.destination);
 
-        // Colosseum stereo hall reverb (ConvolverNode)
+        // Featherweight Dual-Tap Hall Reverb (zero ConvolverNode CPU spikes on mobile!)
         const reverbSend = ctx.createGain();
-        reverbSend.gain.value = 0.34;
-        const reverbHp = ctx.createBiquadFilter();
-        reverbHp.type = 'highpass';
-        reverbHp.frequency.value = 210;
-        const convolver = ctx.createConvolver();
-        convolver.buffer = this.createHallImpulse(ctx, 1.85, 2.7);
+        reverbSend.gain.value = 0.28;
         const reverbLp = ctx.createBiquadFilter();
         reverbLp.type = 'lowpass';
-        reverbLp.frequency.value = 2600;
+        reverbLp.frequency.value = 2150;
 
-        reverbSend.connect(reverbHp);
-        reverbHp.connect(convolver);
-        convolver.connect(reverbLp);
-        reverbLp.connect(compressor);
+        const tapA = ctx.createDelay(0.5);
+        tapA.delayTime.value = 0.071;
+        const tapB = ctx.createDelay(0.5);
+        tapB.delayTime.value = 0.119;
+        const fbA = ctx.createGain();
+        fbA.gain.value = 0.34;
+        const fbB = ctx.createGain();
+        fbB.gain.value = 0.31;
 
-        // Subtle rhythmic stereo echo send for heroic melodies
+        reverbSend.connect(reverbLp);
+        reverbLp.connect(tapA);
+        reverbLp.connect(tapB);
+        tapA.connect(fbA);
+        fbA.connect(tapB);
+        tapB.connect(fbB);
+        fbB.connect(tapA);
+        tapA.connect(compressor);
+        tapB.connect(compressor);
+
+        // Subtle rhythmic echo send for heroic horn leads
         const delaySend = ctx.createGain();
-        delaySend.gain.value = 0.16;
+        delaySend.gain.value = 0.14;
         const delayNode = ctx.createDelay(0.6);
         delayNode.delayTime.value = 0.227;
         const delayFilter = ctx.createBiquadFilter();
         delayFilter.type = 'lowpass';
-        delayFilter.frequency.value = 1650;
+        delayFilter.frequency.value = 1600;
         const feedback = ctx.createGain();
-        feedback.gain.value = 0.22;
+        feedback.gain.value = 0.2;
 
         delaySend.connect(delayNode);
         delayNode.connect(delayFilter);
@@ -149,21 +141,21 @@ class SoundEngine {
     this.stopSequencer();
     this.stepIdx = 0;
     const ctx = this.ctx;
-    this.nextStepTime = ctx ? ctx.currentTime + 0.04 : 0;
+    this.nextStepTime = ctx ? ctx.currentTime + 0.06 : 0;
 
-    // Sample-accurate WebAudio lookahead scheduler (zero rhythm jitter!)
-    // Hub: 96 BPM, Battle: 132 BPM, Boss: 142 BPM
+    // Sample-accurate WebAudio lookahead scheduler with wide 340ms buffer (zero stutter on mobile!)
     const stepDur = theme === 'boss' ? 60 / 142 / 4 : theme === 'battle' ? 60 / 132 / 4 : 60 / 96 / 4;
 
-    this.schedulerTimer = setInterval(() => {
+    const pump = () => {
       if (this.muted || this.musicMuted) return;
       const c = this.ctx;
       if (!c || c.state !== 'running') return;
-      if (this.nextStepTime < c.currentTime - 0.15) {
-        this.nextStepTime = c.currentTime + 0.03;
+      if (this.nextStepTime < c.currentTime - 0.45) {
+        this.nextStepTime = c.currentTime + 0.05;
       }
-      const lookahead = 0.14;
-      while (this.nextStepTime < c.currentTime + lookahead) {
+      const lookahead = 0.34;
+      let guard = 0;
+      while (this.nextStepTime < c.currentTime + lookahead && guard < 12) {
         const t = this.nextStepTime;
         if (theme === 'boss') {
           this.playBossStep(c, this.stepIdx, t, stepDur);
@@ -174,8 +166,12 @@ class SoundEngine {
         }
         this.stepIdx = (this.stepIdx + 1) % 128;
         this.nextStepTime += stepDur;
+        guard++;
       }
-    }, 25);
+    };
+
+    pump();
+    this.schedulerTimer = setInterval(pump, 50);
   }
 
   // Theme 1: "Cour du Colisée" — 8-bar atmospheric Mediterranean hub theme (96 BPM, D Dorian)
@@ -302,10 +298,7 @@ class SoundEngine {
     if (hit) {
       const [freq, lenSteps] = hit;
       const dur = stepDur * lenSteps * 0.96;
-      this.synthEpicBrass(ctx, t, freq, isChorus ? 0.068 : 0.056, dur);
-      if (isChorus) {
-        this.synthEpicBrass(ctx, t, freq * 0.5, 0.042, dur);
-      }
+      this.synthEpicBrass(ctx, t, freq, isChorus ? 0.074 : 0.062, dur, isChorus);
     }
   }
 
@@ -348,8 +341,11 @@ class SoundEngine {
       this.synthSubBass(ctx, t, s === 14 ? root * 1.5 : root, s % 4 === 0 ? 0.12 : 0.085, stepDur * 1.4);
     }
 
-    const arp = chords[bar];
-    this.synthStringOstinato(ctx, t, arp[s % 4] * (s % 8 >= 4 ? 1.5 : 1), 0.026, stepDur * 0.92);
+    // Driving 8th-note boss string ostinato (lightweight & crisp)
+    if (s % 2 === 0) {
+      const arp = chords[bar];
+      this.synthStringOstinato(ctx, t, arp[(s / 2) % 4] * (s % 8 >= 4 ? 1.5 : 1), 0.036, stepDur * 1.35);
+    }
 
     if (s === 0) {
       this.synthChoirPad(ctx, t, chords[bar].slice(1, 4), isClimax ? 0.056 : 0.042, stepDur * 15.6);
@@ -370,8 +366,7 @@ class SoundEngine {
     if (hit) {
       const [freq, lenSteps] = hit;
       const dur = stepDur * lenSteps * 0.96;
-      this.synthEpicBrass(ctx, t, freq, 0.068, dur);
-      this.synthEpicBrass(ctx, t, freq * 0.5, 0.045, dur);
+      this.synthEpicBrass(ctx, t, freq, 0.074, dur, true);
     }
   }
 
@@ -383,102 +378,95 @@ class SoundEngine {
     const out = this.getMusicTarget(ctx);
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(950, t);
-    filter.frequency.linearRampToValueAtTime(1450, t + dur * 0.45);
-    filter.frequency.linearRampToValueAtTime(820, t + dur);
+    filter.frequency.setValueAtTime(980, t);
+    filter.frequency.linearRampToValueAtTime(1400, t + dur * 0.45);
+    filter.frequency.linearRampToValueAtTime(840, t + dur);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0008, t);
-    gain.gain.linearRampToValueAtTime(vol, t + 0.18);
-    gain.gain.setValueAtTime(vol * 0.9, t + dur * 0.72);
+    gain.gain.linearRampToValueAtTime(vol * 1.25, t + 0.16);
+    gain.gain.setValueAtTime(vol * 1.1, t + dur * 0.72);
     gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
 
     filter.connect(gain);
     gain.connect(out);
     if (this.reverbSend) gain.connect(this.reverbSend);
 
-    for (const f of freqs) {
-      for (const det of [-6, 6]) {
-        const osc = ctx.createOscillator();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(f, t);
-        osc.detune.setValueAtTime(det, t);
-        osc.connect(filter);
-        osc.start(t);
-        osc.stop(t + dur + 0.04);
-      }
-    }
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, t);
+      osc.detune.setValueAtTime(idx % 2 === 0 ? -5 : 5, t);
+      osc.connect(filter);
+      osc.start(t);
+      osc.stop(t + dur + 0.03);
+    });
   }
 
   private synthChoirPad(ctx: AudioContext, t: number, freqs: number[], vol: number, dur: number): void {
     const out = this.getMusicTarget(ctx);
-    const input = ctx.createGain();
-    input.gain.value = 1;
-
-    const f1 = ctx.createBiquadFilter();
-    f1.type = 'bandpass';
-    f1.frequency.value = 680;
-    f1.Q.value = 3.2;
-
-    const f2 = ctx.createBiquadFilter();
-    f2.type = 'bandpass';
-    f2.frequency.value = 1180;
-    f2.Q.value = 4.0;
+    const formant = ctx.createBiquadFilter();
+    formant.type = 'bandpass';
+    formant.frequency.value = 840;
+    formant.Q.value = 2.4;
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0008, t);
-    gain.gain.linearRampToValueAtTime(vol, t + 0.28);
-    gain.gain.setValueAtTime(vol * 0.92, t + dur * 0.74);
+    gain.gain.linearRampToValueAtTime(vol * 1.35, t + 0.24);
+    gain.gain.setValueAtTime(vol * 1.2, t + dur * 0.74);
     gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
 
-    input.connect(f1);
-    input.connect(f2);
-    f1.connect(gain);
-    f2.connect(gain);
+    formant.connect(gain);
     gain.connect(out);
     if (this.reverbSend) gain.connect(this.reverbSend);
 
-    for (const f of freqs) {
-      for (const det of [-8, 8]) {
-        const osc = ctx.createOscillator();
-        osc.type = 'sawtooth';
-        osc.frequency.setValueAtTime(f, t);
-        osc.detune.setValueAtTime(det, t);
-        osc.connect(input);
-        osc.start(t);
-        osc.stop(t + dur + 0.05);
-      }
-    }
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(f, t);
+      osc.detune.setValueAtTime(idx % 2 === 0 ? -7 : 7, t);
+      osc.connect(formant);
+      osc.start(t);
+      osc.stop(t + dur + 0.04);
+    });
   }
 
-  private synthEpicBrass(ctx: AudioContext, t: number, freq: number, vol: number, dur: number): void {
+  private synthEpicBrass(ctx: AudioContext, t: number, freq: number, vol: number, dur: number, withSubOctave = false): void {
     const out = this.getMusicTarget(ctx);
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.value = 1.6;
-    filter.frequency.setValueAtTime(480, t);
-    filter.frequency.exponentialRampToValueAtTime(Math.min(3400, freq * 5.2), t + 0.055);
-    filter.frequency.exponentialRampToValueAtTime(Math.max(700, freq * 2.1), t + dur);
+    filter.Q.value = 1.5;
+    filter.frequency.setValueAtTime(500, t);
+    filter.frequency.exponentialRampToValueAtTime(Math.min(3200, freq * 5.0), t + 0.05);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(720, freq * 2.1), t + dur);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0008, t);
-    gain.gain.linearRampToValueAtTime(vol, t + 0.032);
+    gain.gain.linearRampToValueAtTime(vol, t + 0.028);
     gain.gain.setValueAtTime(vol * 0.86, t + Math.max(0.05, dur * 0.72));
-    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur + 0.04);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t + dur + 0.035);
 
     filter.connect(gain);
     gain.connect(out);
     if (this.reverbSend) gain.connect(this.reverbSend);
     if (this.delaySend) gain.connect(this.delaySend);
 
-    for (const det of [-7, 0, 7]) {
+    for (const det of [-6, 6]) {
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(freq, t);
       osc.detune.setValueAtTime(det, t);
       osc.connect(filter);
       osc.start(t);
-      osc.stop(t + dur + 0.06);
+      osc.stop(t + dur + 0.05);
+    }
+    if (withSubOctave) {
+      const sub = ctx.createOscillator();
+      sub.type = 'triangle';
+      sub.frequency.setValueAtTime(freq * 0.5, t);
+      sub.connect(filter);
+      sub.start(t);
+      sub.stop(t + dur + 0.05);
     }
   }
 
@@ -486,27 +474,24 @@ class SoundEngine {
     const out = this.getMusicTarget(ctx);
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(2100, t);
-    filter.frequency.exponentialRampToValueAtTime(580, t + dur);
+    filter.frequency.setValueAtTime(2050, t);
+    filter.frequency.exponentialRampToValueAtTime(560, t + dur);
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0008, t);
-    gain.gain.linearRampToValueAtTime(vol, t + 0.012);
+    gain.gain.linearRampToValueAtTime(vol * 1.2, t + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.0008, t + dur);
 
     filter.connect(gain);
     gain.connect(out);
     if (this.reverbSend) gain.connect(this.reverbSend);
 
-    for (const det of [-5, 5]) {
-      const osc = ctx.createOscillator();
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(freq, t);
-      osc.detune.setValueAtTime(det, t);
-      osc.connect(filter);
-      osc.start(t);
-      osc.stop(t + dur + 0.02);
-    }
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(freq, t);
+    osc.connect(filter);
+    osc.start(t);
+    osc.stop(t + dur + 0.02);
   }
 
   private synthSubBass(ctx: AudioContext, t: number, freq: number, vol: number, dur: number): void {

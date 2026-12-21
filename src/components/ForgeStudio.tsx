@@ -147,6 +147,10 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
   }, [activeTab]);
 
   useEffect(() => {
+    setPreviewWeapon(brute.favoriteWeapon ?? brute.weapons[0] ?? null);
+  }, [brute.favoriteWeapon, brute.id]);
+
+  useEffect(() => {
     if (!feedbackToast) return;
     const id = setTimeout(() => setFeedbackToast(null), 2400);
     return () => clearTimeout(id);

@@ -173,6 +173,14 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   const weaponIdxRef = useRef(previewWeaponIdx);
   weaponIdxRef.current = previewWeaponIdx;
 
+  // Quand l'arme principale (favoriteWeapon) ou l'arsenal change (ex. montée de niveau, forge),
+  // affiche immédiatement la nouvelle arme équipée dans la Cellule sans recharger la page !
+  useEffect(() => {
+    setPreviewWeaponIdx(0);
+    weaponIdxRef.current = 0;
+    flexTimerRef.current = 0.42;
+  }, [brute.favoriteWeapon, brute.weapons.length, brute.id]);
+
   const effectiveStats = computeEffectiveStats(brute);
   const fullCombatStats = computeFullCombatStats(brute);
   const powerRating = computePowerRating(brute);
@@ -315,9 +323,16 @@ export const FighterCell: React.FC<FighterCellProps> = ({
       const groundY = Math.min(layout.screenGroundY, h - 66);
       const flexP = flexTimerRef.current > 0 ? Math.sin((flexTimerRef.current / 0.55) * Math.PI) : 0;
       const activeBrute = bruteRef.current;
+      const fav =
+        activeBrute.favoriteWeapon && activeBrute.weapons.includes(activeBrute.favoriteWeapon)
+          ? activeBrute.favoriteWeapon
+          : activeBrute.weapons[0] ?? null;
+      const orderedWeapons = fav
+        ? [fav, ...activeBrute.weapons.filter((w) => w !== fav)]
+        : activeBrute.weapons;
       const previewWeapon: WeaponId | null =
-        activeBrute.weapons.length > 0
-          ? activeBrute.weapons[weaponIdxRef.current % activeBrute.weapons.length]
+        orderedWeapons.length > 0
+          ? orderedWeapons[weaponIdxRef.current % orderedWeapons.length]
           : null;
 
       const stageScale = Math.min(w / 340, h / 255) * 1.04;
@@ -858,11 +873,24 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                       )}
                     </span>
                     <span
-                      className="text-[8.5px] font-extrabold leading-tight text-center truncate w-full"
+                      className="text-[9.5px] font-extrabold leading-none text-center whitespace-nowrap"
                       style={{ color: done ? '#86EFAC' : tier.glowHex }}
                     >
-                      {isDay7 ? 'SOLAIRE' : plan.bonusFureur > 0 ? `+${plan.bonusFureur} Fur.` : tier.shortName}
+                      {plan.rarity === 'legendaire'
+                        ? 'Or ★'
+                        : plan.rarity === 'epique'
+                        ? 'Violet'
+                        : plan.rarity === 'rare'
+                        ? 'Bleu'
+                        : plan.rarity === 'peu_commun'
+                        ? 'Vert'
+                        : 'Fer'}
                     </span>
+                    {plan.bonusFureur > 0 && !done && (
+                      <span className="font-mono-num text-[8.5px] font-extrabold leading-none text-[#FDBA74]">
+                        +{plan.bonusFureur}🔥
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -891,10 +919,23 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             {/* Bouton d'action ou compte à rebours jusqu'à demain */}
             <div className="mt-3">
               {dailyReady ? (
-                <Btn kind="gold" size="md" block onClick={onOpenDailyChest} data-testid="open-daily-chest-btn">
-                  <Gift className="w-4 h-4" />
-                  Réclamer Jour {displayStreakDay} · {CHEST_TIERS[todayPlan.rarity].shortName}
-                  {todayPlan.bonusFureur > 0 ? ` (+${todayPlan.bonusFureur} Fureur)` : todayPlan.bonusShards > 0 ? ` (+${todayPlan.bonusShards} Écl.)` : ''}
+                <Btn
+                  kind="gold"
+                  size="md"
+                  block
+                  onClick={onOpenDailyChest}
+                  data-testid="open-daily-chest-btn"
+                  className="h-auto min-h-[42px] py-2 flex-wrap text-center leading-snug"
+                >
+                  <Gift className="w-4 h-4 shrink-0" />
+                  <span>
+                    Réclamer Jour {displayStreakDay} · {CHEST_TIERS[todayPlan.rarity].shortName}
+                    {todayPlan.bonusFureur > 0
+                      ? ` (+${todayPlan.bonusFureur} Fureur)`
+                      : todayPlan.bonusShards > 0
+                      ? ` (+${todayPlan.bonusShards} Éclats)`
+                      : ''}
+                  </span>
                 </Btn>
               ) : (
                 <div

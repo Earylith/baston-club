@@ -1258,9 +1258,13 @@ export function applyLevelUpChoice(brute: Brute, choice: LevelUpChoice): Brute {
       [choice.weapon]: Math.max(MIN_WEAPON_QUALITY, Math.min(MAX_WEAPON_QUALITY, nextQ)),
     };
   }
-  // Une arme gagnée devient la favorite si elle frappe plus fort.
+  // Une arme choisie à la montée de niveau s'équipe immédiatement (sauf si elle est rouillée/émoussée et plus faible).
   let favoriteWeapon = brute.favoriteWeapon;
-  if (choice.weapon && weaponWorth({ weaponQuality }, choice.weapon) > weaponWorth({ weaponQuality }, favoriteWeapon)) {
+  if (
+    choice.weapon &&
+    ((choice.quality ?? 0) >= 0 ||
+      weaponWorth({ weaponQuality }, choice.weapon) > weaponWorth({ weaponQuality }, favoriteWeapon))
+  ) {
     favoriteWeapon = choice.weapon;
   }
   // Une pièce gagnée rejoint l'équipement ; elle se porte d'office si l'emplacement est libre.
