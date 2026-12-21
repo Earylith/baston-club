@@ -63,6 +63,8 @@ export interface FighterCombatState {
   sealBonuses: AggregatedChampionSeals;
   /** Phase 2 Enragée du Champion (se déclenche une fois par duel dès <= 50 % PV) */
   bossPhase2Triggered: boolean;
+  /** Dernière action choisie par l'IA (évite le spam de Garde/Feinte répétitif et frustrant) */
+  lastAutoAction?: 'strike' | 'heavy' | 'guard' | 'feint' | 'spell';
   hp: number;
   maxHp: number;
   manaShieldHp: number;
@@ -541,6 +543,8 @@ export class CombatSession {
   private rollIntent(side: Side): EnemyIntent {
     const r = this.getSide(side);
     const opp = this.getOpponent(side);
+    const hpRatio = r.hp / Math.max(1, r.maxHp);
+    const oppHpRatio = opp.hp / Math.max(1, opp.maxHp);
 
     // Jauge de Furie pleine : le coup part au prochain tour (annoncé, donc parable).
     if (r.rage >= 100) {
@@ -554,8 +558,9 @@ export class CombatSession {
     // Silence : ni spécial ni technique à son prochain tour.
     const silencedNext = r.silencedTurns > 0;
 
-    // Spécial de classe dès qu'il est chargé (encore plus prioritaire en posture Offensive).
-    const specialChance = r.stance === 'aggressive' ? 0.92 : r.stance === 'defensive' ? 0.62 : 0.72;
+    // 1) Spécial de classe : quasi-systématique sur une cible affaiblie ou exposée, sinon selon posture.
+    const baseSpecialChance = r.stance === 'aggressive' ? 0.94 : r.stance === 'defensive' ? 0.68 : 0.78;
+    const specialChance = oppHpRatio < 0.35 || opp.exposed ? 0.95 : baseSpecialChance;
     if (!silencedNext && r.classCharges >= r.combatClass.specialThreshold && this.rng() < specialChance) {
       return {
         kind: 'spell',
@@ -564,11 +569,13 @@ export class CombatSession {
       };
     }
 
-    const potionThreshold = r.stance === 'defensive' ? 0.68 : r.stance === 'aggressive' ? 0.32 : 0.48;
+    // 2) Soin d'urgence intelligent (jamais gâché si l'adversaire est à 1 coup du K.O.)
+    const potionThreshold = r.stance === 'defensive' ? 0.66 : r.stance === 'aggressive' ? 0.3 : 0.45;
     if (
       r.equippedSpells.includes('potion_tragique') &&
       !r.usedSkills.potion_tragique &&
-      r.hp < r.maxHp * potionThreshold
+      hpRatio < potionThreshold &&
+      oppHpRatio > 0.16
     ) {
       return {
         kind: 'spell',
@@ -578,12 +585,15 @@ export class CombatSession {
       };
     }
 
-    // En posture Défensive, lève souvent la Garde pour encaisser, contrer et remonter la Posture/Ressource.
+    // 3) Garde défensive intelligente — anti-frustration : jamais deux Gardes d'affilée !
+    const canGuardAgain = r.lastAutoAction !== 'guard' || r.posture < r.maxPosture * 0.25;
     if (
       r.stance === 'defensive' &&
       !r.guardActive &&
-      (r.hp < r.maxHp * 0.92 || r.posture < r.maxPosture * 0.75) &&
-      this.rng() < (r.combatClass.id === 'gladiateur' ? 0.54 : 0.44)
+      canGuardAgain &&
+      oppHpRatio > 0.2 &&
+      (hpRatio < 0.88 || r.posture < r.maxPosture * 0.7) &&
+      this.rng() < (r.combatClass.id === 'gladiateur' ? 0.5 : 0.4)
     ) {
       return {
         kind: 'guard',
@@ -592,6 +602,7 @@ export class CombatSession {
       };
     }
 
+    // 4) Sort ou technique situationnelle (synergies, finishers, survie)
     const picked = silencedNext ? null : this.pickSpell(r, opp);
     if (picked) {
       const spec = SPELL_SPECS[picked];
@@ -603,14 +614,58 @@ export class CombatSession {
       };
     }
 
-    const guardHpThreshold = r.stance === 'aggressive' ? 0.3 : 0.78;
+    // 5) Brise-Garde opportuniste contre un adversaire en Garde (punit la Garde !) ou à Posture fissurée !
+    if (r.heavyCooldown === 0 && (opp.guardActive || opp.posture <= 34)) {
+      const breakChance = opp.guardActive
+        ? r.stance === 'defensive'
+          ? 0.65
+          : 0.96
+        : r.stance === 'defensive'
+        ? 0.35
+        : 0.65;
+      if (this.rng() < breakChance) {
+        return {
+          kind: 'heavy',
+          label: 'Brise-Garde',
+          detail: 'Exploite la Garde — Parez ou Esquivez !',
+        };
+      }
+    }
+
+    // 6) Feinte agile (esquive + expose) : spectaculaire face à une grosse menace, jamais 2 fois de suite !
+    if (
+      r.feintCooldown === 0 &&
+      r.lastAutoAction !== 'feint' &&
+      !opp.exposed &&
+      !opp.guardActive &&
+      oppHpRatio > 0.3 &&
+      r.stance !== 'defensive' &&
+      (opp.rage >= 50 || opp.empowered || hpRatio < 0.65)
+    ) {
+      const feintChance =
+        r.combatClass.id === 'assassin'
+          ? 0.12
+          : r.combatClass.id === 'archer'
+          ? 0.08
+          : 0.04;
+      if (this.rng() < feintChance) {
+        return {
+          kind: 'strike',
+          label: 'Feinte',
+          detail: 'Feinte agile — prépare un coup critique !',
+        };
+      }
+    }
+
+    // 7) Garde tactique en cas de danger imminent (jamais en chaîne)
+    const guardHpThreshold = r.stance === 'aggressive' ? 0.26 : 0.72;
     const guardChance =
       r.stance === 'aggressive'
         ? 0.03
         : r.combatClass.id === 'gladiateur'
-        ? 0.32
-        : 0.18;
-    if (!r.guardActive && r.hp < r.maxHp * guardHpThreshold && this.rng() < guardChance) {
+        ? 0.25
+        : 0.16;
+    if (!r.guardActive && canGuardAgain && hpRatio < guardHpThreshold && oppHpRatio > 0.2 && this.rng() < guardChance) {
       return {
         kind: 'guard',
         label: 'Garde',
@@ -618,8 +673,16 @@ export class CombatSession {
       };
     }
 
-    const heavyChance = r.stance === 'aggressive' ? 0.58 : r.stance === 'defensive' ? 0.12 : 0.3;
-    if (r.heavyCooldown === 0 && (opp.guardActive || this.rng() < heavyChance)) {
+    // 8) Coup Lourd (encore plus fréquent sur cible exposée ou en posture Offensive)
+    const heavyChance =
+      opp.exposed
+        ? 0.68
+        : r.stance === 'aggressive'
+        ? 0.56
+        : r.stance === 'defensive'
+        ? 0.14
+        : 0.32;
+    if (r.heavyCooldown === 0 && this.rng() < heavyChance) {
       return {
         kind: 'heavy',
         label: 'Coup Lourd',
@@ -639,10 +702,11 @@ export class CombatSession {
    * la ressource permettra de payer une fois rendue celle du début de tour.
    */
   private pickSpell(r: FighterCombatState, opp: FighterCombatState): SkillId | null {
-    const castChance = r.resourceKind === 'mana' ? 0.92 : 0.7;
+    const castChance = r.resourceKind === 'mana' ? 0.92 : 0.72;
     const projected = Math.min(RESOURCE.max, r.resource + r.resourceRegen);
     const hp = r.hp / Math.max(1, r.maxHp);
     const oppHp = opp.hp / Math.max(1, opp.maxHp);
+    const killZone = oppHp < 0.26;
     const afflicted = r.burnTurns > 0 || r.poisonTurns > 0 || r.bleedTurns > 0 || r.frostTurns > 0;
     const options: { id: SkillId; w: number }[] = [];
     let total = 0;
@@ -656,47 +720,68 @@ export class CombatSession {
       let w: number;
       switch (spec.ai) {
         case 'heal':
-          w = hp < (r.stance === 'defensive' ? 0.75 : r.stance === 'aggressive' ? 0.35 : 0.55) ? 3 : 0;
-          if (r.stance === 'defensive') w *= 2.0;
-          else if (r.stance === 'aggressive') w *= 0.4;
+          w =
+            killZone && hp > 0.28
+              ? 0
+              : hp < (r.stance === 'defensive' ? 0.72 : r.stance === 'aggressive' ? 0.32 : 0.52)
+              ? hp < 0.35
+                ? 4.2
+                : 2.8
+              : 0;
+          if (r.stance === 'defensive') w *= 1.8;
+          else if (r.stance === 'aggressive') w *= 0.45;
           break;
         case 'shield':
-          w = (spec.barrier ? r.manaShieldHp > 0 : r.aegisActive) ? 0 : hp < 0.75 ? 1.6 : 0.7;
-          if (r.stance === 'defensive') w *= 2.2;
+          w =
+            killZone || (spec.barrier ? r.manaShieldHp > 0 : r.aegisActive)
+              ? 0
+              : hp < 0.45
+              ? 2.4
+              : hp < 0.75
+              ? 1.4
+              : 0.55;
+          if (r.stance === 'defensive') w *= 2.0;
           else if (r.stance === 'aggressive') w *= 0.35;
           break;
         case 'control':
-          w = opp.stunnedTurns > 0 || opp.nettedTurns > 0 || opp.unstoppableTurns > 0 ? 0 : 1.3;
-          if (r.stance === 'defensive') w *= 1.5;
+          // Anti-frustration & intelligence : ne gaspille jamais un contrôle sur une cible immunisée !
+          w =
+            opp.stunnedTurns > 0 || opp.nettedTurns > 0 || opp.unstoppableTurns > 0 || opp.stunImmunityTurns > 0
+              ? 0
+              : opp.rage >= 80
+              ? 1.9
+              : 1.25;
+          if (r.stance === 'defensive') w *= 1.4;
           break;
         case 'finisher':
-          w = oppHp < 0.45 ? 3 : 0.5;
-          if (r.stance === 'aggressive') w *= 1.8;
-          break;
-        case 'mark':
-          w = opp.markedTurns > 0 ? 0 : 1.5;
-          if (r.stance === 'aggressive') w *= 1.5;
-          break;
-        case 'buff':
-          w = r.empowered ? 0 : 0.9;
+          w = oppHp < 0.38 ? 4.2 : oppHp < 0.52 ? 2.1 : 0.45;
+          if (opp.exposed) w *= 1.45;
           if (r.stance === 'aggressive') w *= 1.6;
           break;
+        case 'mark':
+          w = killZone || opp.markedTurns > 0 ? 0 : 1.6;
+          if (r.stance === 'aggressive') w *= 1.4;
+          break;
+        case 'buff':
+          w = killZone || r.empowered ? 0 : 1.0;
+          if (r.stance === 'aggressive') w *= 1.5;
+          break;
         case 'cleanse':
-          w = afflicted ? 1.6 : hp < 0.5 ? 0.6 : 0;
-          if (r.stance === 'defensive') w *= 1.9;
+          w = killZone ? 0 : afflicted ? 1.8 : hp < 0.45 ? 0.65 : 0;
+          if (r.stance === 'defensive') w *= 1.8;
           break;
         case 'disarm':
-          w = opp.activeWeapon ? 1.1 : 0.2;
-          if (r.stance === 'defensive') w *= 1.6;
-          break;
-        case 'tempo':
-          // Un tour de plus se prend toujours ; une esquive sert quand le coup adverse menace.
-          w = (spec.initiative ?? 0) >= 200 ? 1.2 : opp.rage >= 80 || hp < 0.5 ? 1.1 : 0.35;
+          w = killZone ? 0.3 : opp.activeWeapon ? 1.15 : 0.15;
           if (r.stance === 'defensive') w *= 1.5;
           break;
+        case 'tempo':
+          w = (spec.initiative ?? 0) >= 200 ? 1.3 : opp.rage >= 80 || hp < 0.48 ? 1.2 : 0.35;
+          if (r.stance === 'defensive') w *= 1.45;
+          break;
         default:
-          w = 1 + spec.cost / 100;
-          if (r.stance === 'aggressive') w *= 1.7;
+          w = (killZone ? 1.8 : 1.0) + spec.cost / 100;
+          if (opp.exposed) w *= 1.25;
+          if (r.stance === 'aggressive') w *= 1.65;
           else if (r.stance === 'defensive') w *= 0.65;
       }
       if (w > 0) {
@@ -1623,16 +1708,58 @@ export class CombatSession {
     return emitted;
   }
 
+  private shouldAiGrabRelic(attacker: FighterCombatState, defender: FighterCombatState): boolean {
+    if (!this.activeRelic) return false;
+    const hpRatio = attacker.hp / Math.max(1, attacker.maxHp);
+    const oppHpRatio = defender.hp / Math.max(1, defender.maxHp);
+    // Ne rate jamais un K.O. imminent pour ramasser une relique !
+    if (oppHpRatio < 0.16) return false;
+    if (this.activeRelic.kind === 'vitality') {
+      if (hpRatio >= 0.85) return false;
+      return this.rng() < (hpRatio < 0.5 ? 0.62 : 0.32);
+    }
+    if (this.activeRelic.kind === 'rage') {
+      if (attacker.rage >= 95) return false;
+      return this.rng() < (attacker.rage >= 55 ? 0.6 : 0.35);
+    }
+    // sharpen
+    if (attacker.empowered) return false;
+    return this.rng() < 0.5;
+  }
+
+  private pickBestRemainingWeapon(attacker: FighterCombatState): WeaponId | null {
+    if (attacker.remainingWeapons.length === 0) return null;
+    let bestId = attacker.remainingWeapons[0];
+    let bestScore = -1;
+    for (const wId of attacker.remainingWeapons) {
+      const def = WEAPONS[wId];
+      if (!def) continue;
+      const tier = attacker.brute.weaponUpgrades?.[wId] ?? 0;
+      const score =
+        ((def.minDmg + def.maxDmg) / 2) *
+        (def.guaranteedDouble ? 1.5 : 1) *
+        (1 + tier * COMBAT_CAPS.weaponDamageBonusPerTier) *
+        getWeaponQualityMult(attacker.brute, wId);
+      if (score > bestScore) {
+        bestScore = score;
+        bestId = wId;
+      }
+    }
+    return bestId;
+  }
+
   private executeAutoTurn(attacker: FighterCombatState, defender: FighterCombatState): CombatEvent[] {
     const emitted: CombatEvent[] = [];
 
     // Jauge pleine : l'ordinateur déchaîne la Furie, comme le joueur peut le faire au bouton.
     if (attacker.rage >= 100) {
+      attacker.lastAutoAction = 'heavy';
       return this.unleashFurie(attacker.side, false);
     }
 
-    // AI opportunistically grabs an unclaimed Arena Relic
-    if (this.activeRelic && this.rng() < 0.35) {
+    // Prise de Relique d'Arène intelligente selon la situation réelle (jamais de soin gâché à 100 % PV !)
+    if (this.shouldAiGrabRelic(attacker, defender)) {
+      attacker.lastAutoAction = 'spell';
       return this.executeRelicPickup(attacker);
     }
 
@@ -1646,12 +1773,15 @@ export class CombatSession {
       !attacker.silencedNow &&
       attacker.classCharges >= attacker.combatClass.specialThreshold
     ) {
+      attacker.lastAutoAction = 'spell';
       return this.executeClassSpecial(attacker, defender);
     }
     if (intent.kind === 'spell' && intent.skillId && this.canCast(attacker, intent.skillId)) {
+      attacker.lastAutoAction = 'spell';
       return this.executeActiveSkill(attacker, defender, intent.skillId);
     }
     if (intent.kind === 'guard') {
+      attacker.lastAutoAction = 'guard';
       attacker.guardActive = true;
       this.addRage(attacker, 24);
       this.gainResource(attacker, RESOURCE[attacker.resourceKind].guard);
@@ -1677,17 +1807,22 @@ export class CombatSession {
       ];
     }
 
-    // Draw a weapon if unarmed
-    if (!attacker.activeWeapon && attacker.remainingWeapons.length > 0 && this.rng() < 0.72) {
-      const idx = Math.floor(this.rng() * attacker.remainingWeapons.length);
-      const drawn = attacker.remainingWeapons.splice(idx, 1)[0];
-      attacker.activeWeapon = drawn;
-      emitted.push(
+    // Feinte agile de l'IA (esquive accrue + expose pour un prochain coup critique spectaculaire)
+    if (intent.label === 'Feinte' && attacker.feintCooldown === 0) {
+      attacker.lastAutoAction = 'feint';
+      attacker.feintCooldown = 2;
+      attacker.evadeBoost = true;
+      this.grantRage(attacker, 16);
+      defender.exposed = true;
+      if (attacker.combatClass.id === 'assassin') {
+        this.addClassCharge(attacker, 1);
+      }
+      return [
         this.pushEvent({
           actor: attacker.side,
           target: defender.side,
-          type: 'draw_weapon',
-          weaponId: drawn,
+          type: 'feint',
+          weaponId: attacker.activeWeapon,
           damage: 0,
           isCrit: false,
           isDodged: false,
@@ -1696,13 +1831,40 @@ export class CombatSession {
           isDisarm: false,
           comboIndex: 1,
           comboTotal: 1,
-          message: `${attacker.brute.name} dégaine : ${WEAPONS[drawn].name} !`,
-        })
-      );
+          message: `FEINTE ! ${attacker.brute.name} feinte et EXPOSE ${defender.brute.name} (prochain coup CRITIQUE) !`,
+        }),
+      ];
+    }
+
+    // Si désarmé, dégaine immédiatement sa MEILLEURE arme restante !
+    if (!attacker.activeWeapon && attacker.remainingWeapons.length > 0 && this.rng() < 0.92) {
+      const drawn = this.pickBestRemainingWeapon(attacker);
+      if (drawn) {
+        attacker.remainingWeapons = attacker.remainingWeapons.filter((w) => w !== drawn);
+        attacker.activeWeapon = drawn;
+        emitted.push(
+          this.pushEvent({
+            actor: attacker.side,
+            target: defender.side,
+            type: 'draw_weapon',
+            weaponId: drawn,
+            damage: 0,
+            isCrit: false,
+            isDodged: false,
+            isBlocked: false,
+            isCounter: false,
+            isDisarm: false,
+            comboIndex: 1,
+            comboTotal: 1,
+            message: `${attacker.brute.name} dégaine : ${WEAPONS[drawn].name} !`,
+          })
+        );
+      }
     }
 
     const useHeavy = intent.kind === 'heavy' && attacker.heavyCooldown === 0;
     if (useHeavy) attacker.heavyCooldown = 2;
+    attacker.lastAutoAction = useHeavy ? 'heavy' : 'strike';
 
     emitted.push(...this.executeAttackSequence(attacker, defender, useHeavy));
     return emitted;

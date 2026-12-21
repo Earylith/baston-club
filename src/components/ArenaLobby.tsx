@@ -561,16 +561,21 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
       {/* En-tête Panthéon PvE & Sceaux Permanents actifs */}
       <div className="rounded-xl border border-[#E8B54A]/55 bg-gradient-to-br from-[#2B1D12] via-[#221710] to-[#1A120D] p-3.5 space-y-2.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <Crown className="w-5 h-5 text-[#FACC15] shrink-0" />
-            <div>
+          <div className="flex items-start gap-2.5">
+            <Crown className="w-5 h-5 text-[#FACC15] shrink-0 mt-0.5" />
+            <div className="space-y-1">
               <h2 className="font-display text-sm sm:text-base font-extrabold text-[#FAF1E2] leading-tight">
                 Panthéon des Champions · Défis PvE d’Élite
               </h2>
-              <p className="text-[11px] text-[#C8B092] leading-snug mt-0.5">
-                Plus durs que les rivaux, dotés d’une <strong className="text-[#FDBA74]">Phase 2 Enragée à 50 % PV</strong>. Ils offrent des récompenses exclusives introuvables en PvP :{' '}
-                <strong className="text-[#FEF08A]">Sceaux passifs permanents</strong>, gros packs d’Éclats, Coffres garantis et <strong className="text-[#C084FC]">Mode Héroïque ★</strong> !
+              <p className="text-[11px] sm:text-xs text-[#D6C2A5] leading-relaxed">
+                Les Champions sont de vrais boss PvE plus coriaces que les rivaux, chacun doté d’une{' '}
+                <strong className="text-[#FDBA74]">Phase 2 Enragée à 50 % PV</strong>.
               </p>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#C8B092]">
+                <span>🏅 <strong className="text-[#FEF08A]">Sceaux permanents</strong> (actifs même en PvP)</span>
+                <span>💎 <strong className="text-[#7DD3FC]">Gros packs d’Éclats & Coffres</strong></span>
+                <span>★ <strong className="text-[#E9D5FF]">Mode Héroïque</strong> (scale à votre Niv. +2)</span>
+              </div>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0 font-mono-num text-xs font-extrabold">
@@ -735,13 +740,19 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                 </div>
               </div>
 
-              {/* Mécanique Phase 2 Enragée */}
+              {/* Histoire, Mécanique Phase 2 Enragée & Conseil tactique */}
               {profile && (
-                <div className="rounded-lg bg-[#16100C] border border-[#35261B] px-2.5 py-1.5 flex items-start gap-2 text-[11px]">
-                  <Flame className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: accent }} />
-                  <p className="text-[#D6C2A5] leading-snug">
-                    <strong className="text-[#FDBA74]">Phase 2 (≤ 50 % PV) · {profile.phase2Name} :</strong>{' '}
-                    {profile.phase2Desc}
+                <div className="rounded-lg bg-[#16100C] border border-[#35261B] px-2.5 py-2 space-y-1.5 text-[11px]">
+                  <p className="text-[#C8B092] italic leading-snug">{profile.lore}</p>
+                  <div className="flex items-start gap-1.5">
+                    <Flame className="w-3.5 h-3.5 shrink-0 mt-0.5" style={{ color: accent }} />
+                    <p className="text-[#E6D5BE] leading-snug">
+                      <strong className="text-[#FDBA74]">Phase 2 (≤ 50 % PV) · {profile.phase2Name} :</strong>{' '}
+                      {profile.phase2Desc}
+                    </p>
+                  </div>
+                  <p className="text-[#A8957D] leading-snug">
+                    <strong className="text-[#7DD3FC]">💡 Conseil :</strong> {profile.strategyTip}
                   </p>
                 </div>
               )}

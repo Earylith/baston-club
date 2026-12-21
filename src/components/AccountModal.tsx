@@ -29,10 +29,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-2xl border-2 border-[#4A3525] bg-[#1E1510] text-[#FAF1E2] shadow-2xl overflow-hidden"
+        className="w-full max-w-md max-h-[90dvh] rounded-2xl border-2 border-[#4A3525] bg-[#1E1510] text-[#FAF1E2] shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-2 border-b border-[#33261D] bg-[#16100C] px-4 py-3">
+        <div className="shrink-0 flex items-center justify-between gap-2 border-b border-[#33261D] bg-[#16100C] px-4 py-3">
           <div className="flex items-center gap-2">
             <UserCheck className="w-5 h-5 text-[#4ADE80]" />
             <h2 className="font-display text-lg font-extrabold text-[#FAF1E2]">
@@ -49,7 +49,7 @@ export const AccountModal: React.FC<AccountModalProps> = ({
           </button>
         </div>
 
-        <div className="p-4 space-y-3.5">
+        <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3.5">
           <div className="rounded-xl border border-[#33261D] bg-[#16100C] p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-[#9A8670]">Pseudo du compte</span>

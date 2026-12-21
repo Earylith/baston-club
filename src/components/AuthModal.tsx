@@ -90,9 +90,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       aria-modal="true"
       aria-labelledby="auth-modal-title"
       data-testid="auth-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/80 p-3 sm:p-4 overflow-y-auto"
     >
-      <div className="parchment-panel w-full max-w-md rounded-2xl p-5 sm:p-6 space-y-4 my-auto">
+      <div className="parchment-panel w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4 my-auto">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#B9321A]">

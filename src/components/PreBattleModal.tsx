@@ -3,6 +3,7 @@ import { Check, Dices, Sparkles, Swords, X } from 'lucide-react';
 import { computePowerRating, getBruteCombatClass } from '../game/balance';
 import { getEquippedActiveSpells, MAX_EQUIPPED_SPELLS } from '../game/bruteGenerator';
 import { ARENAS, PETS, SKILLS, WEAPONS } from '../game/catalog';
+import { getChampionProfile } from '../game/champions';
 import { soundEngine } from '../game/soundEngine';
 import { describeSpell, getSpellSpec, RESOURCE_META, resourceKindOf } from '../game/spells';
 import { ArenaId, Brute, PetId, SkillId, WeaponId } from '../game/types';
@@ -124,8 +125,24 @@ export const PreBattleModal: React.FC<PreBattleModalProps> = ({
           </button>
         </div>
 
-        {/* Body : Choix Arme + 4 Sorts + Compagnon */}
+        {/* Body : Briefing Boss (si Champion) + Choix Arme + 4 Sorts + Compagnon */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
+          {opponent.bossId && (() => {
+            const bossProfile = getChampionProfile(opponent.bossId);
+            if (!bossProfile) return null;
+            return (
+              <div className="rounded-xl border border-[#F59E0B]/55 bg-[#261910] px-3 py-2.5 space-y-1 text-xs">
+                <p className="font-display font-extrabold text-[#FACC15]">
+                  ⚡ {opponent.bossHeroic ? 'Champion Héroïque ★' : 'Champion PvE'} · Phase 2 : {bossProfile.phase2Name}
+                </p>
+                <p className="text-[#E6D5BE] leading-snug">{bossProfile.phase2Desc}</p>
+                <p className="text-[11px] text-[#7DD3FC] leading-snug">
+                  <strong>💡 Conseil :</strong> {bossProfile.strategyTip}
+                </p>
+              </div>
+            );
+          })()}
+
           {/* 1. Arme de départ */}
           <section className="space-y-2">
             <div className="flex items-baseline justify-between gap-2">

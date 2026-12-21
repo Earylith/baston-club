@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Award, Gift, Music, Play, RefreshCw, RotateCcw, Sparkles, Swords, Trophy, Volume2, VolumeX, Zap } from 'lucide-react';
+import { Award, Gift, Music, Play, RefreshCw, RotateCcw, Sparkles, Swords, Trophy, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import { GEAR, PETS, SKILLS, WEAPONS } from '../game/catalog';
 import { getBruteCombatClass, getItemMinLevel, MAX_LEVEL, RARITY_META } from '../game/balance';
 import {
@@ -48,9 +48,9 @@ export const PauseModal: React.FC<PauseModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="pause-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-3 sm:p-4"
     >
-      <div className="parchment-panel w-full max-w-sm rounded-2xl p-6 text-center space-y-5">
+      <div className="parchment-panel w-full max-w-sm max-h-[92dvh] overflow-y-auto rounded-2xl p-5 sm:p-6 text-center space-y-5">
         <div>
           <h2 id="pause-title" className="font-display text-2xl font-extrabold text-[#1E130D]">
             Combat en Pause
@@ -151,201 +151,215 @@ export const ResultModal: React.FC<ResultModalProps> = ({
       role="dialog"
       aria-modal="true"
       aria-labelledby="result-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-2.5 sm:p-4"
     >
-      <div className="parchment-panel w-full max-w-md rounded-2xl p-6 space-y-5">
-        <div className="text-center">
-          <div
-            className={`mx-auto w-14 h-14 rounded-2xl border border-[#1E130D] flex items-center justify-center mb-3 ${
-              won ? 'bg-[#E6A229] text-[#1E130D]' : 'bg-[#3D2E26] text-[#F4E8D1]'
-            }`}
-          >
-            {won ? <Trophy className="w-7 h-7" /> : <Award className="w-7 h-7" />}
-          </div>
-          <h2 id="result-title" className="font-display text-3xl font-extrabold text-[#1E130D]">
-            {won ? 'Victoire !' : 'Défaite'}
-          </h2>
-          <p className="text-sm font-medium text-[#5E4736] mt-1">
-            {won
-              ? `${player.name} domine ${opponent.name} en ${summary.totalTurns} tours.`
-              : `${opponent.name} l’emporte cette fois-ci.`}
-          </p>
-        </div>
-
-        {/* 4 Clean Tabular Stat Tiles (2x2 on small phones, 4 cols on sm+) */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-          <div className="rounded-xl bg-[#EAD8B7] border border-[#2A1C14]/30 py-2.5 px-1.5">
-            <p className="text-[11px] font-bold text-[#6E5440]">Dégâts</p>
-            <p className="font-mono-num text-lg font-extrabold text-[#1E130D] mt-0.5">
-              {summary.playerDamageDealt}
-            </p>
-          </div>
-          <div className="rounded-xl bg-[#EAD8B7] border border-[#2A1C14]/30 py-2.5 px-1.5">
-            <p className="text-[11px] font-bold text-[#6E5440]">Critiques</p>
-            <p className="font-mono-num text-lg font-extrabold text-[#B9321A] mt-0.5">
-              {summary.playerCrits}
-            </p>
-          </div>
-          <div className="rounded-xl bg-[#EAD8B7] border border-[#2A1C14]/30 py-2.5 px-1.5">
-            <p className="text-[11px] font-bold text-[#6E5440]">XP</p>
-            <p className="font-mono-num text-lg font-extrabold text-[#15803D] mt-0.5">
-              +{summary.xpEarned}
-            </p>
-          </div>
-          <div className="rounded-xl bg-[#EAD8B7] border border-[#2A1C14]/30 py-2.5 px-1.5">
-            <p className="text-[11px] font-bold text-[#6E5440]">Or</p>
-            <p className="font-mono-num text-lg font-extrabold text-[#B45309] mt-0.5">
-              +{summary.goldEarned}
-            </p>
-          </div>
-        </div>
-
-        {/* Détail tactique & Éclats d'Acier gagnés */}
-        <div
-          data-testid="result-tactical-breakdown"
-          className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold text-[#4A3525]"
+      <div className="parchment-panel relative w-full max-w-md max-h-[92dvh] rounded-2xl flex flex-col overflow-hidden">
+        {/* Bouton fermer toujours visible en haut à droite */}
+        <button
+          type="button"
+          onClick={onBackToArena}
+          aria-label="Fermer et retourner à l'arène"
+          data-testid="result-close-btn"
+          className="absolute right-3 top-3 z-10 h-9 w-9 rounded-xl bg-[#EAD8B7]/90 hover:bg-[#DFC69B] border border-[#2A1C14]/30 text-[#241811] flex items-center justify-center cursor-pointer"
         >
-          <span className="rounded-lg bg-[#EAD8B7]/80 border border-[#2A1C14]/20 px-2 py-1 font-mono-num">
-            Subis : {summary.opponentDamageDealt}
-          </span>
-          <span className="rounded-lg bg-[#EAD8B7]/80 border border-[#2A1C14]/20 px-2 py-1 font-mono-num">
-            Esquives : {summary.playerDodges}
-          </span>
-          {(summary.playerPerfectParries ?? 0) > 0 && (
-            <span className="rounded-lg bg-[#FEF08A]/70 border border-[#B45309]/40 px-2 py-1 font-mono-num text-[#7C2D12]">
-              Parades parfaites : {summary.playerPerfectParries}
-            </span>
-          )}
-          {(summary.playerPostureBreaks ?? 0) > 0 && (
-            <span className="rounded-lg bg-[#FECACA]/70 border border-[#B91C1C]/30 px-2 py-1 font-mono-num text-[#991B1B]">
-              Postures brisées : {summary.playerPostureBreaks}
-            </span>
-          )}
-          {won && (summary.bossShardsWon ? summary.bossShardsWon > 0 : (summary.levelGapMult ?? 1) > 0) && (
-            <span className="rounded-lg bg-[#DBEAFE] border border-[#2563EB]/30 px-2 py-1 font-mono-num text-[#1D4ED8]">
-              +{summary.bossShardsWon ?? (opponent.bossId ? 18 : 5)} Éclats d’Acier
-            </span>
-          )}
-          {summary.eloDelta !== undefined && (
-            <span
-              data-testid="result-elo-delta"
-              className={`rounded-lg border px-2 py-1 font-mono-num ${
-                summary.eloDelta >= 0
-                  ? 'bg-[#DCFCE7] border-[#15803D]/30 text-[#15803D]'
-                  : 'bg-[#FEE2E2] border-[#B91C1C]/30 text-[#B91C1C]'
+          <X className="w-4 h-4" />
+        </button>
+
+        {/* Corps scrollable sur mobile */}
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-6 pt-5 pb-4 space-y-4">
+          <div className="text-center pr-6 sm:pr-0">
+            <div
+              className={`mx-auto w-12 h-12 sm:w-14 sm:h-14 rounded-2xl border border-[#1E130D] flex items-center justify-center mb-2.5 ${
+                won ? 'bg-[#E6A229] text-[#1E130D]' : 'bg-[#3D2E26] text-[#F4E8D1]'
               }`}
             >
-              {summary.eloDelta >= 0 ? `+${summary.eloDelta}` : summary.eloDelta} ELO
-            </span>
-          )}
-        </div>
-
-        {summary.streakBonusGold && summary.streakBonusGold > 0 ? (
-          <p className="text-center text-xs font-extrabold text-[#15803D] font-mono-num">
-            Dont +{summary.streakBonusGold} Or de Bonus de Série !
-          </p>
-        ) : null}
-
-        {gapNote && (
-          <p data-testid="result-gap" className="text-center text-xs font-semibold text-[#6E5440]">{gapNote}</p>
-        )}
-
-        {masteryGain > 0 && (
-          <div data-testid="result-mastery">
-            <div className="flex items-center justify-between text-xs font-bold text-[#4A3525] mb-1">
-              <span>
-                Maîtrise · Rang {mastery.rank}
-                {masteryRankUp && <span className="ml-1.5 text-[#15803D]">Nouveau rang !</span>}
-              </span>
-              <span className="font-mono-num">
-                +{masteryGain} XP{mastery.isMax ? ' · rang maximal' : ` · ${mastery.xp} / ${mastery.nextThreshold}`}
-              </span>
+              {won ? <Trophy className="w-6 h-6 sm:w-7 sm:h-7" /> : <Award className="w-6 h-6 sm:w-7 sm:h-7" />}
             </div>
-            <div className="h-2 w-full rounded-full bg-[#DFC9A1] border border-[#2A1C14]/40 overflow-hidden">
-              <div className="h-full bg-[#7C2D12] transition-all duration-500" style={{ width: `${mastery.pct}%` }} />
-            </div>
-          </div>
-        )}
-
-        {/* Boss PvE Exclusive Victory Callout (Sceau Permanent + Coffre + Fureur + Arme) */}
-        {(summary.bossSealLabel || summary.bossLootLabel || summary.bossChestRarity) && (
-          <div className="rounded-xl bg-[#241A15] border-2 border-[#E6A229] px-3.5 py-3 text-center space-y-1.5">
-            <p className="text-[11px] font-extrabold text-[#FACC15] tracking-wide uppercase">
-              {summary.bossHeroic ? '★ Triomphe Héroïque · Récompenses PvE ★' : '👑 Triomphe sur le Champion · Butin PvE'}
+            <h2 id="result-title" className="font-display text-2xl sm:text-3xl font-extrabold text-[#1E130D]">
+              {won ? 'Victoire !' : 'Défaite'}
+            </h2>
+            <p className="text-xs sm:text-sm font-medium text-[#5E4736] mt-1">
+              {won
+                ? `${player.name} domine ${opponent.name} en ${summary.totalTurns} tours.`
+                : `${opponent.name} l’emporte cette fois-ci.`}
             </p>
-            {summary.bossSealLabel && (
-              <p className="font-display text-xs sm:text-sm font-extrabold text-[#4ADE80]">
-                🏅 {summary.bossSealLabel}
+          </div>
+
+          {/* 4 Clean Tabular Stat Tiles (2x2 on small phones, 4 cols on sm+) */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
+            <div className="rounded-xl bg-[#EAD8B7] border border-[#2A1C14]/30 py-2 px-1.5">
+              <p className="text-[11px] font-bold text-[#6E5440]">Dégâts</p>
+              <p className="font-mono-num text-base sm:text-lg font-extrabold text-[#1E130D] mt-0.5">
+                {summary.playerDamageDealt}
               </p>
-            )}
-            {summary.bossLootLabel && (
-              <p className="font-display text-sm font-extrabold text-[#FAF1E2]">
-                ⚔️ {summary.bossLootLabel}
+            </div>
+            <div className="rounded-xl bg-[#EAD8B7] border border-[#2A1C14]/30 py-2 px-1.5">
+              <p className="text-[11px] font-bold text-[#6E5440]">Critiques</p>
+              <p className="font-mono-num text-base sm:text-lg font-extrabold text-[#B9321A] mt-0.5">
+                {summary.playerCrits}
               </p>
-            )}
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-0.5 text-[11px] font-mono-num font-bold">
-              {summary.bossChestRarity && (
-                <span
-                  className="rounded-md border px-2 py-0.5"
-                  style={{
-                    borderColor: `${CHEST_TIERS[summary.bossChestRarity].hex}88`,
-                    color: CHEST_TIERS[summary.bossChestRarity].glowHex,
-                  }}
-                >
-                  🎁 {CHEST_TIERS[summary.bossChestRarity].name} ajouté en réserve
-                </span>
-              )}
-              {summary.bossFureurWon && summary.bossFureurWon > 0 ? (
-                <span className="rounded-md bg-[#F97316]/20 border border-[#F97316]/50 px-2 py-0.5 text-[#FDBA74]">
-                  🔥 +{summary.bossFureurWon} Fureur offerte
-                </span>
-              ) : null}
+            </div>
+            <div className="rounded-xl bg-[#EAD8B7] border border-[#2A1C14]/30 py-2 px-1.5">
+              <p className="text-[11px] font-bold text-[#6E5440]">XP</p>
+              <p className="font-mono-num text-base sm:text-lg font-extrabold text-[#15803D] mt-0.5">
+                +{summary.xpEarned}
+              </p>
+            </div>
+            <div className="rounded-xl bg-[#EAD8B7] border border-[#2A1C14]/30 py-2 px-1.5">
+              <p className="text-[11px] font-bold text-[#6E5440]">Or</p>
+              <p className="font-mono-num text-base sm:text-lg font-extrabold text-[#B45309] mt-0.5">
+                +{summary.goldEarned}
+              </p>
             </div>
           </div>
-        )}
 
-        {/* XP Progress Bar */}
-        <div>
-          <div className="flex items-center justify-between text-xs font-bold text-[#4A3525] mb-1">
-            <span>Niveau {player.level} / {MAX_LEVEL}</span>
-            <span className="font-mono-num">
-              {isMaxLevel ? 'NIVEAU MAX' : `${player.xp} / ${xpNeeded} XP`}
+          {/* Détail tactique & Éclats d'Acier gagnés */}
+          <div
+            data-testid="result-tactical-breakdown"
+            className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold text-[#4A3525]"
+          >
+            <span className="rounded-lg bg-[#EAD8B7]/80 border border-[#2A1C14]/20 px-2 py-1 font-mono-num">
+              Subis : {summary.opponentDamageDealt}
             </span>
+            <span className="rounded-lg bg-[#EAD8B7]/80 border border-[#2A1C14]/20 px-2 py-1 font-mono-num">
+              Esquives : {summary.playerDodges}
+            </span>
+            {(summary.playerPerfectParries ?? 0) > 0 && (
+              <span className="rounded-lg bg-[#FEF08A]/70 border border-[#B45309]/40 px-2 py-1 font-mono-num text-[#7C2D12]">
+                Parades parfaites : {summary.playerPerfectParries}
+              </span>
+            )}
+            {(summary.playerPostureBreaks ?? 0) > 0 && (
+              <span className="rounded-lg bg-[#FECACA]/70 border border-[#B91C1C]/30 px-2 py-1 font-mono-num text-[#991B1B]">
+                Postures brisées : {summary.playerPostureBreaks}
+              </span>
+            )}
+            {won && (summary.bossShardsWon ? summary.bossShardsWon > 0 : (summary.levelGapMult ?? 1) > 0) && (
+              <span className="rounded-lg bg-[#DBEAFE] border border-[#2563EB]/30 px-2 py-1 font-mono-num text-[#1D4ED8]">
+                +{summary.bossShardsWon ?? (opponent.bossId ? 18 : 5)} Éclats d’Acier
+              </span>
+            )}
+            {summary.eloDelta !== undefined && (
+              <span
+                data-testid="result-elo-delta"
+                className={`rounded-lg border px-2 py-1 font-mono-num ${
+                  summary.eloDelta >= 0
+                    ? 'bg-[#DCFCE7] border-[#15803D]/30 text-[#15803D]'
+                    : 'bg-[#FEE2E2] border-[#B91C1C]/30 text-[#B91C1C]'
+                }`}
+              >
+                {summary.eloDelta >= 0 ? `+${summary.eloDelta}` : summary.eloDelta} ELO
+              </span>
+            )}
           </div>
-          <div className="h-3 w-full rounded-full bg-[#DFC9A1] border border-[#2A1C14]/40 overflow-hidden">
-            <div
-              className="h-full bg-[#E6A229] transition-all duration-500"
-              style={{
-                width: `${isMaxLevel ? 100 : Math.min(100, Math.round((player.xp / Math.max(1, xpNeeded)) * 100))}%`,
-              }}
-            />
+
+          {summary.streakBonusGold && summary.streakBonusGold > 0 ? (
+            <p className="text-center text-xs font-extrabold text-[#15803D] font-mono-num">
+              Dont +{summary.streakBonusGold} Or de Bonus de Série !
+            </p>
+          ) : null}
+
+          {gapNote && (
+            <p data-testid="result-gap" className="text-center text-xs font-semibold text-[#6E5440]">{gapNote}</p>
+          )}
+
+          {masteryGain > 0 && (
+            <div data-testid="result-mastery">
+              <div className="flex items-center justify-between text-xs font-bold text-[#4A3525] mb-1">
+                <span>
+                  Maîtrise · Rang {mastery.rank}
+                  {masteryRankUp && <span className="ml-1.5 text-[#15803D]">Nouveau rang !</span>}
+                </span>
+                <span className="font-mono-num">
+                  +{masteryGain} XP{mastery.isMax ? ' · rang maximal' : ` · ${mastery.xp} / ${mastery.nextThreshold}`}
+                </span>
+              </div>
+              <div className="h-2 w-full rounded-full bg-[#DFC9A1] border border-[#2A1C14]/40 overflow-hidden">
+                <div className="h-full bg-[#7C2D12] transition-all duration-500" style={{ width: `${mastery.pct}%` }} />
+              </div>
+            </div>
+          )}
+
+          {/* Boss PvE Exclusive Victory Callout (Sceau Permanent + Coffre + Fureur + Arme) */}
+          {(summary.bossSealLabel || summary.bossLootLabel || summary.bossChestRarity) && (
+            <div className="rounded-xl bg-[#241A15] border-2 border-[#E6A229] px-3.5 py-2.5 text-center space-y-1.5">
+              <p className="text-[11px] font-extrabold text-[#FACC15] tracking-wide uppercase">
+                {summary.bossHeroic ? '★ Triomphe Héroïque · Récompenses PvE ★' : '👑 Triomphe sur le Champion · Butin PvE'}
+              </p>
+              {summary.bossSealLabel && (
+                <p className="font-display text-xs sm:text-sm font-extrabold text-[#4ADE80]">
+                  🏅 {summary.bossSealLabel}
+                </p>
+              )}
+              {summary.bossLootLabel && (
+                <p className="font-display text-xs sm:text-sm font-extrabold text-[#FAF1E2]">
+                  ⚔️ {summary.bossLootLabel}
+                </p>
+              )}
+              <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5 text-[11px] font-mono-num font-bold">
+                {summary.bossChestRarity && (
+                  <span
+                    className="rounded-md border px-2 py-0.5"
+                    style={{
+                      borderColor: `${CHEST_TIERS[summary.bossChestRarity].hex}88`,
+                      color: CHEST_TIERS[summary.bossChestRarity].glowHex,
+                    }}
+                  >
+                    🎁 {CHEST_TIERS[summary.bossChestRarity].name} ajouté en réserve
+                  </span>
+                )}
+                {summary.bossFureurWon && summary.bossFureurWon > 0 ? (
+                  <span className="rounded-md bg-[#F97316]/20 border border-[#F97316]/50 px-2 py-0.5 text-[#FDBA74]">
+                    🔥 +{summary.bossFureurWon} Fureur offerte
+                  </span>
+                ) : null}
+              </div>
+            </div>
+          )}
+
+          {/* XP Progress Bar */}
+          <div>
+            <div className="flex items-center justify-between text-xs font-bold text-[#4A3525] mb-1">
+              <span>Niveau {player.level} / {MAX_LEVEL}</span>
+              <span className="font-mono-num">
+                {isMaxLevel ? 'NIVEAU MAX' : `${player.xp} / ${xpNeeded} XP`}
+              </span>
+            </div>
+            <div className="h-3 w-full rounded-full bg-[#DFC9A1] border border-[#2A1C14]/40 overflow-hidden">
+              <div
+                className="h-full bg-[#E6A229] transition-all duration-500"
+                style={{
+                  width: `${isMaxLevel ? 100 : Math.min(100, Math.round((player.xp / Math.max(1, xpNeeded)) * 100))}%`,
+                }}
+              />
+            </div>
           </div>
         </div>
 
-        {/* CTAs */}
-        <div className="flex flex-col gap-2.5">
+        {/* Pied de modale fixe : boutons TOUJOURS accessibles sur mobile ! */}
+        <div className="shrink-0 border-t border-[#2A1C14]/20 bg-[#F0DFC0]/95 px-4 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col gap-2">
           {canLevelUp && (
             <button
               type="button"
               onClick={onOpenLevelUp}
-              className="comic-btn min-h-[50px] w-full rounded-xl bg-[#E6A229] hover:bg-[#F3B43D] text-[#1E130D] font-display text-base font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+              className="comic-btn min-h-[46px] w-full rounded-xl bg-[#E6A229] hover:bg-[#F3B43D] text-[#1E130D] font-display text-sm sm:text-base font-extrabold flex items-center justify-center gap-2 cursor-pointer"
             >
-              <Sparkles className="w-5 h-5" />
+              <Sparkles className="w-5 h-5 shrink-0" />
               <span>
                 {requiresAccountToLevelUp
-                  ? `Créer un compte pour passer Niveau ${player.level + 1}`
+                  ? `Créer un compte (Niv. ${player.level + 1})`
                   : `Monter au Niveau ${player.level + 1} !`}
               </span>
             </button>
           )}
-          <div className="grid grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-2 gap-2">
             <button
               type="button"
               data-start="true"
               disabled={!canRematch}
               onClick={onRematch}
               title={rematchLock.locked ? rematchLock.reason : undefined}
-              className={`min-h-[48px] rounded-xl font-display text-sm font-extrabold flex items-center justify-center gap-1.5 px-2 ${
+              className={`min-h-[46px] rounded-xl font-display text-sm font-extrabold flex items-center justify-center gap-1.5 px-2 ${
                 canRematch
                   ? 'comic-btn bg-[#D94126] hover:bg-[#E84E32] text-[#FFF8EE] cursor-pointer'
                   : 'bg-[#D7C3A1] text-[#6E5440] border border-[#2A1C14]/25 cursor-not-allowed'
@@ -363,9 +377,9 @@ export const ResultModal: React.FC<ResultModalProps> = ({
             <button
               type="button"
               onClick={onBackToArena}
-              className="comic-btn min-h-[48px] rounded-xl bg-[#E8D2AC] hover:bg-[#F0DEC0] text-[#241811] font-display text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+              className="comic-btn min-h-[46px] rounded-xl bg-[#E8D2AC] hover:bg-[#F0DEC0] text-[#241811] font-display text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              <Swords className="w-4 h-4" />
+              <Swords className="w-4 h-4 shrink-0" />
               <span>Arène</span>
             </button>
           </div>
@@ -613,7 +627,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, ch
       role="dialog"
       aria-modal="true"
       aria-labelledby="levelup-title"
-      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/80 p-3 sm:p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/80 p-2.5 sm:p-4 pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto"
     >
       <div className="parchment-panel w-full max-w-2xl rounded-2xl p-4 sm:p-6 space-y-4 my-auto">
         <div className="text-center">

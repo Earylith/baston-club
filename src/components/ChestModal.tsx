@@ -630,7 +630,7 @@ export const ChestModal: React.FC<ChestModalProps> = ({
       aria-modal="true"
       aria-label={title}
       data-testid="chest-modal"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/88 backdrop-blur-[2px] px-3 py-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/88 backdrop-blur-[2px] px-2.5 sm:px-3 py-3 sm:py-4 overflow-y-auto"
     >
       <motion.div
         key={`modal-shake-${shakeSeq}`}
@@ -641,7 +641,7 @@ export const ChestModal: React.FC<ChestModalProps> = ({
             ? { type: 'spring', stiffness: 320, damping: 24 }
             : { duration: shakePower === 'heavy' ? 0.36 : 0.24, ease: 'easeOut' }
         }
-        className="relative w-full max-w-xl rounded-2xl border-2 p-5 sm:p-6 overflow-hidden bg-[#19110D]"
+        className="relative w-full max-w-xl my-auto max-h-[92dvh] overflow-y-auto rounded-2xl border-2 p-4 sm:p-6 bg-[#19110D]"
         style={{
           borderColor: tier.hex,
           boxShadow: `0 0 42px ${tier.hex}44, inset 0 0 28px ${tier.woodDark}AA`,

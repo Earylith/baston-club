@@ -1744,7 +1744,7 @@ export const ControlCenterView: React.FC<ControlCenterViewProps> = ({
           <form
             onSubmit={handleSendCustomGift}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border-2 border-[#FACC15]/70 bg-[#1E1510] p-4 space-y-3.5"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border-2 border-[#FACC15]/70 bg-[#1E1510] p-4 space-y-3.5"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-extrabold text-[#FEF08A] flex items-center gap-2">
@@ -1871,7 +1871,7 @@ export const ControlCenterView: React.FC<ControlCenterViewProps> = ({
           <form
             onSubmit={handleSaveFighterEdit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md rounded-2xl border border-[#E8B54A]/60 bg-[#1E1510] p-4 space-y-3.5"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl border border-[#E8B54A]/60 bg-[#1E1510] p-4 space-y-3.5"
           >
             <div className="flex items-center justify-between">
               <h3 className="font-display text-base font-extrabold text-[#FEF08A] flex items-center gap-2">
