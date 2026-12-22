@@ -11,6 +11,7 @@ import {
   WeaponId,
 } from './types';
 import type { FighterExpression, FighterPose, GearCraftVisuals, PetPose } from './ink/pose';
+import type { SlashStyle } from './ink/fx';
 import { drawBruteInk } from './ink/fighter';
 import { drawPetInk } from './ink/pets';
 export type { FighterExpression, FighterPose, GearCraftVisuals, PetPose };
@@ -962,8 +963,6 @@ export function drawWeaponLegacy(
 
   ctx.restore();
 }
-
-export type SlashStyle = 'sweep' | 'overhead' | 'thrust' | 'x_cross';
 
 export function drawSlashArcLegacy(
   ctx: CanvasRenderingContext2D,
@@ -4200,4 +4199,5 @@ export function drawPet(...a: Parameters<typeof drawPetInk>): void {
 }
 
 /** Effets encrés (nouvelle direction artistique) ; les anciens restent sous le suffixe Legacy. */
-export { drawWeapon, drawSlashArc, drawLightningBolt, drawFireball, drawArrow, drawFrostOrb, drawChakram, drawFallingBlade, drawFrostSpikes, drawGroundDecal, drawSpeedLines, drawCastRune, drawImpactStarburst, drawArcaneMeteor, drawShieldWave, drawBloodWhirlwind, drawGlintStar, drawClashFlare, drawCutInBanner, drawSetAura } from './ink/fx';
+export { drawWeapon, drawSlashArc, drawLightningBolt, drawFireball, drawArrow, drawArcaneBolt, drawCannonBlast, drawFrostOrb, drawChakram, drawFallingBlade, drawFrostSpikes, drawGroundDecal, drawSpeedLines, drawCastRune, drawImpactStarburst, drawArcaneMeteor, drawShieldWave, drawBloodWhirlwind, drawGlintStar, drawClashFlare, drawCutInBanner, drawSetAura, drawHunterReticle, drawClassAmbientAura, drawDrainOrb, drawPhase2Burst } from './ink/fx';
+export type { SlashStyle } from './ink/fx';

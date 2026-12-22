@@ -7,7 +7,15 @@ import { flamePath } from './fighter';
 import { grade, RAW, rawOf } from './palette';
 import { modelOf, weaponAccent } from './weapons';
 
-export type SlashStyle = 'sweep' | 'overhead' | 'thrust' | 'x_cross';
+export type SlashStyle =
+  | 'sweep'
+  | 'overhead'
+  | 'thrust'
+  | 'x_cross'
+  | 'blunt_slam'
+  | 'whip_lash'
+  | 'arcane_crescent'
+  | 'fist_punch';
 
 const PAPER = '#FFF8E8';
 const light = (hex: string, k = 0.55) => css(mixRgb(hexRgb(hex), WHITE, k));
@@ -61,12 +69,12 @@ export function drawSlashArc(
   const accent = isCrit ? '#FF8A3D' : color;
   const lw = isCrit ? 4 : 3.2;
   if (style === 'thrust') {
-    const len = radius * (1.25 + progress * 0.65);
-    const h = (isCrit ? 15 : 10) * (1 - progress * 0.45);
+    const len = radius * (1.28 + progress * 0.72);
+    const h = (isCrit ? 16 : 11) * (1 - progress * 0.42);
     const p = new Path2D();
-    p.moveTo(-radius * 0.3, 0);
+    p.moveTo(-radius * 0.34, 0);
     p.quadraticCurveTo(len * 0.3, -h, len, 0);
-    p.quadraticCurveTo(len * 0.3, h, -radius * 0.3, 0);
+    p.quadraticCurveTo(len * 0.3, h, -radius * 0.34, 0);
     p.closePath();
     ctx.lineWidth = lw;
     ctx.strokeStyle = INK;
@@ -74,20 +82,172 @@ export function drawSlashArc(
     ctx.fillStyle = PAPER;
     ctx.fill(p);
     ctx.beginPath();
-    ctx.moveTo(len * 0.05, -h * 0.32);
-    ctx.quadraticCurveTo(len * 0.4, -h * 0.55, len * 0.92, -1);
-    ctx.lineWidth = 2.6;
+    ctx.moveTo(len * 0.04, -h * 0.32);
+    ctx.quadraticCurveTo(len * 0.42, -h * 0.58, len * 0.94, -1);
+    ctx.lineWidth = isCrit ? 3.2 : 2.6;
     ctx.strokeStyle = accent;
     ctx.stroke();
+    // Sonic thrust shock-rings along the spear/lance axis
+    for (let i = 0; i < 2; i++) {
+      const rx = len * (0.34 + i * 0.32);
+      const ry = (h * 1.45 + progress * 14) * (1 - i * 0.2);
+      ctx.beginPath();
+      ctx.ellipse(rx, 0, Math.max(3, ry * 0.28), ry, 0, 0, TAU);
+      ctx.lineWidth = 3.4;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = i === 0 ? accent : PAPER;
+      ctx.stroke();
+    }
     ctx.lineWidth = 2.2;
     ctx.strokeStyle = INK;
     for (const [yy, a, b] of [
-      [-h - 7, 0.15, 0.55],
-      [h + 7, 0.28, 0.72],
+      [-h - 8, 0.14, 0.58],
+      [h + 8, 0.26, 0.74],
     ]) {
       ctx.beginPath();
       ctx.moveTo(len * a, yy);
       ctx.lineTo(len * b, yy);
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+  if (style === 'blunt_slam') {
+    // Heavy overhead crushing wedge + impact shock-cone arcs (hammers, clubs, flails)
+    const reach = radius * (0.85 + progress * 0.36);
+    const sweepAng = -1.65 + progress * 1.85;
+    const cone = new Path2D();
+    cone.moveTo(-reach * 0.25, -reach * 0.78);
+    cone.quadraticCurveTo(reach * 0.92, -reach * 0.5, reach * 0.85, reach * 0.32);
+    cone.quadraticCurveTo(reach * 0.38, -reach * 0.05, -reach * 0.25, -reach * 0.78);
+    cone.closePath();
+    ctx.lineWidth = lw + 0.6;
+    ctx.strokeStyle = INK;
+    ctx.stroke(cone);
+    ctx.fillStyle = PAPER;
+    ctx.fill(cone);
+    ctx.fillStyle = accent;
+    ctx.globalAlpha *= 0.85;
+    ctx.beginPath();
+    ctx.arc(reach * 0.45, reach * 0.06, reach * 0.22 * (1 - progress * 0.35), 0, TAU);
+    ctx.fill();
+    ctx.stroke();
+    // Radial crushing shock-rings at impact point
+    ctx.globalAlpha = 1 - progress * 0.75;
+    for (let i = 0; i < 2; i++) {
+      const rr = reach * (0.42 + i * 0.24 + progress * 0.45);
+      ctx.beginPath();
+      ctx.arc(reach * 0.42, reach * 0.1, rr, sweepAng - 0.75, sweepAng + 0.75);
+      ctx.lineWidth = 4.5 - i;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+      ctx.lineWidth = 2.2;
+      ctx.strokeStyle = i === 0 ? accent : '#FFD54A';
+      ctx.stroke();
+    }
+    ctx.restore();
+    return;
+  }
+  if (style === 'whip_lash') {
+    // Sinuous inked whip crack + supersonic star snap at the tip
+    const len = radius * (1.25 + progress * 0.45);
+    const amp = 22 * (1 - progress * 0.5);
+    const wave = new Path2D();
+    wave.moveTo(-radius * 0.25, 6);
+    wave.bezierCurveTo(len * 0.22, -amp * 1.35, len * 0.56, amp * 1.2, len, -amp * 0.25);
+    ctx.lineWidth = isCrit ? 8 : 6.4;
+    ctx.strokeStyle = INK;
+    ctx.stroke(wave);
+    ctx.lineWidth = isCrit ? 4.2 : 3.2;
+    ctx.strokeStyle = PAPER;
+    ctx.stroke(wave);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = accent;
+    ctx.stroke(wave);
+    // Supersonic snap starburst at the whip tip
+    const snapR = (isCrit ? 24 : 17) * (1 - progress * 0.4);
+    const snap = fourPoint(snapR, 0.24);
+    ctx.save();
+    ctx.translate(len, -amp * 0.25);
+    ctx.rotate(progress * 2.2);
+    ctx.lineWidth = 2.6;
+    ctx.strokeStyle = INK;
+    ctx.stroke(snap);
+    ctx.fillStyle = accent;
+    ctx.fill(snap);
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
+  if (style === 'arcane_crescent') {
+    // Runic glowing energy crescent with trailing diamond glyphs
+    const start = -1.9 + progress * 1.15;
+    const span = (isCrit ? 2.45 : 1.95) * (1 - progress * 0.15);
+    const n = 22;
+    const thick = isCrit ? 0.5 : 0.38;
+    const outer: V2[] = [];
+    const inner: V2[] = [];
+    for (let i = 0; i <= n; i++) {
+      const t = i / n;
+      const a = start + span * t;
+      const w = thick * Math.sin(t * Math.PI);
+      outer.push({ x: Math.cos(a) * radius, y: Math.sin(a) * radius });
+      inner.push({ x: Math.cos(a) * radius * (1 - w), y: Math.sin(a) * radius * (1 - w) });
+    }
+    const path = new Path2D();
+    smoothThrough(path, outer, true);
+    smoothThrough(path, inner.slice().reverse(), false);
+    path.closePath();
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = INK;
+    ctx.stroke(path);
+    ctx.fillStyle = accent;
+    ctx.fill(path);
+    // Inner paper core
+    ctx.beginPath();
+    for (let i = 3; i <= n - 3; i++) {
+      const t = i / n;
+      const a = start + span * t;
+      const rr = radius * (1 - thick * 0.45 * Math.sin(t * Math.PI));
+      if (i === 3) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
+      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
+    }
+    ctx.lineWidth = 2.8;
+    ctx.strokeStyle = PAPER;
+    ctx.stroke();
+    // 3 orbiting rune diamonds along the arc
+    for (let k = 0; k < 3; k++) {
+      const a = start + span * (0.25 + k * 0.28);
+      const rr = radius * (1.08 + progress * 0.14);
+      ctx.save();
+      ctx.translate(Math.cos(a) * rr, Math.sin(a) * rr);
+      ctx.rotate(a + progress * 4);
+      const dm = fourPoint(isCrit ? 11 : 8, 0.38);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = INK;
+      ctx.stroke(dm);
+      ctx.fillStyle = PAPER;
+      ctx.fill(dm);
+      ctx.restore();
+    }
+    ctx.restore();
+    return;
+  }
+  if (style === 'fist_punch') {
+    // Martial punch impact shock-rings + burst cone (gauntlets & unarmed)
+    const reach = radius * (0.72 + progress * 0.55);
+    for (let i = 0; i < 3; i++) {
+      const rx = reach * (0.38 + i * 0.28);
+      const ry = (12 + i * 7 + progress * 16) * (isCrit ? 1.2 : 1);
+      ctx.beginPath();
+      ctx.ellipse(rx, 0, Math.max(4, ry * 0.32), ry, 0, 0, TAU);
+      ctx.lineWidth = 4 - i * 0.6;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+      ctx.lineWidth = 2.2 - i * 0.3;
+      ctx.strokeStyle = i === 2 ? accent : PAPER;
       ctx.stroke();
     }
     ctx.restore();
@@ -295,17 +455,25 @@ export function drawFireball(ctx: CanvasRenderingContext2D, x: number, y: number
 const ARROW_SHAFT = P('M-34 -1.3 L12 -1.3 L12 1.3 L-34 1.3 Z');
 const ARROW_HEAD = P('M10 -4.6 L23 0 L10 4.6 L12.5 0 Z');
 const ARROW_FLETCH = P('M-35 -1 L-27 -1 L-22 -6.5 L-30 -6.5 Z M-35 1 L-27 1 L-22 6.5 L-30 6.5 Z');
-export function drawArrow(ctx: CanvasRenderingContext2D, x: number, y: number, facing: 1 | -1): void {
+export function drawArrow(ctx: CanvasRenderingContext2D, x: number, y: number, facing: 1 | -1, tint = '#C83E25'): void {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(facing, 1);
   ctx.lineCap = 'round';
+  // Colored kinetic slipstream behind the arrow
+  ctx.lineWidth = 3.2;
+  ctx.strokeStyle = tint;
+  ctx.globalAlpha = 0.65;
+  ctx.beginPath();
+  ctx.moveTo(-84, 0);
+  ctx.lineTo(-32, 0);
+  ctx.stroke();
   ctx.lineWidth = 2;
   ctx.strokeStyle = INK;
-  ctx.globalAlpha = 0.75;
+  ctx.globalAlpha = 0.78;
   for (const [yy, a, b] of [
-    [-6, -70, -44],
-    [5, -62, -40],
+    [-6, -72, -44],
+    [5, -64, -40],
   ]) {
     ctx.beginPath();
     ctx.moveTo(a, yy);
@@ -315,8 +483,112 @@ export function drawArrow(ctx: CanvasRenderingContext2D, x: number, y: number, f
   ctx.globalAlpha = 1;
   const o = { d: 0.8, rim: 0.5, lw: 1.6, wo: 0.6 };
   shp(ctx, ARROW_SHAFT, grade(RAW.wood), o);
-  shp(ctx, ARROW_FLETCH, grade(rawOf('#C83E25')), o);
+  shp(ctx, ARROW_FLETCH, grade(rawOf(tint)), o);
   shp(ctx, ARROW_HEAD, grade(RAW.steel), o);
+  ctx.restore();
+}
+
+/** Trait arcanique / projectile élémentaire (Vide, Poison, Sang, Solaire) cerclé d'encre. */
+export function drawArcaneBolt(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  facing: 1 | -1,
+  color = '#A855F7',
+  radius = 18
+): void {
+  const t = performance.now() / 1000;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(facing, 1);
+  // Kinetic streaking tail
+  const tail = new Path2D();
+  tail.moveTo(radius * 0.9, 0);
+  tail.quadraticCurveTo(-radius * 0.4, -radius * 0.68, -radius * 2.5, -radius * 0.14);
+  tail.lineTo(-radius * 1.75, 0);
+  tail.lineTo(-radius * 2.5, radius * 0.14);
+  tail.quadraticCurveTo(-radius * 0.4, radius * 0.68, radius * 0.9, 0);
+  tail.closePath();
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = INK;
+  ctx.stroke(tail);
+  ctx.fillStyle = color;
+  ctx.fill(tail);
+  // Inner paper-bright lance core
+  const core = new Path2D();
+  core.moveTo(radius * 0.72, 0);
+  core.lineTo(-radius * 0.2, -radius * 0.36);
+  core.lineTo(-radius * 1.1, 0);
+  core.lineTo(-radius * 0.2, radius * 0.36);
+  core.closePath();
+  ctx.fillStyle = PAPER;
+  ctx.fill(core);
+  // Two tiny orbiting rune shards
+  for (let i = 0; i < 2; i++) {
+    const a = t * 9 + i * Math.PI;
+    const ox = -radius * 0.5 + Math.cos(a) * radius * 0.55;
+    const oy = Math.sin(a) * radius * 0.78;
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.rotate(a);
+    const sh = fourPoint(6, 0.36);
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = INK;
+    ctx.stroke(sh);
+    ctx.fillStyle = light(color, 0.45);
+    ctx.fill(sh);
+    ctx.restore();
+  }
+  ctx.restore();
+}
+
+/** Déflagration de canon à mitraille : nuage de fumée, flamme et plombs qui filent. */
+export function drawCannonBlast(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  facing: 1 | -1,
+  progress: number
+): void {
+  if (progress <= 0 || progress >= 1) return;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(facing, 1);
+  ctx.globalAlpha = fadeOut(progress, 0.5);
+  // Muzzle flame burst
+  if (progress < 0.55) {
+    const k = 1 - progress / 0.55;
+    drawInkFlame(ctx, 14 * k + 6, 48 * k + 14, progress * 18, ['#F97316', '#FACC15', '#FFF8E8'], 2.6);
+  }
+  // Expanding gunsmoke puff
+  ctx.save();
+  ctx.translate(16 + progress * 24, -6 - progress * 12);
+  drawInkPuff(ctx, 11 + progress * 14, '#78716C', '#D6D3D1', 2.2);
+  ctx.restore();
+  // 5 iron pellets streaking forward
+  const angles = [-0.22, -0.1, 0, 0.11, 0.21];
+  for (let i = 0; i < angles.length; i++) {
+    const dist = 24 + progress * (260 + (i % 2) * 45);
+    const px = Math.cos(angles[i]) * dist;
+    const py = Math.sin(angles[i]) * dist;
+    ctx.beginPath();
+    ctx.moveTo(px - 18, py - angles[i] * 18);
+    ctx.lineTo(px, py);
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#FDE047';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(px, py, 3.4, 0, TAU);
+    ctx.fillStyle = '#3F3F46';
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -472,21 +744,20 @@ export function drawGroundDecal(ctx: CanvasRenderingContext2D, x: number, ground
 
 /* ---------- lignes de vitesse (écran) ---------- */
 export function drawSpeedLines(ctx: CanvasRenderingContext2D, canvasW: number, canvasH: number, alpha: number, color = '#FACC15'): void {
-  void color;
   if (alpha <= 0.02) return;
   ctx.save();
-  ctx.globalAlpha = alpha * 0.5;
+  ctx.globalAlpha = alpha * 0.52;
   const cx = canvasW * 0.5;
   const cy = canvasH * 0.5;
   const outerR = Math.hypot(canvasW, canvasH) * 0.62;
   const innerR = Math.min(canvasW, canvasH) * 0.36;
-  ctx.fillStyle = INK;
   const count = 34;
   const rng = makeRng(7);
   for (let i = 0; i < count; i++) {
     const a = (i / count) * TAU + rng() * 0.08;
     const spread = 0.006 + rng() * 0.012;
     const rIn = innerR + rng() * 70;
+    ctx.fillStyle = i % 3 === 0 ? color : INK;
     ctx.beginPath();
     ctx.moveTo(cx + Math.cos(a) * rIn, cy + Math.sin(a) * rIn);
     ctx.lineTo(cx + Math.cos(a - spread) * outerR, cy + Math.sin(a - spread) * outerR);
@@ -494,6 +765,194 @@ export function drawSpeedLines(ctx: CanvasRenderingContext2D, canvasW: number, c
     ctx.closePath();
     ctx.fill();
   }
+  ctx.restore();
+}
+
+/* ---------- réticule de Marque du Chasseur (Rôdeur) ---------- */
+export function drawHunterReticle(ctx: CanvasRenderingContext2D, x: number, y: number, marks: number, time: number): void {
+  if (marks <= 0) return;
+  const pulse = 1 + Math.sin(time * 7.5) * 0.08;
+  const r = (22 + Math.min(3, marks) * 4) * pulse;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.rotate(time * (marks >= 3 ? 2.1 : 1.1));
+  ctx.globalAlpha = 0.88;
+  // Outer inked ring
+  ctx.beginPath();
+  ctx.arc(0, 0, r, 0, TAU);
+  ctx.lineWidth = 4.6;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.lineWidth = 2.2;
+  ctx.strokeStyle = marks >= 3 ? '#FACC15' : '#22C55E';
+  ctx.stroke();
+  // 4 crosshair ticks
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * (r - 8), Math.sin(a) * (r - 8));
+    ctx.lineTo(Math.cos(a) * (r + 7), Math.sin(a) * (r + 7));
+    ctx.lineWidth = 4.4;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = marks >= 3 ? '#FEF08A' : '#4ADE80';
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/* ---------- aura de classe diégétique (charges actives) ---------- */
+export function drawClassAmbientAura(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  groundY: number,
+  classId: string,
+  charges: number,
+  maxCharges: number,
+  time: number
+): void {
+  if (charges <= 0) return;
+  const ratio = Math.min(1, charges / Math.max(1, maxCharges));
+  ctx.save();
+  if (classId === 'berserker') {
+    // Rising crimson rage sparks from boots (scales with Frénésie 1..5)
+    const count = 2 + Math.min(5, charges);
+    for (let i = 0; i < count; i++) {
+      const cycle = (time * (1.8 + ratio * 0.9) + i / count) % 1;
+      const sx = x + Math.sin(i * 2.4 + time * 3) * (24 + ratio * 12);
+      const sy = groundY - 8 - cycle * (76 + ratio * 42);
+      const sz = (5 + ratio * 4) * (1 - cycle * 0.7);
+      ctx.save();
+      ctx.globalAlpha = (1 - cycle) * (0.55 + ratio * 0.4);
+      ctx.translate(sx, sy);
+      ctx.rotate(-Math.PI / 2);
+      drawInkSpark(ctx, sz * 1.4, sz * 0.55, ratio >= 0.8 ? '#FACC15' : '#EF4444');
+      ctx.restore();
+    }
+  } else if (classId === 'arcaniste') {
+    // Orbiting inked diamond mana runes
+    const count = Math.min(4, charges + 1);
+    for (let i = 0; i < count; i++) {
+      const a = time * 2.4 + (i / count) * TAU;
+      const rx = x + Math.cos(a) * 44;
+      const ry = groundY - 76 + Math.sin(a) * 14 + Math.sin(time * 4 + i) * 4;
+      ctx.save();
+      ctx.globalAlpha = Math.sin(a) > 0 ? 0.92 : 0.45;
+      ctx.translate(rx, ry);
+      ctx.rotate(time * 3 + i);
+      const dm = fourPoint(7 + ratio * 3, 0.36);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = INK;
+      ctx.stroke(dm);
+      ctx.fillStyle = ratio >= 1 ? '#F0ABFC' : '#A855F7';
+      ctx.fill(dm);
+      ctx.restore();
+    }
+  } else if (classId === 'gladiateur') {
+    // Golden Bastion chevron segments orbiting ground ring
+    const segs = Math.min(4, charges + 1);
+    ctx.translate(x, groundY + 1);
+    ctx.globalAlpha = 0.65 + ratio * 0.3;
+    for (let i = 0; i < segs; i++) {
+      const a = time * 1.6 + (i / segs) * TAU;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 44, 9.5, 0, a, a + 0.58);
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = ratio >= 1 ? '#FEF08A' : '#F59E0B';
+      ctx.stroke();
+    }
+  } else if (classId === 'assassin') {
+    // Shadow-cyan phantom motes darting around waist
+    const count = Math.min(4, charges + 1);
+    for (let i = 0; i < count; i++) {
+      const a = time * 3.4 + (i / count) * TAU;
+      const rx = x + Math.cos(a) * 38;
+      const ry = groundY - 58 + Math.sin(a * 2) * 16;
+      ctx.save();
+      ctx.globalAlpha = 0.78;
+      ctx.translate(rx, ry);
+      ctx.rotate(a);
+      drawInkSpark(ctx, 9 + ratio * 3, 3.6, i % 2 === 0 ? '#22D3EE' : '#A855F7');
+      ctx.restore();
+    }
+  } else if (classId === 'archer') {
+    // Emerald wind-draft arcs behind the ranger
+    const count = Math.min(3, charges);
+    ctx.lineCap = 'round';
+    for (let i = 0; i < count; i++) {
+      const ph = (time * 2.2 + i * 0.33) % 1;
+      const ry = groundY - 26 - i * 24;
+      const ox = x - 26 + ph * 52;
+      ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.85;
+      ctx.beginPath();
+      ctx.moveTo(ox - 16, ry);
+      ctx.quadraticCurveTo(ox, ry - 6, ox + 16, ry);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = INK;
+      ctx.stroke();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#4ADE80';
+      ctx.stroke();
+    }
+  }
+  ctx.restore();
+}
+
+/* ---------- orbe de vol de vie (vole de la cible vers l'attaquant) ---------- */
+export function drawDrainOrb(ctx: CanvasRenderingContext2D, x: number, y: number, color = '#34D399', radius = 8): void {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath();
+  ctx.arc(0, 0, radius, 0, TAU);
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = INK;
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(-radius * 0.28, -radius * 0.28, radius * 0.34, 0, TAU);
+  ctx.fillStyle = PAPER;
+  ctx.fill();
+  ctx.restore();
+}
+
+/* ---------- colonne de puissance Phase 2 des Champions ---------- */
+export function drawPhase2Burst(ctx: CanvasRenderingContext2D, x: number, groundY: number, color: string, progress: number): void {
+  if (progress <= 0 || progress >= 1) return;
+  const ease = E.out(clamp(progress / 0.25, 0, 1));
+  const fade = fadeOut(progress, 0.55);
+  const w = (42 + ease * 34) * (1 - progress * 0.35);
+  const h = 340 * ease;
+  ctx.save();
+  ctx.globalAlpha = fade * 0.9;
+  // Vertical inked power pillar
+  const pillar = new Path2D();
+  pillar.moveTo(x - w * 0.5, groundY);
+  pillar.lineTo(x - w * 0.38, groundY - h);
+  pillar.lineTo(x + w * 0.38, groundY - h);
+  pillar.lineTo(x + w * 0.5, groundY);
+  pillar.closePath();
+  ctx.lineWidth = 4;
+  ctx.strokeStyle = INK;
+  ctx.stroke(pillar);
+  ctx.fillStyle = color;
+  ctx.fill(pillar);
+  // Inner paper-bright core beam
+  const core = new Path2D();
+  core.moveTo(x - w * 0.2, groundY);
+  core.lineTo(x - w * 0.14, groundY - h * 0.92);
+  core.lineTo(x + w * 0.14, groundY - h * 0.92);
+  core.lineTo(x + w * 0.2, groundY);
+  core.closePath();
+  ctx.fillStyle = PAPER;
+  ctx.fill(core);
+  // Double expanding ground rings
+  drawInkRing(ctx, x, groundY + 2, 24 + progress * 155, 6 + progress * 32, color, 3.2);
+  drawInkRing(ctx, x, groundY + 2, 16 + progress * 105, 4 + progress * 21, PAPER, 2.2);
   ctx.restore();
 }
 

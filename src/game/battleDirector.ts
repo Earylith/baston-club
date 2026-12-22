@@ -2,23 +2,29 @@ import { getBruteCombatClass } from './balance';
 import { ARENAS, WEAPONS } from './catalog';
 import { CombatSession } from './combatEngine';
 import {
+  drawArcaneBolt,
   drawArcaneMeteor,
   drawArrow,
   drawBloodWhirlwind,
   drawBrute,
+  drawCannonBlast,
   drawCastRune,
   drawChakram,
   drawClashFlare,
+  drawClassAmbientAura,
   drawCutInBanner,
+  drawDrainOrb,
   drawFallingBlade,
   drawFireball,
   drawFrostOrb,
   drawFrostSpikes,
   drawGlintStar,
   drawGroundDecal,
+  drawHunterReticle,
   drawImpactStarburst,
   drawLightningBolt,
   drawPet,
+  drawPhase2Burst,
   drawSetAura,
   drawShieldWave,
   drawSlashArc,
@@ -112,8 +118,9 @@ const ANNOUNCED: Partial<Record<string, { text: string; color: string }>> = {
 const MELEE_WINDUP = new Set(['furie', 'execution', 'heavy_attack', 'shield_charge', 'blood_whirl', 'shadow_step']);
 
 interface FlyingObject {
-  kind: 'weapon' | 'arrow' | 'fireball' | 'frost_orb' | 'chakram';
+  kind: 'weapon' | 'arrow' | 'fireball' | 'frost_orb' | 'chakram' | 'arcane_bolt';
   weaponId?: WeaponId;
+  tint?: string;
   facing: 1 | -1;
   x: number;
   y: number;
@@ -340,6 +347,19 @@ export class BattleDirector {
   private whirlwinds: { x: number; t: number; duration: number }[] = [];
   private glintStars: { x: number; y: number; radius: number; color: string; t: number; duration: number }[] = [];
   private clashFlares: { x: number; y: number; color: string; t: number; duration: number; isPerfect: boolean }[] = [];
+  private cannonBlasts: { x: number; y: number; facing: 1 | -1; t: number; duration: number }[] = [];
+  private drainOrbs: {
+    x0: number;
+    y0: number;
+    x1: number;
+    y1: number;
+    cpY: number;
+    color: string;
+    t: number;
+    duration: number;
+  }[] = [];
+  private phase2Bursts: { x: number; color: string; t: number; duration: number }[] = [];
+  private statusAmbientTimer = 0;
   private cutInBanner: { title: string; subtitle: string; color: string; t: number; duration: number } | null = null;
   private arenaDimAlpha = 0;
   private koLetterboxAlpha = 0;
@@ -1002,6 +1022,95 @@ export class BattleDirector {
     return { x, y, vy: (targetY - y) / life };
   }
 
+  /** Résout le style visuel, l'élément et la teinte propres à chaque arme et attaque. */
+  private resolveWeaponProfile(weaponId: WeaponId | null | undefined, ev: CombatEvent): {
+    slashStyle: SlashStyle;
+    accentColor: string;
+    element: 'fire' | 'frost' | 'poison' | 'bleed' | 'lightning' | 'arcane' | 'blood' | 'none';
+    isPolearm: boolean;
+    isBlunt: boolean;
+    isTwin: boolean;
+    isWhip: boolean;
+    isShield: boolean;
+    isArcane: boolean;
+    isCannon: boolean;
+    isUnarmedOrFist: boolean;
+  } {
+    const w = weaponId ? WEAPONS[weaponId] : null;
+    const vk = w?.visualKey ?? weaponId ?? '';
+    const fam = weaponId ? getWeaponMasteryFamily(weaponId) : null;
+    const isUnarmedOrFist = !w || vk === 'gantelets_titan' || weaponId === 'gantelets_titan';
+    const isCannon = vk === 'canon_mitraille' || weaponId === 'canon_mitraille';
+    const isShield = w?.type === 'shield' || vk === 'bouclier_pique';
+    const isWhip = w?.type === 'whip' || vk === 'fouet' || vk === 'kusarigama';
+    const isPolearm = w?.type === 'polearm' || fam === 'polearm';
+    const isBlunt = w?.type === 'blunt' || fam === 'blunt';
+    const isArcane = w?.type === 'arcane' || fam === 'arcane' || vk === 'faux_ombre' || vk === 'faux_cristal';
+    const isTwin =
+      Boolean(w?.guaranteedDouble) ||
+      vk === 'lames_doubles' ||
+      vk === 'dagues_venin' ||
+      vk === 'griffe' ||
+      (weaponId ? weaponId.includes('dague') || weaponId.includes('griffe') : false);
+    const isHeavyCleave =
+      fam === 'axe' ||
+      vk === 'espadon' ||
+      vk === 'espadon_runique' ||
+      vk === 'hache' ||
+      vk === 'hache_double';
+
+    let element: 'fire' | 'frost' | 'poison' | 'bleed' | 'lightning' | 'arcane' | 'blood' | 'none' = 'none';
+    if (ev.fxTint === 'frost' || ev.statusApplied === 'frost' || w?.inflictsFrost) element = 'frost';
+    else if (ev.fxTint === 'poison' || ev.statusApplied === 'poison' || w?.inflictsPoison) element = 'poison';
+    else if (ev.fxTint === 'blood' || (w?.lifestealRatio && w.lifestealRatio > 0)) element = 'blood';
+    else if (ev.statusApplied === 'burn' || w?.inflictsBurn) element = 'fire';
+    else if (ev.statusApplied === 'bleed' || w?.inflictsBleed) element = 'bleed';
+    else if (ev.statusApplied === 'stun' || w?.inflictsStun) element = 'lightning';
+    else if (ev.fxTint === 'arcane' || isArcane) element = 'arcane';
+
+    const slashStyle: SlashStyle = isUnarmedOrFist
+      ? 'fist_punch'
+      : isWhip
+      ? 'whip_lash'
+      : isPolearm
+      ? 'thrust'
+      : isTwin
+      ? 'x_cross'
+      : isBlunt
+      ? 'blunt_slam'
+      : isArcane
+      ? 'arcane_crescent'
+      : isHeavyCleave || ev.type === 'heavy_attack' || ev.type === 'execution'
+      ? 'overhead'
+      : 'sweep';
+
+    const elemColor: Record<typeof element, string | null> = {
+      fire: '#F97316',
+      frost: '#38BDF8',
+      poison: '#84CC16',
+      bleed: '#F43F5E',
+      lightning: '#FACC15',
+      arcane: '#C084FC',
+      blood: '#DC2626',
+      none: null,
+    };
+    const accentColor = ev.fxColor ?? elemColor[element] ?? w?.accentColor ?? '#FAF1E2';
+
+    return {
+      slashStyle,
+      accentColor,
+      element,
+      isPolearm,
+      isBlunt,
+      isTwin,
+      isWhip,
+      isShield,
+      isArcane,
+      isCannon,
+      isUnarmedOrFist,
+    };
+  }
+
   private startEvent(ev: CombatEvent, combatMode: CombatMode): void {
     this.activeEvent = ev;
     this.eventTimer = 0;
@@ -1022,6 +1131,7 @@ export class BattleDirector {
     this.parryWindowProgress = 0;
     this.emitHud();
 
+    const isBossPhase2 = ev.type === 'buff' && Boolean(ev.fxLabel && ev.fxLabel.startsWith('PHASE 2'));
     if (ev.type === 'draw_weapon' || ev.type === 'dot_tick') {
       this.eventDuration = 0.42;
       if (ev.type === 'draw_weapon') soundEngine.playClick();
@@ -1029,6 +1139,28 @@ export class BattleDirector {
       this.eventDuration = 0.58;
     } else if (ev.type === 'relic_pickup') {
       this.eventDuration = 0.64;
+    } else if (isBossPhase2) {
+      this.eventDuration = 1.12;
+      const actorBrute = ev.actor === 'left' ? this.session.left.brute : this.session.right.brute;
+      const actorPose = ev.actor === 'left' ? this.leftPose : this.rightPose;
+      const col = ev.fxColor ?? '#F59E0B';
+      soundEngine.playClassSpecial();
+      this.glintStars.push({
+        x: actorPose.x,
+        y: this.groundY - 122,
+        radius: 48,
+        color: col,
+        t: 0,
+        duration: 0.45,
+      });
+      this.cutInBanner = {
+        title: `⚡ ${(ev.fxLabel ?? 'PHASE 2').toUpperCase()} !`,
+        subtitle: `${actorBrute.name} · ÉVEIL DU CHAMPION`,
+        color: col,
+        t: 0,
+        duration: 1.08,
+      };
+      this.arenaDimAlpha = 0.44;
     } else if (ev.type === 'potion' || ev.type === 'roar' || ev.type === 'buff' || ev.type === 'debuff') {
       this.eventDuration = 0.65;
     } else if (
@@ -1437,19 +1569,52 @@ export class BattleDirector {
         this.syncHudFromEvent(ev);
       }
     } else if (ev.type === 'buff') {
-      // Renforcement : il se ramasse, une aura de la couleur du sort monte autour de lui.
       const col = ev.fxColor ?? '#FACC15';
+      const isPhase2 = Boolean(ev.fxLabel && ev.fxLabel.startsWith('PHASE 2'));
       attackerPose.expression = 'fierce';
-      attackerPose.armSwing = -1.8;
-      attackerPose.scaleX = 1 + Math.sin(p * Math.PI) * 0.1;
-      attackerPose.scaleY = 1 - Math.sin(p * Math.PI) * 0.07;
-      if (!this.impactFired && p >= 0.42) {
+      attackerPose.armSwing = isPhase2 ? -2.4 : -1.8;
+      if (isPhase2) {
+        attackerPose.y = Math.sin(p * Math.PI) * 34;
+        attackerPose.scaleX = 1 + Math.sin(p * Math.PI) * 0.16;
+        attackerPose.scaleY = 1 - Math.sin(p * Math.PI) * 0.1;
+        this.camTargetX = attackerPose.x;
+        this.camTargetZoom = this.portraitStage ? 1.1 : 1.18;
+      } else {
+        attackerPose.scaleX = 1 + Math.sin(p * Math.PI) * 0.1;
+        attackerPose.scaleY = 1 - Math.sin(p * Math.PI) * 0.07;
+      }
+      if (!this.impactFired && p >= (isPhase2 ? 0.34 : 0.42)) {
         this.impactFired = true;
-        if (ev.heal) soundEngine.playHeal();
-        else soundEngine.playRelicPickup();
-        this.spawnShockwave(attackerPose.x, 90, col);
-        this.spawnBurst(attackerPose.x, this.groundY - 70, 16, col, ev.heal ? 'heal' : 'star');
-        if (ev.heal) this.addFloatingText(attackerPose.x, this.groundY - 150, `+${ev.heal} PV`, '#34D399', 1.05);
+        if (isPhase2) {
+          soundEngine.playQuake();
+          this.addTrauma(0.72);
+          this.phase2Bursts.push({ x: attackerPose.x, color: col, t: 0, duration: 0.72 });
+          this.spawnShockwave(attackerPose.x, 185, col);
+          this.spawnShockwave(attackerPose.x, 125, '#FFF8E8');
+          this.speedLineColor = col;
+          this.speedLineAlpha = 0.94;
+          this.skyFlashColor =
+            ev.fxTint === 'frost'
+              ? '125, 211, 252'
+              : ev.fxTint === 'poison'
+              ? '74, 222, 128'
+              : ev.fxTint === 'arcane'
+              ? '192, 132, 252'
+              : '251, 146, 60';
+          this.skyFlashAlpha = 0.42;
+          const decalKind = ev.fxTint === 'frost' ? 'frost' : ev.fxTint === 'blood' || ev.statusApplied === 'burn' ? 'scorch' : 'crack';
+          this.groundDecals.push({ x: attackerPose.x, kind: decalKind, alpha: 0.88, scale: 1.25 });
+          this.spawnBurst(attackerPose.x, this.groundY - 76, 32, col, 'star');
+          this.spawnDust(attackerPose.x, 12);
+          this.addFloatingText(attackerPose.x, this.groundY - 165, ev.fxLabel ?? 'PHASE 2 !', col, 1.38);
+          if (ev.heal) this.addFloatingText(attackerPose.x, this.groundY - 125, `+${ev.heal} PV`, '#34D399', 1.1);
+        } else {
+          if (ev.heal) soundEngine.playHeal();
+          else soundEngine.playRelicPickup();
+          this.spawnShockwave(attackerPose.x, 90, col);
+          this.spawnBurst(attackerPose.x, this.groundY - 70, 16, col, ev.heal ? 'heal' : 'star');
+          if (ev.heal) this.addFloatingText(attackerPose.x, this.groundY - 150, `+${ev.heal} PV`, '#34D399', 1.05);
+        }
         this.syncHudFromEvent(ev);
       }
     } else if (ev.type === 'debuff') {
@@ -1847,6 +2012,7 @@ export class BattleDirector {
           for (let i = 0; i < 4; i++) {
             this.flyingObjects.push({
               kind: 'arrow',
+              tint: '#22C55E',
               facing: dir as 1 | -1,
               x: attackerPose.x + dir * (16 + i * 20),
               y: this.groundY - 110 + i * 14,
@@ -1862,27 +2028,67 @@ export class BattleDirector {
         }
         if (!this.impactFired && p >= 0.5) {
           this.skyFlashColor = '74, 222, 128';
-          this.skyFlashAlpha = 0.35;
+          this.skyFlashAlpha = 0.38;
           this.speedLineColor = '#22C55E';
           this.speedLineAlpha = 0.92;
-          this.spawnShockwave(defenderPose.x, 155, '#22C55E');
-          this.spawnBurst(defenderPose.x, this.groundY - 76, 30, '#4ADE80', 'star');
+          this.spawnShockwave(defenderPose.x, 160, '#22C55E');
+          this.spawnBurst(defenderPose.x, this.groundY - 76, 32, '#4ADE80', 'star');
           this.fireImpact(ev, defenderPose, dir);
         }
-      } else {
-        // Gladiateur / Berserker / Assassin heroic signature dash-finisher
-        const col = cls === 'gladiateur' ? '#F59E0B' : cls === 'berserker' ? '#EF4444' : '#06B6D4';
-        if (p < 0.38) {
-          const t = p / 0.38;
-          attackerPose.x = attackerHome + (strikeX - attackerHome) * this.easeOutCubic(t);
-          attackerPose.y = Math.sin(t * Math.PI) * (cls === 'berserker' ? 92 : 46);
-          attackerPose.armSwing = -2.5 * t;
-          if (Math.random() < 0.7) {
+      } else if (cls === 'assassin') {
+        // Assassin : téléportation éclair derrière la cible + triple lacération en X cyan/violet !
+        const behindX = Math.max(120, Math.min(880, defenderHome + dir * 78));
+        if (p < 0.34) {
+          const t = p / 0.34;
+          attackerPose.x = attackerHome + (behindX - attackerHome) * this.easeOutCubic(t);
+          attackerPose.y = Math.sin(t * Math.PI) * 44;
+          attackerPose.scaleX = 0.72;
+          if (Math.random() < 0.85) {
             this.afterimages.push({
               x: attackerPose.x,
               y: attackerPose.y,
               facing: attackerPose.facing,
-              alpha: 0.62,
+              alpha: 0.68,
+              color: Math.random() < 0.5 ? '#22D3EE' : '#A855F7',
+            });
+          }
+        } else if (p < 0.68) {
+          attackerPose.x = behindX;
+          attackerPose.facing = (-dir) as 1 | -1;
+          attackerPose.y = 0;
+          attackerPose.armSwing = 1.3;
+          if (!this.impactFired) {
+            this.skyFlashColor = '34, 211, 238';
+            this.skyFlashAlpha = 0.36;
+            this.speedLineColor = '#22D3EE';
+            this.speedLineAlpha = 0.96;
+            this.slashes.push({ x: defenderPose.x, y: this.groundY - 82, facing: 1, radius: 112, color: '#22D3EE', isCrit: true, style: 'x_cross', t: 0, duration: 0.34 });
+            this.slashes.push({ x: defenderPose.x, y: this.groundY - 62, facing: -1, radius: 108, color: '#C084FC', isCrit: true, style: 'x_cross', t: 0, duration: 0.32 });
+            this.slashes.push({ x: defenderPose.x, y: this.groundY - 72, facing: 1, radius: 98, color: '#FAF1E2', isCrit: true, style: 'sweep', t: 0, duration: 0.26 });
+            this.spawnShockwave(defenderPose.x, 170, '#06B6D4');
+            this.spawnBurst(defenderPose.x, this.groundY - 74, 30, '#22D3EE', 'spark');
+            this.fireImpact(ev, defenderPose, dir);
+          }
+        } else {
+          const t = (p - 0.68) / 0.32;
+          attackerPose.facing = dir as 1 | -1;
+          attackerPose.x = behindX + (attackerHome - behindX) * t;
+          attackerPose.y = Math.sin(t * Math.PI) * 28;
+        }
+      } else {
+        // Gladiateur / Berserker heroic signature dash-finisher
+        const col = cls === 'gladiateur' ? '#F59E0B' : '#EF4444';
+        if (p < 0.38) {
+          const t = p / 0.38;
+          attackerPose.x = attackerHome + (strikeX - attackerHome) * this.easeOutCubic(t);
+          attackerPose.y = Math.sin(t * Math.PI) * (cls === 'berserker' ? 98 : 48);
+          attackerPose.armSwing = -2.5 * t;
+          if (Math.random() < 0.72) {
+            this.afterimages.push({
+              x: attackerPose.x,
+              y: attackerPose.y,
+              facing: attackerPose.facing,
+              alpha: 0.65,
               color: col,
             });
           }
@@ -1892,17 +2098,22 @@ export class BattleDirector {
           attackerPose.armSwing = 1.2;
           if (!this.impactFired) {
             this.speedLineColor = col;
-            this.speedLineAlpha = 0.94;
+            this.speedLineAlpha = 0.96;
             if (cls === 'gladiateur') {
-              this.shieldWaves.push({ x: strikeX + dir * 26, y: this.groundY - 70, facing: dir as 1 | -1, t: 0, duration: 0.4 });
-            } else if (cls === 'berserker') {
-              this.whirlwinds.push({ x: defenderPose.x, t: 0, duration: 0.45 });
-              this.groundDecals.push({ x: defenderPose.x, kind: 'crack', alpha: 0.9, scale: 1.3 });
+              this.skyFlashColor = '250, 204, 21';
+              this.skyFlashAlpha = 0.34;
+              this.shieldWaves.push({ x: strikeX + dir * 26, y: this.groundY - 70, facing: dir as 1 | -1, t: 0, duration: 0.44 });
+              this.groundDecals.push({ x: defenderPose.x, kind: 'crack', alpha: 0.85, scale: 1.15 });
+              this.spawnBurst(defenderPose.x, this.groundY - 72, 26, '#FACC15', 'star');
             } else {
-              this.slashes.push({ x: defenderPose.x, y: this.groundY - 78, facing: 1, radius: 105, color: '#22D3EE', isCrit: true, t: 0, duration: 0.3 });
-              this.slashes.push({ x: defenderPose.x, y: this.groundY - 64, facing: -1, radius: 105, color: '#F0ABFC', isCrit: true, t: 0, duration: 0.3 });
+              this.skyFlashColor = '239, 68, 68';
+              this.skyFlashAlpha = 0.38;
+              this.whirlwinds.push({ x: defenderPose.x, t: 0, duration: 0.48 });
+              this.slashes.push({ x: defenderPose.x, y: this.groundY - 74, facing: dir as 1 | -1, radius: 112, color: '#EF4444', isCrit: true, style: 'blunt_slam', t: 0, duration: 0.32 });
+              this.groundDecals.push({ x: defenderPose.x, kind: 'crack', alpha: 0.92, scale: 1.35 });
+              this.spawnBurst(defenderPose.x, this.groundY - 72, 32, '#EF4444', 'ember');
             }
-            this.spawnShockwave(defenderPose.x, 165, col);
+            this.spawnShockwave(defenderPose.x, 175, col);
             this.fireImpact(ev, defenderPose, dir);
           }
         } else {
@@ -1913,22 +2124,51 @@ export class BattleDirector {
       }
     } else if (ev.type === 'fireball' || ev.type === 'arrow' || ev.type === 'throw') {
       attackerPose.expression = 'fierce';
-      const isFrostOrb = ev.type === 'fireball' && (ev.skillId ? ev.fxTint === 'frost' : ev.weaponId === 'sceptre_givre');
+      const wProf = this.resolveWeaponProfile(ev.weaponId, ev);
+      const isFrostOrb = ev.type === 'fireball' && (wProf.element === 'frost' || ev.weaponId === 'sceptre_givre');
+      const isArcaneBolt =
+        ev.type === 'fireball' &&
+        !isFrostOrb &&
+        (ev.fxTint === 'arcane' ||
+          ev.fxTint === 'poison' ||
+          ev.fxTint === 'blood' ||
+          (wProf.isArcane && wProf.element !== 'fire'));
+      const boltColor =
+        ev.fxTint === 'poison'
+          ? '#84CC16'
+          : ev.fxTint === 'blood'
+          ? '#EF4444'
+          : wProf.accentColor;
       const thrown = ev.fxProjectile ?? ev.weaponId ?? 'shurikens';
       const isChakram = ev.type === 'throw' && thrown === 'chakram_solaire';
+      const isShuriken = ev.type === 'throw' && (thrown === 'shurikens' || WEAPONS[thrown]?.visualKey === 'shurikens');
+      const arrowTint =
+        wProf.element === 'frost'
+          ? '#38BDF8'
+          : wProf.element === 'poison'
+          ? '#84CC16'
+          : wProf.element === 'bleed'
+          ? '#F43F5E'
+          : wProf.element === 'fire'
+          ? '#F97316'
+          : ev.isCrit
+          ? '#FACC15'
+          : '#22C55E';
+
       if (p < 0.32) {
         attackerPose.armSwing = -2.1 * (p / 0.32);
       } else {
         attackerPose.armSwing = -2.1 + ((p - 0.32) / 0.68) * 2.4;
-        if (!this.impactFired && p >= 0.34 && p < 0.42 && this.flyingObjects.every((f) => !f.isProjectile)) {
+        if (!this.impactFired && p >= 0.34 && p < 0.42 && this.flyingObjects.every((f) => !f.isProjectile) && this.cannonBlasts.length === 0) {
           if (ev.type === 'fireball') {
             if (isFrostOrb) soundEngine.playFrost();
             else soundEngine.playFireball();
             this.flyingObjects.push({
-              kind: isFrostOrb ? 'frost_orb' : 'fireball',
+              kind: isFrostOrb ? 'frost_orb' : isArcaneBolt ? 'arcane_bolt' : 'fireball',
+              tint: boltColor,
               facing: dir as 1 | -1,
               ...this.castFrom(attackerPose, dir, 0.36),
-              vx: dir * 1050,
+              vx: dir * (isArcaneBolt ? 1160 : 1050),
               rot: 0,
               vrot: 0,
               life: 0.36,
@@ -1936,43 +2176,108 @@ export class BattleDirector {
               bounces: 0,
             });
           } else if (ev.type === 'arrow') {
-            soundEngine.playArrow();
-            this.flyingObjects.push({
-              kind: 'arrow',
-              facing: dir as 1 | -1,
-              ...this.castFrom(attackerPose, dir, 0.3, this.groundY - 80),
-              vx: dir * 1350,
-              rot: 0,
-              vrot: 0,
-              life: 0.3,
-              isProjectile: true,
-              bounces: 0,
-            });
+            if (wProf.isCannon) {
+              soundEngine.playQuake();
+              const muzzle = this.castFrom(attackerPose, dir, 0.3, this.groundY - 82);
+              this.cannonBlasts.push({
+                x: muzzle.x,
+                y: muzzle.y,
+                facing: dir as 1 | -1,
+                t: 0,
+                duration: 0.36,
+              });
+              attackerPose.x -= dir * 24;
+              attackerPose.bodyLean = -0.28;
+              this.addTrauma(0.32, -dir);
+              this.spawnDust(attackerPose.x, 5);
+            } else {
+              soundEngine.playArrow();
+              attackerPose.y = 14;
+              this.flyingObjects.push({
+                kind: 'arrow',
+                tint: arrowTint,
+                facing: dir as 1 | -1,
+                ...this.castFrom(attackerPose, dir, 0.3, this.groundY - 80),
+                vx: dir * 1380,
+                rot: 0,
+                vrot: 0,
+                life: 0.3,
+                isProjectile: true,
+                bounces: 0,
+              });
+            }
           } else {
             soundEngine.playWhoosh(isChakram);
+            const origin = this.castFrom(attackerPose, dir, isChakram ? 0.56 : 0.35);
             this.flyingObjects.push({
               kind: isChakram ? 'chakram' : 'weapon',
               weaponId: thrown,
               facing: dir as 1 | -1,
-              ...this.castFrom(attackerPose, dir, isChakram ? 0.56 : 0.35),
-              vx: dir * (isChakram ? 1140 : 1020),
+              ...origin,
+              vx: dir * (isChakram ? 1140 : 1060),
               rot: 0,
-              vrot: dir * 30,
+              vrot: dir * 32,
               life: isChakram ? 0.56 : 0.35,
               maxLife: isChakram ? 0.56 : 0.35,
               isProjectile: true,
               bounces: 0,
             });
+            if (isShuriken) {
+              // Rafale de 2 étoiles décalées pour le feeling ninja !
+              this.flyingObjects.push({
+                kind: 'weapon',
+                weaponId: thrown,
+                facing: dir as 1 | -1,
+                x: origin.x - dir * 22,
+                y: origin.y - 16,
+                vx: dir * 1140,
+                vy: origin.vy + 45,
+                rot: 0.7,
+                vrot: dir * 38,
+                life: 0.34,
+                maxLife: 0.34,
+                isProjectile: true,
+                bounces: 0,
+              });
+            }
           }
         }
         if (!this.impactFired && p >= 0.64) {
           if (ev.type === 'fireball') {
-            this.starbursts.push({ x: defenderPose.x, y: this.groundY - 80, maxRadius: isFrostOrb ? 52 : 46, color: '#7FE6FF', t: 0, duration: 0.5, boom: !isFrostOrb });
-            this.spawnShockwave(defenderPose.x, 110, isFrostOrb ? '#38BDF8' : '#F97316');
-            this.spawnBurst(defenderPose.x, this.groundY - 74, 24, isFrostOrb ? '#BAE6FD' : '#F97316', isFrostOrb ? 'star' : 'ember');
-            this.groundDecals.push({ x: defenderPose.x, kind: isFrostOrb ? 'frost' : 'scorch', alpha: 0.72, scale: 0.95 });
+            this.starbursts.push({
+              x: defenderPose.x,
+              y: this.groundY - 80,
+              maxRadius: isFrostOrb ? 54 : isArcaneBolt ? 52 : 48,
+              color: isFrostOrb ? '#7FE6FF' : isArcaneBolt ? boltColor : '#F97316',
+              t: 0,
+              duration: 0.48,
+              boom: !isFrostOrb && !isArcaneBolt,
+            });
+            this.spawnShockwave(defenderPose.x, 118, isFrostOrb ? '#38BDF8' : isArcaneBolt ? boltColor : '#F97316');
+            this.spawnBurst(
+              defenderPose.x,
+              this.groundY - 74,
+              24,
+              isFrostOrb ? '#BAE6FD' : isArcaneBolt ? boltColor : '#F97316',
+              isFrostOrb || isArcaneBolt ? 'star' : 'ember'
+            );
+            this.groundDecals.push({
+              x: defenderPose.x,
+              kind: isFrostOrb ? 'frost' : 'scorch',
+              alpha: 0.72,
+              scale: 0.95,
+            });
+          } else if (ev.type === 'arrow' && wProf.isCannon) {
+            this.starbursts.push({ x: defenderPose.x, y: this.groundY - 78, maxRadius: 56, color: '#F97316', t: 0, duration: 0.42, boom: true });
+            this.spawnShockwave(defenderPose.x, 125, '#F97316');
+            this.spawnBurst(defenderPose.x, this.groundY - 76, 22, '#FACC15', 'ember');
+            this.groundDecals.push({ x: defenderPose.x, kind: 'scorch', alpha: 0.76, scale: 1.0 });
+          } else if (ev.type === 'arrow') {
+            this.spawnBurst(defenderPose.x, this.groundY - 78, 12, arrowTint, 'spark');
           } else if (isChakram) {
-            this.spawnBurst(defenderPose.x, this.groundY - 76, 16, '#FACC15', 'star');
+            this.spawnBurst(defenderPose.x, this.groundY - 76, 18, '#FACC15', 'star');
+          } else if (isShuriken) {
+            this.slashes.push({ x: defenderPose.x, y: this.groundY - 76, facing: dir as 1 | -1, radius: 56, color: '#60A5FA', isCrit: ev.isCrit, style: 'x_cross', t: 0, duration: 0.22 });
           }
           if (ev.fxTint && ev.type !== 'fireball') {
             const tint = { frost: '#BAE6FD', blood: '#DC2626', poison: '#84CC16', arcane: '#C084FC' }[ev.fxTint];
@@ -2074,11 +2379,13 @@ export class BattleDirector {
         this.camTargetX = (attackerPose.x + defenderPose.x) * 0.5;
       }
 
-      const weaponObj = ev.weaponId ? WEAPONS[ev.weaponId] : null;
-      const weaponFamily = ev.weaponId ? getWeaponMasteryFamily(ev.weaponId) : null;
-      const isPolearm = weaponFamily === 'polearm';
-      const isHeavyBlunt = weaponFamily === 'blunt' || weaponFamily === 'axe';
-      const isTwinBlade = ev.weaponId === 'lames_doubles' || ev.weaponId === 'dagues_venin';
+      const wProf = this.resolveWeaponProfile(ev.weaponId, ev);
+      const actorCls = getBruteCombatClass(
+        ev.actor === 'left' ? this.session.left.brute : this.session.right.brute
+      ).id;
+      const isPolearm = wProf.isPolearm;
+      const isHeavyBlunt = wProf.isBlunt || wProf.slashStyle === 'overhead';
+      const isTwinBlade = wProf.isTwin;
 
       if (this.parryEligibleEvent && !this.impactFired && this.announceTimer <= 0 && this.parryLockoutTimer <= 0) {
         const winStart = 0.14;
@@ -2112,15 +2419,25 @@ export class BattleDirector {
           attackerPose.bodyLean = isPolearm ? -0.18 + 0.52 * lt : -0.18 + 0.43 * lt;
           attackerPose.armSwing = isPolearm ? -0.95 - 0.65 * lt : -1.8 - 0.7 * lt;
         }
-        if (isFurie || isHeavy || isHeavyBlunt) {
-          attackerPose.y = Math.sin(t * Math.PI) * (isExec ? 84 : isFurie ? 66 : isHeavy ? 42 : 24);
-          if (Math.random() < 0.55) {
+        const shouldGhost =
+          isFurie || isHeavy || isHeavyBlunt || isTwinBlade || actorCls === 'assassin';
+        if (shouldGhost) {
+          if (isFurie || isHeavy || wProf.isBlunt) {
+            attackerPose.y = Math.sin(t * Math.PI) * (isExec ? 86 : isFurie ? 68 : isHeavy ? 44 : 28);
+          }
+          if (Math.random() < (actorCls === 'assassin' || isTwinBlade ? 0.6 : 0.48)) {
             this.afterimages.push({
               x: attackerPose.x,
               y: attackerPose.y,
               facing: attackerPose.facing,
-              alpha: 0.45,
-              color: isExec ? '#EF4444' : isFurie ? '#F97316' : weaponObj?.accentColor ?? '#FACC15',
+              alpha: actorCls === 'assassin' ? 0.52 : 0.42,
+              color: isExec
+                ? '#EF4444'
+                : isFurie
+                ? '#F97316'
+                : actorCls === 'assassin'
+                ? '#22D3EE'
+                : wProf.accentColor,
             });
           }
         } else if (Math.random() < 0.3) {
@@ -2128,8 +2445,8 @@ export class BattleDirector {
         }
       } else if (p < 0.62) {
         const t = (p - 0.36) / 0.26;
-        attackerPose.x = strikeX + (isPolearm ? dir * Math.sin(t * Math.PI) * 26 : 0);
-        attackerPose.y = isFurie || isHeavy ? (1 - t) * 28 : 0;
+        attackerPose.x = strikeX + (isPolearm ? dir * Math.sin(t * Math.PI) * 28 : 0);
+        attackerPose.y = isFurie || isHeavy || wProf.isBlunt ? (1 - t) * 26 : 0;
         attackerPose.bodyLean = isPolearm ? 0.48 : 0.38;
         attackerPose.armSwing = isPolearm ? -1.55 + t * 2.15 : -2.5 + t * 3.5;
 
@@ -2143,47 +2460,50 @@ export class BattleDirector {
             ? '#FB923C'
             : isHeavy
             ? '#FACC15'
-            : weaponObj
-            ? weaponObj.accentColor
-            : '#FAF1E2';
-          const slashStyle: SlashStyle = isPolearm
-            ? 'thrust'
-            : isTwinBlade
-            ? 'x_cross'
-            : isHeavy || isHeavyBlunt || isExec
-            ? 'overhead'
-            : 'sweep';
+            : wProf.accentColor;
+          const slashStyle: SlashStyle = wProf.slashStyle;
           const variant = ev.type === 'attack' && ev.comboIndex >= 2 ? (ev.comboIndex - 2) % 3 : -1;
           this.slashes.push({
-            x: attackerPose.x + dir * (isPolearm ? 48 : 42),
+            x: attackerPose.x + dir * (isPolearm ? 48 : wProf.isWhip ? 32 : 42),
             y: this.groundY - (variant === 0 ? 42 : variant === 1 ? 60 : variant === 2 ? 92 : 72),
             facing: dir as 1 | -1,
-            radius: isExec ? 114 : isFurie ? 98 : isHeavy ? 84 : ev.weaponId ? 70 : 50,
+            radius: isExec ? 114 : isFurie ? 98 : isHeavy ? 86 : ev.weaponId ? 72 : 52,
             color: slashColor,
             isCrit: ev.isCrit || isFurie || isHeavy,
             style: slashStyle,
             t: 0,
-            duration: 0.28,
+            duration: slashStyle === 'blunt_slam' ? 0.32 : 0.28,
           });
           if (isTwinBlade) {
             // Second X-cross twin-blade flash
             this.slashes.push({
               x: attackerPose.x + dir * 42,
-              y: this.groundY - 64,
+              y: this.groundY - 62,
               facing: -dir as 1 | -1,
-              radius: 66,
+              radius: 68,
               color: '#FAF1E2',
               isCrit: ev.isCrit,
               style: 'x_cross',
               t: 0,
               duration: 0.22,
             });
+          } else if (wProf.isShield) {
+            this.shieldWaves.push({
+              x: attackerPose.x + dir * 24,
+              y: this.groundY - 68,
+              facing: dir as 1 | -1,
+              t: 0,
+              duration: 0.3,
+            });
+          } else if (wProf.isBlunt) {
+            this.groundDecals.push({ x: defenderPose.x, kind: 'crack', alpha: 0.68, scale: isHeavy || isFurie ? 1.15 : 0.82 });
+            this.spawnDust(defenderPose.x, 7);
           }
           if (isFurie || isHeavy || ev.isCrit) {
             this.spawnShockwave(
               defenderPose.x,
               isExec ? 160 : isFurie ? 135 : 95,
-              isExec ? '#EF4444' : isFurie ? '#FB923C' : '#FACC15'
+              isExec ? '#EF4444' : isFurie ? '#FB923C' : slashColor
             );
             if (isHeavyBlunt || isExec || isFurie) {
               this.groundDecals.push({ x: defenderPose.x, kind: 'crack', alpha: 0.72, scale: isExec ? 1.2 : 0.9 });
@@ -2503,8 +2823,21 @@ export class BattleDirector {
         this.addFloatingText(impactX, impactY - 96, 'POSTURE BRISÉE !', '#F87171', 1.24);
       }
 
-      // Vampirism heal popup on attacker
+      // Vampirism / Lifesteal drain orbs flying from victim back to attacker!
       if (ev.heal && ev.heal > 0) {
+        const orbCol = ev.fxTint === 'blood' || (ev.weaponId && WEAPONS[ev.weaponId]?.lifestealRatio) ? '#F43F5E' : '#34D399';
+        for (let o = 0; o < 4; o++) {
+          this.drainOrbs.push({
+            x0: impactX + (Math.random() - 0.5) * 20,
+            y0: impactY + (Math.random() - 0.5) * 22,
+            x1: attackerPose.x,
+            y1: this.groundY - 78,
+            cpY: this.groundY - 160 - o * 22,
+            color: orbCol,
+            t: -o * 0.05,
+            duration: 0.42,
+          });
+        }
         this.spawnBurst(attackerPose.x, this.groundY - 70, 10, '#34D399', 'heal');
         this.addFloatingText(attackerPose.x, this.groundY - 125, `+${ev.heal} PV`, '#34D399', 0.92);
       }
@@ -2515,13 +2848,28 @@ export class BattleDirector {
         this.addMinorText(attackerPose.x, impactY - 64, 'ÉPINES', ev.reflectDamage, '#FBBF24');
       }
 
-      // Frost or Poison status application feedback
+      // Elemental weapon & status application feedback (Frost / Poison / Burn / Bleed / Stun)
+      const hitProf = this.resolveWeaponProfile(ev.weaponId, ev);
       if (ev.statusApplied === 'frost') {
-        this.spawnBurst(impactX, impactY, 12, '#7DD3FC', 'star');
+        this.spawnBurst(impactX, impactY, 14, '#7DD3FC', 'star');
+        this.groundDecals.push({ x: impactX, kind: 'frost', alpha: 0.65, scale: 0.85 });
         this.addFloatingText(impactX, impactY - 90, 'GIVRE !', '#7DD3FC', 1.05);
       } else if (ev.statusApplied === 'poison') {
-        this.spawnBurst(impactX, impactY, 10, '#4ADE80', 'spark');
+        this.spawnBurst(impactX, impactY, 12, '#4ADE80', 'spark');
         this.addFloatingText(impactX, impactY - 90, 'POISON !', '#4ADE80', 1.02);
+      } else if (ev.statusApplied === 'burn') {
+        this.spawnBurst(impactX, impactY, 14, '#FB923C', 'ember');
+        this.groundDecals.push({ x: impactX, kind: 'scorch', alpha: 0.55, scale: 0.78 });
+        this.addFloatingText(impactX, impactY - 90, 'BRÛLURE !', '#FB923C', 1.02);
+      } else if (ev.statusApplied === 'bleed') {
+        this.spawnBurst(impactX, impactY, 12, '#F43F5E', 'spark');
+        this.addFloatingText(impactX, impactY - 90, 'SAIGNEMENT !', '#F87171', 1.0);
+      } else if (ev.statusApplied === 'stun') {
+        this.spawnBurst(impactX, impactY - 16, 14, '#FACC15', 'star');
+        this.addFloatingText(impactX, impactY - 94, 'ÉTOURDI !', '#FACC15', 1.08);
+      } else if (hitProf.element !== 'none') {
+        const elemCol = hitProf.accentColor;
+        this.spawnBurst(impactX, impactY, 8, elemCol, hitProf.element === 'fire' ? 'ember' : hitProf.element === 'frost' ? 'star' : 'spark');
       }
 
       // Disarm flying physics
@@ -2628,6 +2976,8 @@ export class BattleDirector {
         this.spawnParticle(fo.x, fo.y, -fo.vx * 0.1, -30, 6, 0.25, '#FB923C', 'ember');
       } else if (fo.kind === 'frost_orb' && Math.random() < 0.7 * Math.min(1, simDt * 30)) {
         this.spawnParticle(fo.x, fo.y, -fo.vx * 0.08, -20, 5, 0.24, '#BAE6FD', 'star');
+      } else if (fo.kind === 'arcane_bolt' && Math.random() < 0.75 * Math.min(1, simDt * 30)) {
+        this.spawnParticle(fo.x, fo.y, -fo.vx * 0.09, (Math.random() - 0.5) * 40, 5, 0.24, fo.tint ?? '#C084FC', 'star');
       } else if (fo.kind === 'chakram' && fo.maxLife && fo.life < fo.maxLife * 0.48) {
         // Boomerang return acceleration
         fo.vx -= fo.facing * 5200 * simDt;
@@ -2729,6 +3079,38 @@ export class BattleDirector {
     for (let i = this.clashFlares.length - 1; i >= 0; i--) {
       this.clashFlares[i].t += simDt;
       if (this.clashFlares[i].t >= this.clashFlares[i].duration) this.clashFlares.splice(i, 1);
+    }
+
+    for (let i = this.cannonBlasts.length - 1; i >= 0; i--) {
+      this.cannonBlasts[i].t += simDt;
+      if (this.cannonBlasts[i].t >= this.cannonBlasts[i].duration) this.cannonBlasts.splice(i, 1);
+    }
+
+    for (let i = this.drainOrbs.length - 1; i >= 0; i--) {
+      this.drainOrbs[i].t += simDt;
+      if (this.drainOrbs[i].t >= this.drainOrbs[i].duration) this.drainOrbs.splice(i, 1);
+    }
+
+    for (let i = this.phase2Bursts.length - 1; i >= 0; i--) {
+      this.phase2Bursts[i].t += simDt;
+      if (this.phase2Bursts[i].t >= this.phase2Bursts[i].duration) this.phase2Bursts.splice(i, 1);
+    }
+
+    // Subtle ambient status particles on afflicted fighters (lightweight & throttled for 60fps mobile)
+    this.statusAmbientTimer += simDt;
+    if (this.statusAmbientTimer >= 0.28) {
+      this.statusAmbientTimer = 0;
+      const emitStatus = (pose: FighterPose, st: StatusSnapshot) => {
+        if (pose.koAngle > 0.2) return;
+        const rx = pose.x + (Math.random() - 0.5) * 34;
+        const ry = this.groundY - 45 - Math.random() * 55;
+        if (st.burnTurns > 0) this.spawnParticle(rx, ry, (Math.random() - 0.5) * 24, -45, 4.5, 0.42, '#FB923C', 'ember');
+        if (st.poisonTurns > 0) this.spawnParticle(rx, ry, (Math.random() - 0.5) * 18, -36, 4.2, 0.44, '#4ADE80', 'spark');
+        if (st.frostTurns > 0) this.spawnParticle(rx, ry, (Math.random() - 0.5) * 14, -18, 4.5, 0.45, '#BAE6FD', 'star');
+        if (st.bleedTurns > 0) this.spawnParticle(rx, ry, (Math.random() - 0.5) * 22, 35, 3.6, 0.36, '#EF4444', 'spark');
+      };
+      emitStatus(this.leftPose, this.leftStatus);
+      emitStatus(this.rightPose, this.rightStatus);
     }
 
     if (this.cutInBanner) {
@@ -2996,6 +3378,35 @@ export class BattleDirector {
       drawSetAura(ctx, this.rightPose.x, this.groundY, this.rightSetAura.color, this.rightSetAura.tier, this.elapsed);
     }
 
+    // Boss Phase 2 towering power pillars behind/around transforming champions
+    for (const p2 of this.phase2Bursts) {
+      drawPhase2Burst(ctx, p2.x, this.groundY, p2.color, p2.t / p2.duration);
+    }
+
+    // Diegetic Class Ambient Auras (Frénésie flames, Bastion chevrons, Arcane runes, Shadow motes, Wind drafts)
+    if (this.leftPose.koAngle === 0) {
+      drawClassAmbientAura(
+        ctx,
+        this.leftPose.x,
+        this.groundY,
+        this.session.left.combatClass.id,
+        this.leftStatus.classCharges,
+        this.leftStatus.classMaxCharges,
+        this.elapsed
+      );
+    }
+    if (this.rightPose.koAngle === 0) {
+      drawClassAmbientAura(
+        ctx,
+        this.rightPose.x,
+        this.groundY,
+        this.session.right.combatClass.id,
+        this.rightStatus.classCharges,
+        this.rightStatus.classMaxCharges,
+        this.elapsed
+      );
+    }
+
     // Brutes (with equipped gear visuals, socketed gems/enchants & weapon upgrade gleam)
     const leftUpgrade = this.leftWeapon
       ? (this.session.left.brute.weaponUpgrades?.[this.leftWeapon] ?? 0)
@@ -3098,6 +3509,14 @@ export class BattleDirector {
       ctx.restore();
     }
 
+    // Hunter Mark pulsing target reticle on marked fighters!
+    if (this.rightStatus.hunterMarks > 0 && this.rightPose.koAngle === 0) {
+      drawHunterReticle(ctx, this.rightPose.x, this.groundY - 82 - this.rightPose.y, this.rightStatus.hunterMarks, this.elapsed);
+    }
+    if (this.leftStatus.hunterMarks > 0 && this.leftPose.koAngle === 0) {
+      drawHunterReticle(ctx, this.leftPose.x, this.groundY - 82 - this.leftPose.y, this.leftStatus.hunterMarks, this.elapsed);
+    }
+
     // Comic Impact Starbursts, Anticipation Glints & Metallic X-Clash Flares
     for (const sb of this.starbursts) {
       if (sb.boom) drawInkBoom(ctx, sb.x, sb.y, sb.maxRadius, sb.t / sb.duration);
@@ -3135,16 +3554,23 @@ export class BattleDirector {
       drawArcaneMeteor(ctx, mt.x, mt.y, mt.radius);
     }
 
-    // Flying Weapons, Arrows, Fireballs, Frost Orbs, Chakrams
+    // Cannon Muzzle Blasts & Shrapnel
+    for (const cb of this.cannonBlasts) {
+      drawCannonBlast(ctx, cb.x, cb.y, cb.facing, cb.t / cb.duration);
+    }
+
+    // Flying Weapons, Arrows, Fireballs, Frost Orbs, Arcane Bolts, Chakrams
     for (const fo of this.flyingObjects) {
       if (fo.kind === 'fireball') {
         drawFireball(ctx, fo.x, fo.y, 20, fo.facing);
       } else if (fo.kind === 'frost_orb') {
         drawFrostOrb(ctx, fo.x, fo.y, 20);
+      } else if (fo.kind === 'arcane_bolt') {
+        drawArcaneBolt(ctx, fo.x, fo.y, fo.facing, fo.tint ?? '#A855F7', 19);
       } else if (fo.kind === 'chakram') {
         drawChakram(ctx, fo.x, fo.y, fo.rot);
       } else if (fo.kind === 'arrow') {
-        drawArrow(ctx, fo.x, fo.y, fo.facing);
+        drawArrow(ctx, fo.x, fo.y, fo.facing, fo.tint ?? '#C83E25');
       } else if (fo.weaponId) {
         ctx.save();
         ctx.translate(fo.x, fo.y);
@@ -3152,6 +3578,16 @@ export class BattleDirector {
         drawWeapon(ctx, fo.weaponId, 1.0, 0);
         ctx.restore();
       }
+    }
+
+    // Curved Lifesteal / Vampirism Drain Orbs flying back to the attacker
+    for (const orb of this.drainOrbs) {
+      if (orb.t < 0) continue;
+      const u = Math.min(1, orb.t / orb.duration);
+      const inv = 1 - u;
+      const ox = inv * inv * orb.x0 + 2 * inv * u * ((orb.x0 + orb.x1) * 0.5) + u * u * orb.x1;
+      const oy = inv * inv * orb.y0 + 2 * inv * u * orb.cpY + u * u * orb.y1;
+      drawDrainOrb(ctx, ox, oy, orb.color, 7.5 * (1 - u * 0.35));
     }
 
     // Pooled Particles
