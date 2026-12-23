@@ -323,7 +323,17 @@ export async function saveAdminGlobalConfig(config: Omit<AdminGlobalConfig, 'upd
   }
 }
 
-/** Charge l'instantané complet du Centre de contrôle (comptes, combattants, combats, config). */
+/** Les combats arrivés depuis `since`, et eux seuls : le suivi en direct ne relit ni les comptes ni les combattants. */
+export async function fetchBattlesSince(since: number): Promise<GlobalBattleLog[]> {
+  const ctx = await getAdminDb();
+  if (!ctx) return [];
+  const snap = await getDocs(
+    query(collection(ctx.db, 'battles'), where('timestamp', '>', since), orderBy('timestamp', 'desc'), limit(40))
+  );
+  return snap.docs.map((d) => ({ ...(d.data() as Omit<GlobalBattleLog, 'id'>), id: d.id })).filter((b) => b.attackerName);
+}
+
+/** Charge l'instantané complet du Centre de contrôle (comptes, combattants, combats, config) : jusqu'à 950 fiches lues. */
 export async function fetchAdminDashboardData(): Promise<AdminDashboardSnapshot> {
   const ctx = await getAdminDb();
   if (!ctx) {

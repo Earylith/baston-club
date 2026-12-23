@@ -32,6 +32,12 @@ export function finImage(): void {
   RECENTES.shift();
 }
 export const imageCourante = (): number => image;
+/** Pixels par point de la toile du combat, donnés à chaque redimensionnement. */
+let densite = 2;
+export const noterDensite = (d: number): void => {
+  densite = d;
+};
+export const densiteDessin = (): number => densite;
 /** Un combat est en train de se dessiner (sinon : portraits et menus). */
 export const enCombat = (): boolean => heure() - avant < 250;
 export const appareilLent = (): boolean => force ?? lent;

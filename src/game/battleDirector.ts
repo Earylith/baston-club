@@ -46,7 +46,7 @@ import type { Conduct } from './stances';
 /** Même interface que le moteur sonore, sans rien jouer. */
 const MUTE = new Proxy({}, { get: () => () => undefined }) as typeof soundEngine;
 
-import { computeStageGroundLayout, frameFighters } from './stageLayout';
+import { computeStageGroundLayout, frameFighters, poserDecor } from './stageLayout';
 import { getWeaponMasteryFamily } from './weaponMastery';
 import {
   ArenaId,
@@ -464,10 +464,11 @@ export class BattleDirector {
     arenaId: ArenaId,
     seed: number,
     onHudUpdate: (snap: BattleHudSnapshot) => void,
-    onComplete: () => void
+    onComplete: () => void,
+    session = new CombatSession(playerBrute, opponentBrute, arenaId, seed)
   ) {
     this.arenaId = arenaId;
-    this.session = new CombatSession(playerBrute, opponentBrute, arenaId, seed);
+    this.session = session;
     this.onHudUpdate = onHudUpdate;
     this.onComplete = onComplete;
 
@@ -1189,7 +1190,9 @@ export class BattleDirector {
     if (this.activeEvent && this.announceTimer > 0) {
       this.updateAnnounce(simDt);
     } else if (this.activeEvent) {
-      this.updateActiveEvent(simDt);
+      // Combat guidé : juste avant le choc, l'assaut reste suspendu tant que le joueur n'a pas paré.
+      const held = this.session.waitsForParry && this.parryWindowOpen && this.parryWindowProgress <= 0.35;
+      if (!held) this.updateActiveEvent(simDt);
     } else if (this.eventQueue.length > 0 && this.eventGap > 0 && this.eventQueue[0].type !== 'ko') {
       this.eventGap -= simDt;
       this.returnActorsHome(simDt);
@@ -1358,6 +1361,7 @@ export class BattleDirector {
 
     const canOpenParry =
       combatMode === 'manual' &&
+      this.session.parryable &&
       ev.actor === 'right' &&
       ev.target === 'left' &&
       !ev.targetIsPet &&
@@ -3252,13 +3256,7 @@ export class BattleDirector {
     this.viewTop = this.groundY - (layout.screenGroundY - this.topInset) / worldScale;
 
     if (this.bgLoaded && this.bgImage) {
-      ctx.drawImage(
-        this.bgImage,
-        layout.bgLeft,
-        layout.bgTop,
-        layout.bgWidth,
-        layout.bgHeight
-      );
+      poserDecor(ctx, this.bgImage, layout.bgLeft, layout.bgTop, layout.bgWidth, layout.bgHeight);
 
       // Seamless foreground arena sand/stone extension below image bottom (e.g. behind mobile Manual Deck)
       if (layout.foregroundFloorTop < canvasH + 2) {

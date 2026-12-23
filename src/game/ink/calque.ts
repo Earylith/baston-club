@@ -1,7 +1,7 @@
 // Calques : une pièce rigide (casque, lame, épaulière…) est peinte une seule fois sur sa petite toile à elle,
 // puis simplement posée à chaque image du combat. On en garde une par orientation : la lumière, elle, ne tourne
 // pas avec la pièce. Sans cela, chaque image repeindrait les centaines de formes de deux équipements complets.
-import { appareilLent, enCombat, imageCourante } from './cadence';
+import { appareilLent, densiteDessin, enCombat, imageCourante } from './cadence';
 import type { DC } from './dc';
 import type { Cadre } from './etendue';
 
@@ -32,10 +32,12 @@ export const rigide = (cadre: Cadre): Rigide => ({ cadre, piles: new Map() });
 /** Écart d'angle toléré avant de repeindre (radians) : au-delà, l'ombre ne tomberait plus du bon côté. Un appareil lent est moins exigeant. */
 const TOLERE = [0.2, 0.3];
 const GARDE = [0.29, 0.42];
-/** Un peu plus grand que nécessaire : net même quand la caméra s'approche. */
-const AISANCE = 1.14;
+/** Un peu plus grand que nécessaire : net même quand la caméra s'approche. Sur un écran très fin, il en faut moins. */
+const aisance = () => (enCombat() ? Math.min(1.14, Math.max(1.04, 2.28 / densiteDessin())) : 1.14);
+/** Jusqu'où une toile un peu petite convient encore quand la caméra s'approche : jamais moins de 2,5 pixels par point sur un écran qui en a 3. */
+const assez = () => (enCombat() ? Math.min(0.97, Math.max(0.86, 2.5 / densiteDessin())) : 0.97);
 /** Mémoire accordée à l'ensemble des toiles, en pixels (4 octets chacun). */
-const PLEIN = 15e6;
+const plein = () => (densiteDessin() > 2 ? 24e6 : 15e6);
 /** Toiles neuves permises par image : une pièce qui tourne vite garde un instant sa toile précédente. */
 const PAR_IMAGE = [6, 2];
 /** Pièces jamais vues sous cet angle : les peindre coûte autant avec ou sans toile, on en permet davantage. */
@@ -69,7 +71,7 @@ const ecart = (a: number, b: number) => {
 /** Jette les toiles les moins récentes, jusqu'à ne garder que cette part de la mémoire permise. */
 export function menage(part = 0.7) {
   TOUS.sort((x, y) => x.vu - y.vu);
-  while (pixels > PLEIN * part && TOUS.length) {
+  while (pixels > plein() * part && TOUS.length) {
     const v = TOUS.shift()!;
     pixels -= v.c.width * v.c.height;
     v.pile.poses.splice(v.pile.poses.indexOf(v), 1);
@@ -95,15 +97,16 @@ export function poserCalque(ctx: CanvasRenderingContext2D, piece: Rigide, varian
   if (!pile) piece.piles.set(variante, (pile = { poses: [], dern: [null, null] }));
   const cote = f > 0 ? 0 : 1;
   const l = appareilLent() ? 1 : 0;
+  const sMin = s * assez();
   let q = pile.dern[cote];
-  if (!q || ecart(q.a, a) > GARDE[l] || q.s < s * 0.97 || q.s > s * 1.7) {
+  if (!q || ecart(q.a, a) > GARDE[l] || q.s < sMin || q.s > s * 1.7) {
     q = null;
     let proche: Calque | null = null;
     let e0 = Infinity;
     for (const p of pile.poses) {
       if (p.f !== f) continue;
       const e = ecart(p.a, a);
-      if (e <= TOLERE[l] && p.s >= s * 0.97 && p.s <= s * 1.7 && (!q || e < ecart(q.a, a))) q = p;
+      if (e <= TOLERE[l] && p.s >= sMin && p.s <= s * 1.7 && (!q || e < ecart(q.a, a))) q = p;
       const x = e + (p.s < s ? (s / p.s - 1) * 0.6 : 0);
       if (x < e0) {
         e0 = x;
@@ -125,7 +128,7 @@ export function poserCalque(ctx: CanvasRenderingContext2D, piece: Rigide, varian
       avant = t;
       const depanne = !!proche && e0 < DEPANNE;
       if (sansLimite || (depanne ? jetons : neuves) >= 1) {
-        q = peindreCalque(piece.cadre, pile, a, f, s * AISANCE, peint);
+        q = peindreCalque(piece.cadre, pile, a, f, s * aisance(), peint);
         if (!q) return false;
         if (depanne) jetons--;
         else neuves--;
@@ -175,8 +178,8 @@ function peindreCalque(k: Cadre, pile: Pile, a: number, f: 1 | -1, s: number, pe
   const oy = Math.ceil(-Math.min(...ys)) + 2;
   const w = Math.ceil(Math.max(...xs)) + ox + 2;
   const h = Math.ceil(Math.max(...ys)) + oy + 2;
-  if (!(w * h < 2.4e6)) return null;
-  if (pixels + w * h > PLEIN) menage();
+  if (!(w * h < plein() / 6)) return null;
+  if (pixels + w * h > plein()) menage();
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;

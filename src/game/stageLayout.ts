@@ -123,3 +123,11 @@ export function frameFighters(o: {
   const min = Math.max(o.leftX, o.rightX) + edge - half;
   return { worldScale, restScale, centerX: min > max ? (min + max) / 2 : Math.max(min, Math.min(max, mid)) };
 }
+
+/** Pose un décor. Réduit de près de moitié ou plus, il lui faut un filtre plus soigné, sinon ses traits scintillent. */
+export function poserDecor(ctx: CanvasRenderingContext2D, img: HTMLImageElement, x: number, y: number, w: number, h: number): void {
+  const petit = (Math.abs(ctx.getTransform().a) * w) / Math.max(1, img.naturalWidth) < 0.6;
+  if (petit) ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, x, y, w, h);
+  if (petit) ctx.imageSmoothingQuality = 'low';
+}

@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  documentId,
   getDoc,
   getDocs,
   getFirestore,
@@ -10,13 +11,16 @@ import {
   orderBy,
   query,
   setDoc,
+  startAt,
   where,
   Firestore,
+  Query,
 } from 'firebase/firestore';
 import { getFirebaseConfigFromEnv, getSharedFirebaseApp, getSharedFirebaseAuth } from './authService';
 import { exportPvpSnapshot, getBruteCombatClass } from './balance';
-import { generateArenaOpponents } from './bruteGenerator';
+import { createRng, generateArenaOpponents, getBoardSeed, hashString, shuffle } from './bruteGenerator';
 import { DEFAULT_ELO, ELO_REV, readOnlineElo } from './elo';
+import { keepRead } from './readCache';
 import { Brute, BuildClassId, PvpBruteSnapshot } from './types';
 
 export {
@@ -141,27 +145,29 @@ export function normalizePseudoKey(raw: string): string {
     .replace(/[^a-z0-9_-]/g, '');
 }
 
-let cachedFighterNameIndex: { at: number; map: Map<string, string> } | null = null;
+const MINUTE = 60_000;
+/** Durée de garde la plus longue de chaque lecture (voir readCache). Un clic sur « Nouveaux rivaux » n'accepte que des fiches de moins de vingt secondes. */
+const KEEP = { rivals: 5 * MINUTE, ladder: 10 * MINUTE, defenses: 3 * MINUTE, refreshed: MINUTE / 3 };
 
-async function getExistingFighterNameMap(db: Firestore): Promise<Map<string, string>> {
-  const now = Date.now();
-  if (cachedFighterNameIndex && now - cachedFighterNameIndex.at < 30000) {
-    return cachedFighterNameIndex.map;
-  }
-  const map = new Map<string, string>();
-  try {
-    const snap = await getDocs(query(collection(db, 'fighters'), limit(350)));
-    snap.forEach((d) => {
-      const data = d.data() as { id?: string; name?: string; isRealPlayer?: boolean };
-      if (!data?.name || data.isRealPlayer === false) return;
-      const key = normalizePseudoKey(data.name);
-      if (key) map.set(key, data.id || d.id);
-    });
-  } catch {
-    // ignore transient network errors
-  }
-  cachedFighterNameIndex = { at: now, map };
-  return map;
+interface FighterDoc {
+  id: string;
+  data: OnlineFighterRecord;
+}
+const readFighters = async (q: Query): Promise<FighterDoc[]> =>
+  (await getDocs(q)).docs.map((d) => ({ id: d.id, data: d.data() as OnlineFighterRecord }));
+
+/** Les 120 premiers aux points : le classement, et la recherche d'un nom par son milieu. */
+const readLadder = (db: Firestore, maxAgeMs: number): Promise<FighterDoc[]> =>
+  keepRead('ladder', maxAgeMs, () => readFighters(query(collection(db, 'fighters'), orderBy('elo', 'desc'), limit(120))));
+
+/**
+ * Le combattant qui porte déjà ce nom sans l'avoir réservé (publié avant la réservation des pseudos).
+ * Deux fiches lues au plus : la création de personnage ne parcourt jamais toute la liste.
+ */
+async function unreservedOwner(db: Firestore, name: string, exceptId?: string): Promise<string | null> {
+  const found = await readFighters(query(collection(db, 'fighters'), where('name', '==', formatPseudo(name)), limit(2)));
+  const other = found.find(({ id, data }) => data.isRealPlayer !== false && (data.id || id) !== exceptId);
+  return other ? other.data.id || other.id : null;
 }
 
 /**
@@ -194,7 +200,7 @@ export async function checkPseudoAvailability(
     }
   }
 
-  // 2. Vérification en ligne Firestore (collection `usernames` + fallback `fighters` historiques)
+  // 2. Vérification en ligne : les pseudos réservés, puis les anciens combattants qui n'ont rien réservé
   const fb = await ensureFirestore();
   if (fb) {
     try {
@@ -205,9 +211,7 @@ export async function checkPseudoAvailability(
           return { available: false, reason: 'Ce pseudo est déjà pris par un autre joueur.' };
         }
       }
-      const existing = await getExistingFighterNameMap(fb.db);
-      const ownerFighterId = existing.get(key);
-      if (ownerFighterId && ownerFighterId !== options?.excludeFighterId) {
+      if (await unreservedOwner(fb.db, trimmed, options?.excludeFighterId)) {
         return { available: false, reason: 'Ce pseudo est déjà pris par un autre joueur.' };
       }
     } catch {
@@ -229,6 +233,9 @@ export async function checkPseudoAvailability(
   return { available: true };
 }
 
+/** Pseudos déjà réservés depuis l'ouverture de la page : rien à revérifier à chaque publication. */
+const reserved = new Set<string>();
+
 /** Réserve un pseudo dans `usernames/{key}` pour empêcher qu'un autre joueur ne le prenne. */
 export async function reservePseudo(rawName: string, fighterId: string): Promise<boolean> {
   const key = normalizePseudoKey(rawName);
@@ -236,6 +243,8 @@ export async function reservePseudo(rawName: string, fighterId: string): Promise
   if (key.length < 2 || !fighterId) return false;
   const fb = await ensureFirestore();
   if (!fb) return false;
+  const mine = `${key}|${fighterId}|${fb.uid ?? 'guest'}`;
+  if (reserved.has(mine)) return true;
   try {
     const ref = doc(fb.db, 'usernames', key);
     const snap = await getDoc(ref);
@@ -246,6 +255,7 @@ export async function reservePseudo(rawName: string, fighterId: string): Promise
       if (existing.ownerUid === 'guest' && fb.uid) {
         await setDoc(ref, { ownerUid: fb.uid, displayName }, { merge: true });
       }
+      reserved.add(mine);
       return true;
     }
     await setDoc(ref, {
@@ -254,9 +264,7 @@ export async function reservePseudo(rawName: string, fighterId: string): Promise
       displayName,
       createdAt: Date.now(),
     });
-    if (cachedFighterNameIndex) {
-      cachedFighterNameIndex.map.set(key, fighterId);
-    }
+    reserved.add(mine);
     return true;
   } catch {
     return false;
@@ -269,6 +277,7 @@ export async function releasePseudo(rawName: string, fighterId: string): Promise
   if (key.length < 2) return false;
   const fb = await ensureFirestore();
   if (!fb) return false;
+  for (const mark of reserved) if (mark.startsWith(`${key}|`)) reserved.delete(mark);
   try {
     const ref = doc(fb.db, 'usernames', key);
     const snap = await getDoc(ref);
@@ -276,7 +285,6 @@ export async function releasePseudo(rawName: string, fighterId: string): Promise
     const data = snap.data() as { fighterId?: string };
     if (data.fighterId && data.fighterId !== fighterId) return false;
     await deleteDoc(ref);
-    cachedFighterNameIndex?.map.delete(key);
     return true;
   } catch {
     return false;
@@ -434,8 +442,12 @@ function upsertLocalPool(record: OnlineFighterRecord): void {
  * API Publique Online : Publication, Matchmaking (Joueurs > Bots), Classement
  * ========================================================================== */
 
+/** Dernière copie envoyée de chaque combattant depuis l'ouverture de la page. */
+const sent = new Map<string, string>();
+
 /**
  * Publie le snapshot à jour du combattant sur Firestore (et dans le cache local).
+ * Rien ne part si la copie en ligne serait la même : l'or ou un objet rangé n'y figurent pas.
  * Nettoie tous les champs `undefined` (Firestore rejette `undefined`).
  */
 export async function publishBruteSnapshot(brute: Brute): Promise<boolean> {
@@ -446,7 +458,10 @@ export async function publishBruteSnapshot(brute: Brute): Promise<boolean> {
   if (!fb || !fb.uid) return false;
   try {
     const clean = JSON.parse(JSON.stringify(bruteToOnlineRecord(brute, fb.uid, true))) as OnlineFighterRecord;
+    const copy = JSON.stringify({ ...clean, updatedAt: 0 });
+    if (sent.get(clean.id) === copy) return true;
     await setDoc(doc(fb.db, 'fighters', clean.id), clean, { merge: true });
+    sent.set(clean.id, copy);
     void reservePseudo(clean.name, clean.id);
     return true;
   } catch {
@@ -456,7 +471,8 @@ export async function publishBruteSnapshot(brute: Brute): Promise<boolean> {
 
 /**
  * Recherche uniquement parmi les VRAIS joueurs enregistrés dans Firestore (aucun bot généré).
- * Recherche insensible à la casse (correspondance exacte d'abord, puis partielle).
+ * Le pseudo exact (sans tenir compte des majuscules ni des accents) et ceux qui commencent pareil ;
+ * s'il n'y en a pas, ceux qui contiennent ces lettres parmi les premiers du classement.
  */
 export async function searchRealFightersByName(
   rawQuery: string,
@@ -485,17 +501,26 @@ export async function searchRealFightersByName(
   if (fb) {
     online = true;
     try {
-      const q = query(collection(fb.db, 'fighters'), orderBy('updatedAt', 'desc'), limit(250));
-      const snap = await getDocs(q);
-      snap.forEach((d) => {
-        const data = d.data() as OnlineFighterRecord;
-        if (!data || !data.snapshot || data.isRealPlayer === false) return;
-        const id = data.id || d.id;
-        if (excludeFighterId && id === excludeFighterId) return;
-        if (data.name.toLowerCase().includes(needle)) {
-          byId.set(id, readFighterRecord(data, id));
-        }
-      });
+      const key = normalizePseudoKey(trimmed);
+      const start = formatPseudo(trimmed);
+      const [owner, docs] = await Promise.all([
+        key ? getDoc(doc(fb.db, 'usernames', key)) : null,
+        readFighters(query(collection(fb.db, 'fighters'), where('name', '>=', start), where('name', '<=', `${start}\uf8ff`), limit(20))),
+      ]);
+      const add = ({ id: docId, data }: FighterDoc) => {
+        const id = data.id || docId;
+        if (!data.snapshot || data.isRealPlayer === false || id === excludeFighterId) return;
+        byId.set(id, readFighterRecord(data, id));
+      };
+      docs.forEach(add);
+      const exact = owner?.exists() ? (owner.data() as { fighterId?: string }).fighterId : undefined;
+      if (exact && exact !== excludeFighterId && !byId.has(exact)) {
+        const rec = await fetchFighterById(exact);
+        if (rec) byId.set(exact, rec);
+      }
+      if (byId.size === 0) {
+        (await readLadder(fb.db, KEEP.ladder)).filter(({ data }) => data.name.toLowerCase().includes(needle)).forEach(add);
+      }
     } catch {
       online = false;
     }
@@ -526,67 +551,99 @@ export async function searchRealFightersByName(
 }
 
 /**
+ * Jusqu'à 30 joueurs autour du niveau : à son niveau et au-dessus d'un côté, à son niveau et en dessous de l'autre.
+ * On part d'un endroit au hasard parmi ceux du même niveau, pour ne pas proposer les mêmes à tout le monde.
+ */
+async function readRivals(db: Firestore, level: number, minLvl: number, maxLvl: number): Promise<FighterDoc[]> {
+  const fighters = collection(db, 'fighters');
+  const somewhere = `brute_${Math.floor(Math.random() * 0xffffffff).toString(16)}`;
+  try {
+    const [up, down] = await Promise.all([
+      readFighters(query(fighters, where('level', '<=', maxLvl), orderBy('level'), orderBy(documentId()), startAt(level, somewhere), limit(18))),
+      readFighters(query(fighters, where('level', '>=', minLvl), orderBy('level', 'desc'), orderBy(documentId(), 'desc'), startAt(level, somewhere), limit(12))),
+    ]);
+    return [...up, ...down];
+  } catch {
+    return readFighters(query(fighters, where('level', '>=', minLvl), where('level', '<=', maxLvl), limit(30)));
+  }
+}
+
+/** Nombre d'adversaires proposés d'un coup. */
+const BOARD_SIZE = 6;
+/** On évite de reproposer les vrais joueurs affrontés dans les derniers combats. */
+const RECENT_FIGHTS = 12;
+
+/**
+ * Les vrais joueurs à proposer : proches par les points et le niveau, mais pas toujours les mêmes.
+ * Ceux qu'il vient d'affronter reculent (le dernier plus que les autres), puis on en tire six parmi les douze plus
+ * proches. Le tirage change après chaque combat ; « Nouveaux rivaux » passe aux six suivants. S'ils sont six ou moins,
+ * ils y sont tous.
+ */
+export function pickRealRivals(
+  candidates: readonly OnlineFighterRecord[],
+  player: Brute,
+  refreshNonce = 0,
+  recent: readonly string[] = []
+): OnlineFighterRecord[] {
+  const elo = player.elo ?? DEFAULT_ELO;
+  const fought = new Map<string, number>();
+  recent.slice(0, RECENT_FIGHTS).forEach((name, i) => {
+    const key = name.toLowerCase();
+    if (!fought.has(key)) fought.set(key, (RECENT_FIGHTS - i) * 60);
+  });
+  const distance = (r: OnlineFighterRecord) =>
+    Math.abs(r.elo - elo) + Math.abs(r.level - player.level) * 65 + (fought.get(r.name.toLowerCase()) ?? 0);
+  const sorted = [...candidates].sort((a, b) => distance(a) - distance(b));
+  if (sorted.length <= BOARD_SIZE) return sorted;
+  const offset = (refreshNonce * BOARD_SIZE) % sorted.length;
+  const near = [...sorted.slice(offset), ...sorted.slice(0, offset)].slice(0, BOARD_SIZE * 2);
+  const rng = createRng(hashString(`rivals_${getBoardSeed(player)}_${refreshNonce}`));
+  const drawn = new Set(shuffle(rng, near).slice(0, BOARD_SIZE));
+  return near.filter((r) => drawn.has(r));
+}
+
+/**
  * Matchmaking asynchrone :
  * - Cherche en priorité de vrais joueurs dans [niveau - 2 .. niveau + 3] (hors compte courant).
  * - S'il n'y a pas encore 6 vrais joueurs dans la tranche, complète proprement avec des bots.
  * - Dès qu'il y a assez de vrais joueurs, le tableau est 100 % composé de vrais joueurs.
+ * `recent` : noms des derniers adversaires, du plus récent au plus ancien. `reread` : « Nouveaux rivaux » a été cliqué.
  */
 export async function fetchMatchmakingOpponents(
   player: Brute,
-  refreshNonce = 0
+  refreshNonce = 0,
+  { recent = [], reread = false }: { recent?: readonly string[]; reread?: boolean } = {}
 ): Promise<MatchmakingResult> {
-  const targetCount = 6;
   const minLvl = Math.max(1, player.level - 2);
   const maxLvl = Math.min(75, player.level + 3);
-  const playerElo = player.elo ?? DEFAULT_ELO;
 
-  let realCandidates: OnlineFighterRecord[] = [];
+  const realCandidates: OnlineFighterRecord[] = [];
   let online = false;
 
   const fb = await ensureFirestore();
   if (fb) {
     online = true;
     try {
-      const q = query(
-        collection(fb.db, 'fighters'),
-        where('level', '>=', minLvl),
-        where('level', '<=', maxLvl),
-        limit(30)
+      const docs = await keepRead(`rivals|${player.level}`, reread ? KEEP.refreshed : KEEP.rivals, () =>
+        readRivals(fb.db, player.level, minLvl, maxLvl)
       );
-      const snap = await getDocs(q);
-      snap.forEach((d) => {
-        const data = d.data() as OnlineFighterRecord;
-        if (!data || !data.snapshot || data.id === player.id) return;
-        if (fb.uid && data.ownerUid === fb.uid) return;
-        realCandidates.push(readFighterRecord({ ...data, isRealPlayer: true }, d.id));
-      });
+      for (const { id, data } of docs) {
+        if (!data.snapshot || (data.id || id) === player.id) continue;
+        if (fb.uid && data.ownerUid === fb.uid) continue;
+        realCandidates.push(readFighterRecord({ ...data, isRealPlayer: true }, id));
+      }
     } catch {
       online = false;
     }
   }
 
-  // Tri par proximité d'ELO et de niveau (avec légère rotation selon refreshNonce)
-  realCandidates.sort((a, b) => {
-    const distA = Math.abs(a.elo - playerElo) + Math.abs(a.level - player.level) * 65;
-    const distB = Math.abs(b.elo - playerElo) + Math.abs(b.level - player.level) * 65;
-    return distA - distB;
-  });
-
-  if (realCandidates.length > targetCount) {
-    const offset = (refreshNonce * 3) % realCandidates.length;
-    realCandidates = [
-      ...realCandidates.slice(offset),
-      ...realCandidates.slice(0, offset),
-    ];
-  }
-
-  const chosenReal = realCandidates.slice(0, targetCount).map(snapshotToBrute);
+  const chosenReal = pickRealRivals(realCandidates, player, refreshNonce, recent).map(snapshotToBrute);
 
   // Complète avec des bots si moins de 6 vrais joueurs disponibles dans cette tranche
-  const neededBots = Math.max(0, targetCount - chosenReal.length);
+  const neededBots = Math.max(0, BOARD_SIZE - chosenReal.length);
   const bots =
     neededBots > 0
-      ? generateArenaOpponents(player.level, refreshNonce)
+      ? generateArenaOpponents(player.level, refreshNonce, getBoardSeed(player), recent)
           .slice(0, neededBots)
           .map((bot) => ({ ...bot, onlineElo: bot.elo, isRealPlayer: false }))
       : [];
@@ -606,7 +663,8 @@ export async function fetchMatchmakingOpponents(
  */
 export async function fetchLeaderboard(
   player: Brute,
-  limitCount = 50
+  limitCount = 50,
+  refreshNonce = 0
 ): Promise<LeaderboardResult> {
   let online = false;
   const byId = new Map<string, OnlineFighterRecord>();
@@ -615,19 +673,12 @@ export async function fetchLeaderboard(
   if (fb) {
     online = true;
     try {
-      const q = query(
-        collection(fb.db, 'fighters'),
-        orderBy('elo', 'desc'),
-        limit(Math.max(limitCount, 120))
-      );
-      const snap = await getDocs(q);
-      snap.forEach((d) => {
-        const data = d.data() as OnlineFighterRecord;
-        if (data && data.snapshot && data.isRealPlayer !== false) {
-          const rec = readFighterRecord(data, d.id);
-          byId.set(rec.id, rec);
-        }
-      });
+      const docs = await readLadder(fb.db, refreshNonce ? KEEP.refreshed : KEEP.ladder);
+      for (const { id, data } of docs) {
+        if (!data.snapshot || data.isRealPlayer === false) continue;
+        const rec = readFighterRecord(data, id);
+        byId.set(rec.id, rec);
+      }
     } catch {
       online = false;
     }
@@ -747,7 +798,8 @@ export async function recordPvpDefense(params: {
  */
 export async function fetchDefenseLog(
   fighterId: string,
-  maxCount = 20
+  maxCount = 20,
+  refreshNonce = 0
 ): Promise<DefenseLogEntry[]> {
   if (!fighterId) return [];
   const byKey = new Map<string, DefenseLogEntry>();
@@ -755,18 +807,13 @@ export async function fetchDefenseLog(
   const fb = await ensureFirestore();
   if (fb) {
     try {
-      const q = query(
-        collection(fb.db, 'fighters', fighterId, 'defenses'),
-        orderBy('timestamp', 'desc'),
-        limit(maxCount)
-      );
-      const snap = await getDocs(q);
-      snap.forEach((d) => {
-        const data = d.data() as Omit<DefenseLogEntry, 'id'>;
-        if (data && data.attackerName) {
-          byKey.set(d.id, { ...data, id: d.id, targetId: fighterId });
-        }
+      const docs = await keepRead(`defenses|${fighterId}`, refreshNonce ? KEEP.refreshed : KEEP.defenses, async () => {
+        const q = query(collection(fb.db, 'fighters', fighterId, 'defenses'), orderBy('timestamp', 'desc'), limit(maxCount));
+        return (await getDocs(q)).docs.map((d) => ({ id: d.id, data: d.data() as Omit<DefenseLogEntry, 'id'> }));
       });
+      for (const { id, data } of docs) {
+        if (data.attackerName) byKey.set(id, { ...data, id, targetId: fighterId });
+      }
     } catch {
       // fallback local ci-dessous
     }

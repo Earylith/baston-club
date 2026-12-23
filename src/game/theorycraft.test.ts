@@ -26,6 +26,7 @@ import { getExpectedEloForLevel } from './elo';
 import { compareGearItems, compareWeaponItems } from './itemCompare';
 import { listProperties, PROPERTIES, PROPERTY_IDS } from './properties';
 import { AdaptiveQuality } from './renderQuality';
+import { inkQuality, setInkQuality } from './ink/core';
 import { applyRespec, getRespecCost, getSpentPoints, statsWithPoints, suggestPoints, sumPoints } from './respec';
 import { reservePower } from './spells';
 import { getClassTalentTree, getOwnedTalentIds, getTalentSwapCost, swapTalent } from './talents';
@@ -336,7 +337,7 @@ test('un adversaire est toujours le même, quel que soit l’ordre où on le dem
 
 /* ---------- affichage ---------- */
 
-test('fluidité : un téléphone bridé à 30 images par seconde garde un dessin net ; un appareil lent s’allège', () => {
+test('fluidité : un téléphone bridé à 30 images par seconde garde un dessin net', () => {
   const g = globalThis as { window?: unknown };
   const avant = g.window;
   g.window = { devicePixelRatio: 2 };
@@ -346,14 +347,51 @@ test('fluidité : un téléphone bridé à 30 images par seconde garde un dessin
     let baisse = false;
     for (let i = 0; i < 300; i++) baisse = regle.frame((t += 33.3), 1000 / 60, 6) || baisse;
     assert.equal(baisse, false, '30 images régulières et un calcul léger : économie d’énergie');
-    assert.equal(regle.cap, 2);
+    assert.equal(regle.densite(), 2);
 
-    const lent = new AdaptiveQuality();
-    for (let i = 0; i < 120; i++) lent.frame((t += 70), 1000 / 60, 60);
-    assert.ok(lent.cap < 2, 'la densité baisse');
-    assert.equal(new AdaptiveQuality().cap, lent.cap, 'le combat suivant démarre à cette densité');
   } finally {
     g.window = avant;
+  }
+});
+
+test('netteté : le dessin suit la densité de l’écran, s’allège sans devenir flou, et redevient net tout seul', async () => {
+  const g = globalThis as { window?: unknown };
+  const avant = g.window;
+  g.window = { devicePixelRatio: 3 };
+  const neuf = async (n: string) => (await import(`./renderQuality.ts?${n}`)) as typeof import('./renderQuality');
+  const joue = (q: AdaptiveQuality, ms: number, calcul: number, images: number, t0: number) => {
+    for (let i = 0; i < images; i++) q.frame((t0 += ms + (i % 3) * 4), 1000 / 60, calcul);
+    return t0;
+  };
+  try {
+    // le calcul est lourd : baisser la densité n'y changerait presque rien, on simplifie le trait d'abord
+    const a = await neuf('calcul');
+    const calculLourd = new a.AdaptiveQuality();
+    assert.equal(calculLourd.densite(), 3, 'un téléphone récent est dessiné à sa vraie finesse');
+    let t0 = joue(calculLourd, 45, 25, 50, 1000);
+    assert.equal(calculLourd.densite(), 3, 'calcul lourd : le trait se simplifie, l’image reste nette');
+    assert.equal(inkQuality(), 'low');
+    t0 = joue(calculLourd, 60, 50, 1200, t0);
+    assert.equal(calculLourd.densite(), 2, 'même au pire, on ne descend pas sous l’ancienne finesse');
+
+    // ce sont les pixels : la densité baisse, mais jamais sous la moitié de celle de l'écran
+    const b = await neuf('pixels');
+    const pixelsLourds = new b.AdaptiveQuality();
+    joue(pixelsLourds, 60, 4, 1200, 1000);
+    assert.equal(pixelsLourds.densite(), 1.5);
+    assert.equal(new b.AdaptiveQuality().densite(), 1.5, 'le combat suivant démarre à cette densité');
+    assert.equal(b.screenDpr(), 2, 'les écrans calmes restent plus nets que les combats');
+
+    // un ralentissement passager (chargement de la page) ne laisse pas le jeu flou
+    const c = await neuf('passager');
+    const passager = new c.AdaptiveQuality();
+    let t = joue(passager, 60, 4, 60, 1000);
+    assert.ok(passager.densite() < 3, 'la densité baisse pendant le ralentissement');
+    for (let i = 0; i < 1500; i++) passager.frame((t += 16.7), 1000 / 60, 4);
+    assert.equal(passager.densite(), 3, 'puis tout redevient net');
+  } finally {
+    g.window = avant;
+    setInkQuality('high');
   }
 });
 

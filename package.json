@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx --test src/game/combatEngine.test.ts src/game/accountSave.test.ts src/game/progression.test.ts src/game/theorycraft.test.ts src/game/duel.test.ts src/game/ink/dessins.test.ts"
+    "test": "tsx --test src/game/combatEngine.test.ts src/game/accountSave.test.ts src/game/progression.test.ts src/game/theorycraft.test.ts src/game/duel.test.ts src/game/ink/dessins.test.ts src/game/readCache.test.ts src/game/training.test.ts src/game/rivals.test.ts"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",

@@ -257,7 +257,11 @@ export class CombatSession {
   public consumedItems: Partial<Record<ConsumableId, number>> = {};
   public itemUsedThisTurn = false;
 
-  private rng: () => number;
+  protected rng: () => number;
+  /** le coup adverse en cours peut être paré au bouton */
+  public parryable = true;
+  /** l'assaut adverse attend la parade du joueur (combat guidé) */
+  public waitsForParry = false;
   private nextEventId = 1;
   private nextRelicId = 1;
   private nextRelicTurn = 4;
@@ -749,7 +753,7 @@ export class CombatSession {
   }
 
   /** Prochain tour d'un camp qui décide seul : son action, puis la posture qui va avec. Elles tiennent jusqu'à la fin de ce tour. */
-  private plan(side: Side): EnemyIntent {
+  protected plan(side: Side): EnemyIntent {
     const view = this.sizeUp(this.getSide(side), this.getOpponent(side));
     const intent = this.rollIntent(side, view);
     const conduct = this.conduct[side];
@@ -1143,7 +1147,7 @@ export class CombatSession {
     return { give, save };
   }
 
-  private maybeSpawnArenaRelic(): void {
+  protected maybeSpawnArenaRelic(): void {
     if (this.finished || this.activeRelic || this.turn < this.nextRelicTurn) return;
     const kinds: ArenaRelicKind[] = ['vitality', 'rage', 'sharpen'];
     const kind = kinds[Math.floor(this.rng() * kinds.length)];
@@ -1267,7 +1271,7 @@ export class CombatSession {
         sublabel:
           f.heavyCooldown > 0
             ? `Recharge ${f.heavyCooldown}t`
-            : this.right.guardActive || this.rightIntent.kind === 'guard'
+            : this.right.guardActive
             ? 'Brise la Garde : +50 %'
             : ready ?? 'Coup lourd',
         cooldownLeft: f.heavyCooldown,
@@ -2020,7 +2024,7 @@ export class CombatSession {
     return f.attr.pace + (f.activeWeapon ? WEAPONS[f.activeWeapon].speedBonus : 2) * 0.75;
   }
 
-  private pickNextActor(): { actorSide: Side; actorIsPet: boolean } {
+  protected pickNextActor(): { actorSide: Side; actorIsPet: boolean } {
     for (let guard = 0; guard < 30; guard++) {
       const lFrostMult = this.left.frostTurns > 0 ? 0.85 : 1;
       const rFrostMult = this.right.frostTurns > 0 ? 0.85 : 1;

@@ -1,5 +1,6 @@
 // Vignettes de l'interface (portraits, armes, équipement, animaux) dessinées par le même code que le combat.
 // Chaque vignette est dessinée une fois sur une toile hors écran, recadrée sur ce qui est dessiné, puis gardée en mémoire.
+import { ecranDpr } from '../renderQuality';
 import { GEAR } from '../catalog';
 import type { BruteAppearance, ConsumableId, EquippedGear, GearId, GearSlot, PetId, WeaponId } from '../types';
 import { INK, P, circ, ell, ink, matHex, shp, solid } from './core';
@@ -18,6 +19,16 @@ import { drawPetInk, petUnit } from './pets';
 import { drawBow, drawFistWeapon, modelOf } from './weapons';
 
 const CACHE = new Map<string, string>();
+let readOnly = false;
+/** L'icône si elle a déjà été dessinée, sinon une chaîne vide. Exemple : alreadyDrawn(() => weaponIconUrl(id, 40)). */
+export function alreadyDrawn(ask: () => string): string {
+  readOnly = true;
+  try {
+    return ask();
+  } finally {
+    readOnly = false;
+  }
+}
 /** Toile de travail : 320 unités de dessin, en ×1,75 pour rester net sur les écrans à haute densité. */
 /** Finesse du brouillon : une petite icône n'a pas besoin d'un grand dessin, et le lire coûte quatre fois moins. */
 const NET_GRAND = 1.75;
@@ -65,12 +76,11 @@ function makeDc(ctx: CanvasRenderingContext2D, look: Look): DC {
 
 /** Dessine au centre d'une grande toile, mesure la zone peinte, la recadre dans un carré de `px` pixels. */
 function render(key: string, px: number, draw: (ctx: CanvasRenderingContext2D) => void, fill = 0.88, anchor: 'center' | 'bottom' = 'center'): string {
-  const dpr = typeof window !== 'undefined' ? Math.min(2, Math.max(1, window.devicePixelRatio || 1)) : 1;
-  const out = Math.max(8, Math.round(px * dpr));
+  const out = Math.max(8, Math.round(px * ecranDpr()));
   const k = `${key}|${out}|${fill}|${anchor}`;
   const hit = CACHE.get(k);
   if (hit) return hit;
-  if (typeof document === 'undefined') return '';
+  if (readOnly || typeof document === 'undefined') return '';
   const NET = out <= PETIT ? NET_PETIT : NET_GRAND;
   const WORK = Math.round(320 * NET);
   const bctx = brouillon(WORK);
@@ -101,7 +111,8 @@ function render(key: string, px: number, draw: (ctx: CanvasRenderingContext2D) =
   const c = document.createElement('canvas');
   c.width = out;
   c.height = out;
-  const ctx = c.getContext('2d');
+  // toile relue aussitôt : sans cette option, chaque icône attend un aller-retour avec la carte graphique
+  const ctx = c.getContext('2d', { willReadFrequently: true });
   if (!ctx || x1 < 0) return '';
   x0 = Math.max(0, x0 - 1);
   y0 = Math.max(0, y0 - 1);
@@ -276,17 +287,17 @@ const PET_FRAME: Record<PetId, [number, number, number]> = { chien: [70, -100, 1
 /** Portrait du familier, de profil, équipé selon son niveau. */
 export function petPortraitUrl(petId: PetId, px: number, stage = 0): string {
   if (typeof document === 'undefined') return '';
-  const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
-  const out = Math.max(8, Math.round(px * dpr));
+  const out = Math.max(8, Math.round(px * ecranDpr()));
   const key = `p|${petId}|${stage}|${out}`;
   const hit = CACHE.get(key);
   if (hit) return hit;
+  if (readOnly) return '';
   // dessiné en grand puis réduit : les traits restent nets dans les petites tailles
   const big = Math.max(out, 192);
   const work = document.createElement('canvas');
   work.width = big;
   work.height = big;
-  const w = work.getContext('2d');
+  const w = work.getContext('2d', { willReadFrequently: true });
   if (!w) return '';
   const [cx, cy, width] = PET_FRAME[petId] ?? PET_FRAME.chien;
   const k = big / width;
@@ -297,7 +308,7 @@ export function petPortraitUrl(petId: PetId, px: number, stage = 0): string {
   const c = document.createElement('canvas');
   c.width = out;
   c.height = out;
-  const cctx = c.getContext('2d');
+  const cctx = c.getContext('2d', { willReadFrequently: true });
   if (!cctx) return '';
   cctx.imageSmoothingQuality = 'high';
   cctx.drawImage(work, 0, 0, out, out);

@@ -25,7 +25,8 @@ import {
 import { EXTRA_GEAR, EXTRA_WEAPONS } from './expandedCatalog';
 import { BOSS_KIT, CLASS_STARTER, buildGear, buildSkills, buildWeapons } from './classContent';
 
-export const CELL_COURTYARD_BG = '/src/assets/images/cell_courtyard_bg_1797359303380.jpg';
+// Décors en 2752 × 1536 (« _fin »), pour rester nets sur les écrans à 3 pixels par point. Tirés des originaux par tools/decors/affiner.mjs.
+export const CELL_COURTYARD_BG = '/src/assets/images/cell_courtyard_bg_fin.webp';
 export const CELL_COURTYARD_GROUND_RATIO = 0.85;
 
 export const ARENAS: Record<ArenaId, ArenaDef> = {
@@ -35,7 +36,7 @@ export const ARENAS: Record<ArenaId, ArenaDef> = {
     subtitle: 'Arène de grès · Lumière zénithale',
     effectName: 'Ferveur du Public',
     effectDesc: '+20 % Furie sur critiques et parades',
-    imageUrl: '/src/assets/images/arena_colosseum_day_1797359298812.jpg',
+    imageUrl: '/src/assets/images/arena_colosseum_day_fin.webp',
     groundYRatio: 0.86,
     ambientTint: 'rgba(255, 224, 170, 0.08)',
     dustColor: '#D9A760',
@@ -48,7 +49,7 @@ export const ARENAS: Record<ArenaId, ArenaDef> = {
     subtitle: 'Crête ocre · Crépuscule brûlant',
     effectName: 'Sable Brûlant',
     effectDesc: '+15 % de dégâts sur Coups Lourds et Brûlures',
-    imageUrl: '/src/assets/images/arena_canyon_sunset_1797359300710.jpg',
+    imageUrl: '/src/assets/images/arena_canyon_sunset_fin.webp',
     groundYRatio: 0.85,
     ambientTint: 'rgba(240, 128, 60, 0.12)',
     dustColor: '#CC7E47',
@@ -61,7 +62,7 @@ export const ARENAS: Record<ArenaId, ArenaDef> = {
     subtitle: 'Cour de pierre · Nuit d’indigo',
     effectName: 'Souffle des Esprits',
     effectDesc: '+25 Contre ; chaque esquive rend 10 Mana ou Énergie',
-    imageUrl: '/src/assets/images/arena_dojo_dusk_1797359301656.jpg',
+    imageUrl: '/src/assets/images/arena_dojo_dusk_fin.webp',
     groundYRatio: 0.87,
     ambientTint: 'rgba(70, 60, 130, 0.14)',
     dustColor: '#998E9A',
@@ -1569,42 +1570,3 @@ const BASE_ORIGINS: StarterOriginPreset[] = [
 
 /** Les cinq classes de départ, avec l’arme, le sort et le passif de leur classe. */
 export const STARTER_ORIGINS: StarterOriginPreset[] = BASE_ORIGINS.map((o) => ({ ...o, ...CLASS_STARTER[o.id] }));
-
-export const RIVAL_NAME_POOL = [
-  'Brutus',
-  'Morgoth',
-  'Kira la Lame',
-  'Gaston le Roc',
-  'Valkor',
-  'Tornade',
-  'Ragnarok',
-  'Sirocco',
-  'Zéphyr',
-  'Balthazar',
-  'Freya',
-  'Drakon',
-  'Hector',
-  'Machette',
-  'Onyx',
-  'Faucon Noir',
-  'Casse-Tête',
-  'Léonidas',
-  'Vipera',
-  'Titus',
-  'Goliath',
-  'Tempête',
-  'Krag',
-  'Alaric',
-  'Ignis',
-  'Solène',
-  'Bastion',
-  'Némésis',
-  'Orphée',
-  'Corbeau',
-  'Marteau-Fer',
-  'Sélène',
-  'Cyrus',
-  'Kaelen',
-  'Dante',
-  'Aurore',
-];

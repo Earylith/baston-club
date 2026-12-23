@@ -14,7 +14,6 @@ import {
   OUTFIT_SECONDARY_PALETTE,
   OUTFIT_STYLES,
   PET_LIST,
-  RIVAL_NAME_POOL,
   SKILL_LIST,
   SKILLS,
   SKIN_PALETTE,
@@ -53,6 +52,7 @@ import { computeAggregatedSetBonuses } from './gearSets';
 import { computeTalentBonuses, getAvailableTalents, getClassTalentTree, getOwnedTalentIds } from './talents';
 import { computeCraftingBonuses } from './crafting';
 import { computeChampionSealBonuses, getChampionProfile } from './champions';
+import { drawRivalName, isWomanName } from './rivalNames';
 import {
   BossDef,
   Brute,
@@ -90,6 +90,16 @@ export function createRng(seed: number): () => number {
 
 export function pick<T>(rng: () => number, list: readonly T[]): T {
   return list[Math.floor(rng() * list.length) % list.length];
+}
+
+/** Une copie de la liste, mélangée. */
+export function shuffle<T>(rng: () => number, list: readonly T[]): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
 }
 
 export function randomAppearance(seed: number): BruteAppearance {
@@ -561,6 +571,7 @@ export function createBossBrute(
   return {
     ...base,
     id: isHeroic ? `${boss.id}_heroic` : boss.id,
+    bot: undefined,
     bossId: boss.id,
     bossHeroic: isHeroic || undefined,
     name: isHeroic ? `${boss.name} ★` : boss.name,
@@ -889,6 +900,7 @@ export function generateRivalBrute(
 
   const appearance = randomAppearance(seed ^ 0x5f3759df);
   appearance.build = arch.build;
+  if (isWomanName(cleanName)) appearance.beardStyle = 'none';
 
   const { equippedGear, ownedGear, gearUpgrades } = outfitForLevel(arch.id, lvl, rng, arch.usesShieldChance, build, care);
   const { gearGems, gearEnchants } = craftForLevel(build, lvl, ownedGear ?? [], rng, care);
@@ -939,39 +951,39 @@ export function generateRivalBrute(
     seed,
     elo: getBotElo(lvl, seed, care),
     eloRev: ELO_REV,
+    bot: { salt, care },
   };
 }
 
-export function generateArenaOpponents(playerLevel: number, refreshNonce = 0): Brute[] {
-  const rng = createRng(hashString(`arena_board_v3_${playerLevel}_${refreshNonce}`));
-  const pool = [...RIVAL_NAME_POOL];
-  const chosenNames: string[] = [];
+/**
+ * Ce qui renouvelle les bots de l'arène : le combattant, le nombre de ses combats et le jour.
+ * Entre deux combats le tableau ne bouge pas : on peut se préparer à l'Atelier pour un adversaire et revenir le défier.
+ */
+export function getBoardSeed(player: Pick<Brute, 'id' | 'wins' | 'losses'>): string {
+  return `${player.id}_${player.wins + player.losses}_${new Date().toDateString()}`;
+}
 
-  for (let i = 0; i < 6; i++) {
-    const idx = Math.floor(rng() * pool.length);
-    chosenNames.push(pool.splice(idx, 1)[0]);
-  }
+/** Six bots autour du niveau. `boardSeed` donne d'autres bots à chaque combat ; `avoid` écarte les noms croisés récemment. */
+export function generateArenaOpponents(
+  playerLevel: number,
+  refreshNonce = 0,
+  boardSeed = '',
+  avoid: readonly string[] = []
+): Brute[] {
+  const draw = hashString(`arena_board_v4_${playerLevel}_${refreshNonce}_${boardSeed}`);
+  const rng = createRng(draw);
+  const taken = new Set(avoid.map((name) => name.toLowerCase()));
 
   // Les cinq classes apparaissent sur le tableau, plus une au hasard.
-  const classes: BuildClassId[] = ARCHETYPES.map((a) => a.id);
-  for (let i = classes.length - 1; i > 0; i--) {
-    const j = Math.floor(rng() * (i + 1));
-    [classes[i], classes[j]] = [classes[j], classes[i]];
-  }
+  const classes = shuffle(rng, ARCHETYPES.map((a) => a.id));
   classes.push(pick(rng, ARCHETYPES).id);
+  const cares = shuffle(rng, BOARD_CARE);
 
-  // Tirage à part, pour que les noms et les classes d'un tableau restent ceux d'avant.
-  const careRng = createRng(hashString(`arena_care_${playerLevel}_${refreshNonce}`));
-  const cares = [...BOARD_CARE];
-  for (let i = cares.length - 1; i > 0; i--) {
-    const j = Math.floor(careRng() * (i + 1));
-    [cares[i], cares[j]] = [cares[j], cares[i]];
-  }
-
-  const levelOffsets = [-1, 0, 0, 1, 1, 2];
-  return chosenNames.map((name, i) => {
-    const lvl = Math.max(1, Math.min(MAX_LEVEL, playerLevel + levelOffsets[i]));
-    return generateRivalBrute(name, lvl, refreshNonce * 17 + i, classes[i], undefined, cares[i]);
+  return [-1, 0, 0, 1, 1, 2].map((offset, i) => {
+    const name = drawRivalName(rng, taken);
+    taken.add(name.toLowerCase());
+    const lvl = Math.max(1, Math.min(MAX_LEVEL, playerLevel + offset));
+    return generateRivalBrute(name, lvl, draw + i, classes[i], undefined, cares[i]);
   });
 }
 

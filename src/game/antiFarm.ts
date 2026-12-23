@@ -8,7 +8,8 @@ export function getOpponentLockKey(
   opponent: Pick<Brute, 'id' | 'name' | 'isRealPlayer' | 'bossId'>
 ): string {
   if (opponent.isRealPlayer) return `p_${opponent.id}`;
-  return `b_${opponent.name.trim().toLowerCase()}`;
+  // chaque bot a son propre identifiant : un homonyme tiré plus tard est un autre combattant
+  return `b_${opponent.id}`;
 }
 
 export interface RematchLockStatus {

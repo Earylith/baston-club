@@ -298,6 +298,13 @@ export interface RematchWinLock {
   updatedAt?: number;
 }
 
+/** Le tirage d'un bot : avec son nom, son niveau et sa classe, il permet de le refaire à l'identique. */
+export interface BotDraw {
+  salt: number;
+  /** soin apporté à son équipement (voir elo.ts) */
+  care: 0 | 1 | 2;
+}
+
 export interface Brute {
   id: string;
   name: string;
@@ -372,6 +379,8 @@ export interface Brute {
   eloRev?: number;
   /** Indique en combat / matchmaking que cet adversaire provient d'un vrai joueur. */
   isRealPlayer?: boolean;
+  /** présent sur les bots seulement */
+  bot?: BotDraw;
   /** ELO affiché pour un adversaire en ligne ou du ladder. */
   onlineElo?: number;
 }
@@ -742,6 +751,10 @@ export interface FightRecord {
   timestamp: number;
   opponentName: string;
   opponentLevel: number;
+  /** pour la revanche (absents des duels d'avant) : la fiche d'un vrai joueur, ou de quoi refaire le même bot */
+  opponentId?: string;
+  opponentClassId?: BuildClassId;
+  opponentBot?: BotDraw;
   opponentAppearance: BruteAppearance;
   arenaId: ArenaId;
   won: boolean;
