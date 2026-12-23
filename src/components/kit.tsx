@@ -4,7 +4,7 @@
  * Sur ordinateur, un écran tient dans la fenêtre : seules les listes défilent, dans leur cadre.
  */
 import React, { useEffect, useRef, useState } from 'react';
-import { Coins, Crosshair, FlaskConical, Lock, Shield, Sparkles, Swords, X } from 'lucide-react';
+import { ChevronDown, Coins, Crosshair, FlaskConical, Lock, Shield, Sparkles, Swords, X } from 'lucide-react';
 import { CELL_COURTYARD_BG, CELL_COURTYARD_GROUND_RATIO } from '../game/catalog';
 import { getBruteCombatClass, RARITY_META } from '../game/balance';
 import type { FighterPose } from '../game/fighterArt';
@@ -21,7 +21,7 @@ export const UI = {
   line: '#33261D',
   text: '#F3E9D8',
   muted: '#A8957D',
-  faint: '#6B5A48',
+  faint: '#958169',
   accent: '#E2553A',
   gold: '#E8B54A',
 };
@@ -108,7 +108,7 @@ export function Tabs<T extends string>({
   className?: string;
 }) {
   return (
-    <div role="tablist" className={`flex gap-5 overflow-x-auto border-b border-[#33261D] shrink-0 no-scrollbar ${className}`}>
+    <div role="tablist" className={`flex flex-wrap gap-1.5 lg:gap-x-5 lg:gap-y-0 lg:border-b border-[#33261D] shrink-0 ${className}`}>
       {tabs.map((t) => {
         const active = t.id === value;
         return (
@@ -118,13 +118,15 @@ export function Tabs<T extends string>({
             role="tab"
             aria-selected={active}
             onClick={() => onChange(t.id)}
-            className={`relative min-h-[42px] -mb-px border-b-2 text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
-              active ? 'border-[#E2553A] text-[#F3E9D8]' : 'border-transparent text-[#9A8670] hover:text-[#F3E9D8]'
+            className={`relative flex-auto lg:flex-none min-h-[40px] lg:min-h-[42px] px-2.5 lg:px-0 rounded-lg lg:rounded-none border lg:border-0 lg:-mb-px lg:border-b-2 text-[13px] lg:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              active
+                ? 'border-[#E2553A] bg-[#2A1F18] lg:bg-transparent text-[#F3E9D8]'
+                : 'border-[#33261D] lg:border-transparent bg-[#1B1410] lg:bg-transparent text-[#B5A089] lg:text-[#9A8670] hover:text-[#F3E9D8]'
             }`}
           >
             {t.label}
             {!!t.count && (
-              <span className={`ml-1.5 text-xs font-mono-num ${active ? 'text-[#E8B54A]' : 'text-[#6B5A48]'}`}>{t.count}</span>
+              <span className={`ml-1.5 text-xs font-mono-num ${active ? 'text-[#E8B54A]' : 'text-[#958169]'}`}>{t.count}</span>
             )}
           </button>
         );
@@ -154,6 +156,45 @@ export const Chip: React.FC<{
   </button>
 );
 
+/** Liste déroulante de filtre : celle du système, donc confortable au doigt. Allumée quand elle filtre. */
+export const FilterSelect: React.FC<{
+  label: string;
+  value: string;
+  /** valeur « aucun filtre » */
+  none: string;
+  onChange: (v: string) => void;
+  children: React.ReactNode;
+  testId?: string;
+}> = ({ label, value, none, onChange, children, testId }) => {
+  const on = value !== none;
+  return (
+    <span className="relative inline-flex min-w-0 flex-1 basis-[164px] sm:flex-none sm:basis-auto">
+      <select
+        aria-label={label}
+        data-testid={testId}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className={`h-9 w-full cursor-pointer appearance-none rounded-lg border pl-3 pr-8 text-xs font-semibold ${
+          on ? 'border-[#E8B54A] bg-[#2A1F18] text-[#F3E9D8]' : 'border-[#3A2C22] bg-[#1B1410] text-[#C9B59C] hover:border-[#5A4535]'
+        }`}
+      >
+        {children}
+      </select>
+      <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#A8957D]" aria-hidden />
+    </span>
+  );
+};
+
+/** Message court qui passe en bas de l'écran. Il s'étire si le texte prend deux lignes. */
+export const Toast: React.FC<{ children: React.ReactNode }> = ({ children }) => (
+  <div
+    role="status"
+    className="toast-in fixed bottom-20 left-1/2 z-[60] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-lg bg-[#F3E9D8] px-4 py-2 text-center text-sm font-semibold leading-snug text-[#18120E] shadow-lg shadow-black/40 lg:bottom-6"
+  >
+    {children}
+  </div>
+);
+
 /* ---------- boutons ---------- */
 
 type BtnKind = 'primary' | 'gold' | 'ghost' | 'quiet' | 'danger';
@@ -174,7 +215,7 @@ export const Btn: React.FC<
       type="button"
       disabled={disabled}
       className={`${h} ${block ? 'w-full' : ''} rounded-lg font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors ${
-        disabled ? 'bg-[#2A1F18] text-[#6B5A48] cursor-not-allowed border border-[#33261D]' : `${BTN[kind]} cursor-pointer`
+        disabled ? 'bg-[#2A1F18] text-[#958169] cursor-not-allowed border border-[#33261D]' : `${BTN[kind]} cursor-pointer`
       } active:scale-[0.98] ${className}`}
       {...rest}
     >
@@ -196,6 +237,16 @@ export const RarityDot: React.FC<{ rarity: Rarity; withLabel?: boolean }> = ({ r
  * Tuile carrée d'un objet : l'icône, un trait de la couleur de la rareté, et un état
  * (équipé, possédé, verrouillé, prix). Sélectionnée, elle prend un contour clair.
  */
+/** Un mot de plus de 12 lettres reçoit un trait d'union discret, visible seulement s'il faut passer à la ligne. */
+const withHyphens = (text: string) =>
+  text.replace(/[\p{L}]{13,}/gu, (w) => `${w.slice(0, Math.ceil(w.length / 2))}\u00AD${w.slice(Math.ceil(w.length / 2))}`);
+
+/** Taille du texte d'une tuile : le plus long mot tient toujours sur une ligne, quelle que soit la largeur. */
+const fitWords = (text: string, max: number): React.CSSProperties => {
+  const longest = Math.max(...withHyphens(text).split(/[\s\u00AD-]+/).map((w) => w.length));
+  return { fontSize: `min(${max}px, ${(100 / (longest * 0.62)).toFixed(2)}cqi)` };
+};
+
 export const ItemTile: React.FC<{
   icon: React.ReactNode;
   rarity: Rarity;
@@ -203,10 +254,12 @@ export const ItemTile: React.FC<{
   selected?: boolean;
   state?: 'equipped' | 'owned' | 'locked' | 'buy' | 'poor';
   corner?: React.ReactNode;
+  /** propriété marquante, écrite sous le nom dans sa couleur */
+  tag?: { label: string; color: string } | null;
   footer?: React.ReactNode;
   onClick: () => void;
   testId?: string;
-}> = ({ icon, rarity, name, selected, state = 'buy', corner, footer, onClick, testId }) => {
+}> = ({ icon, rarity, name, selected, state = 'buy', corner, tag, footer, onClick, testId }) => {
   const hex = RARITY_META[rarity].hex;
   return (
     <button
@@ -230,7 +283,10 @@ export const ItemTile: React.FC<{
         {state === 'locked' && <Lock className="absolute top-1 right-1 w-3.5 h-3.5 text-[#A8957D]" />}
         {corner && <span className="absolute top-1 right-1">{corner}</span>}
       </span>
-      <span className="text-[11px] font-semibold text-[#F3E9D8] leading-tight line-clamp-2 min-h-[2.2em] break-words">{name}</span>
+      <span className="@container flex flex-col gap-1">
+        <span className="font-semibold text-[#F3E9D8] leading-tight min-h-[2.2em]" style={fitWords(name, 11)}>{withHyphens(name)}</span>
+        {tag && <span className="font-bold leading-tight" style={{ color: tag.color, ...fitWords(tag.label, 10) }}>{withHyphens(tag.label)}</span>}
+      </span>
       {footer && <span className="text-[11px] font-mono-num leading-none">{footer}</span>}
     </button>
   );
@@ -264,16 +320,21 @@ export const SpellGlyph: React.FC<{ skill: SkillDef; size?: number }> = ({ skill
 
 /* ---------- fiche d'objet ---------- */
 
-export function useIsDesktop(): boolean {
-  const q = '(min-width: 1024px)';
+/** Suit une condition d'écran (largeur, hauteur…) sans recharger. */
+export function useMedia(q: string): boolean {
   const [ok, setOk] = useState(() => typeof window !== 'undefined' && window.matchMedia(q).matches);
   useEffect(() => {
     const m = window.matchMedia(q);
     const on = () => setOk(m.matches);
+    on();
     m.addEventListener('change', on);
     return () => m.removeEventListener('change', on);
-  }, []);
+  }, [q]);
   return ok;
+}
+
+export function useIsDesktop(): boolean {
+  return useMedia('(min-width: 1024px)');
 }
 
 /**
@@ -298,7 +359,7 @@ export const DetailPane: React.FC<{
   if (desktop) {
     return (
       <aside data-testid={testId} className="w-[300px] xl:w-[340px] 2xl:w-[380px] shrink-0 min-h-0 rounded-xl bg-[#211813] border border-[#33261D] flex flex-col overflow-hidden">
-        {open ? children : <div className="flex-1 flex items-center justify-center p-8 text-center text-sm text-[#6B5A48]">{empty}</div>}
+        {open ? children : <div className="flex-1 flex items-center justify-center p-8 text-center text-sm text-[#958169]">{empty}</div>}
       </aside>
     );
   }

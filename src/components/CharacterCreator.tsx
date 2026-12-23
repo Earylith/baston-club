@@ -29,6 +29,7 @@ import {
   WEAPONS,
 } from '../game/catalog';
 import { COMBAT_CLASSES } from '../game/balance';
+import { BUILDS, buildOf, getClassBuilds, standardBuild } from '../game/builds';
 import { CLASS_GUIDE_BY_ID, STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { createStarterBrute, randomAppearance } from '../game/bruteGenerator';
 import { checkPseudoAvailability, formatPseudo, formatPseudoLive } from '../game/pvpService';
@@ -39,12 +40,16 @@ import { soundEngine } from '../game/soundEngine';
 import { computeStageGroundLayout } from '../game/stageLayout';
 import { Brute, BruteAppearance, BruteStats, BuildClassId } from '../game/types';
 import { WeaponIconSvg } from './BrutePortraitSvg';
-import { GameGuideModal } from './GameGuideModal';
+import { GameGuideModal, GuideTab } from './GameGuideModal';
 
 interface CharacterCreatorProps {
   sponsorMaster?: { id: string; name: string; level: number } | null;
   pendingChallenge?: { name: string; level: number } | null;
-  onComplete: (name: string, classId: BuildClassId, appearance: BruteAppearance) => void;
+  /** classe déjà choisie depuis l'accueil */
+  initialClassId?: BuildClassId;
+  /** voie déjà choisie depuis l'accueil */
+  initialBuildId?: string;
+  onComplete: (name: string, classId: BuildClassId, appearance: BruteAppearance, build: string) => void;
   onBackToTitle?: () => void;
   onOpenAuth?: () => void;
 }
@@ -80,6 +85,8 @@ type LookSubTab = 'face' | 'style' | 'colors';
 export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
   sponsorMaster = null,
   pendingChallenge = null,
+  initialClassId = 'gladiateur',
+  initialBuildId,
   onComplete,
   onBackToTitle,
   onOpenAuth,
@@ -88,16 +95,17 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
   const [nameError, setNameError] = useState('');
   const [pseudoStatus, setPseudoStatus] = useState<'idle' | 'checking' | 'available' | 'taken'>('idle');
   const [submitting, setSubmitting] = useState(false);
-  const [classId, setClassId] = useState<BuildClassId>('gladiateur');
+  const [classId, setClassId] = useState<BuildClassId>(initialClassId);
   const [tab, setTab] = useState<CreatorTab>('class');
   const [lookSubTab, setLookSubTab] = useState<LookSubTab>('face');
   const [selectedStatTip, setSelectedStatTip] = useState<keyof BruteStats | null>(null);
-  const [guideTab, setGuideTab] = useState<'classes' | 'stats' | null>(null);
+  const [guideTab, setGuideTab] = useState<GuideTab | null>(null);
   const [appearance, setAppearance] = useState<BruteAppearance>(() => {
-    const starter = createStarterBrute('Kaelen', 4242, 'gladiateur');
+    const starter = createStarterBrute('Kaelen', 4242, initialClassId);
     return starter.appearance;
   });
 
+  const [build, setBuild] = useState<string>(() => buildOf(classId, initialBuildId).id);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const nameInputRef = useRef<HTMLInputElement | null>(null);
   const swingTimerRef = useRef(0);
@@ -127,6 +135,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
     soundEngine.unlock();
     soundEngine.playClick();
     setClassId(nextId);
+    if (nextId !== classId) setBuild(standardBuild(nextId).id);
     const preset = createStarterBrute(name.trim() || 'Héros', 4242, nextId);
     setAppearance((prev) => ({
       ...prev,
@@ -211,7 +220,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
     }
     soundEngine.unlock();
     soundEngine.playQuestClaim();
-    onComplete(cleaned, classId, appearance);
+    onComplete(cleaned, classId, appearance, build);
   };
 
   // Live animated courtyard character showcase
@@ -331,11 +340,49 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
   }, []);
 
   /** Bloc Stats + Kit de départ (affiché sous l'aperçu sur Desktop, et dans l'onglet Classe sur Mobile). */
+  const voie = BUILDS[build] ?? standardBuild(classId);
+  /** Les quatre façons de jouer la classe : un choix libre, qui se reprend à tout moment. */
+  const buildPicker = (
+    <section className="space-y-3 rounded-2xl border border-[#33261D] bg-[#211813] p-3.5 sm:p-4" data-testid="creator-build">
+      <div>
+        <h2 className="font-display text-base font-extrabold text-[#FAF1E2]">Sa voie</h2>
+        <p className="mt-0.5 text-xs leading-snug text-[#C8B092]">
+          Quatre façons de jouer cette classe. Vous en changerez quand vous voudrez, c’est gratuit.
+        </p>
+      </div>
+      <div role="radiogroup" aria-label="Voie du combattant" className="grid grid-cols-2 gap-2 xl:grid-cols-4">
+        {getClassBuilds(classId).map((b) => {
+          const on = b.id === voie.id;
+          return (
+            <button
+              key={b.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              data-testid={`creator-build-${b.id}`}
+              onClick={() => {
+                soundEngine.playClick();
+                setBuild(b.id);
+              }}
+              className={`cursor-pointer rounded-lg border px-3 py-2.5 text-left transition-colors ${
+                on ? 'border-[#E8B54A] bg-[#2D1F15]' : 'border-[#33261D] bg-[#18110D] hover:border-[#5C4533]'
+              }`}
+            >
+              <span className="block font-display text-sm font-extrabold leading-tight text-[#FAF1E2]">{b.name}</span>
+              <span className={`mt-0.5 block text-[11px] leading-snug ${on ? 'text-[#E8B54A]' : 'text-[#A8957D]'}`}>{b.tagline}</span>
+            </button>
+          );
+        })}
+      </div>
+      <p className="text-xs leading-relaxed text-[#E6D5BE]">{voie.plan}</p>
+    </section>
+  );
+
   const statsAndKitCard = (
     <div className="rounded-2xl border border-[#33261D] bg-[#211813] p-3.5 sm:p-4 space-y-3">
       <div className="flex items-center justify-between gap-2">
         <span className="text-[11px] font-bold text-[#9A8670]">
-          Touchez une stat pour son effet
+          Touchez une caractéristique pour son effet
         </span>
         <button
           type="button"
@@ -349,17 +396,17 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
           Guide
         </button>
       </div>
-      <div className="grid grid-cols-5 gap-1.5 text-center">
+      <div className="grid grid-cols-[repeat(5,auto)] gap-1 sm:gap-1.5 text-center">
         {(
           [
             { key: 'hp', label: 'PV', val: previewBrute.stats.hp, color: '#F87171' },
-            { key: 'strength', label: 'FOR', val: previewBrute.stats.strength, color: '#FB923C' },
-            { key: 'agility', label: 'AGI', val: previewBrute.stats.agility, color: '#4ADE80' },
-            { key: 'speed', label: 'VIT', val: previewBrute.stats.speed, color: '#38BDF8' },
-            { key: 'intelligence', label: 'INT', val: previewBrute.stats.intelligence, color: '#C084FC' },
+            { key: 'strength', label: 'Force', val: previewBrute.stats.strength, color: '#FB923C' },
+            { key: 'agility', label: 'Agilité', val: previewBrute.stats.agility, color: '#4ADE80' },
+            { key: 'speed', label: 'Rapidité', val: previewBrute.stats.speed, color: '#38BDF8' },
+            { key: 'intelligence', label: 'Intelligence', val: previewBrute.stats.intelligence, color: '#C084FC' },
           ] as const
         ).map((s) => {
-          const isKeyStat = selectedGuide.keyStats.includes(s.key);
+          const isKeyStat = voie.main.includes(s.key);
           const isOpen = selectedStatTip === s.key;
           return (
             <button
@@ -413,16 +460,16 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
               Arme : {starterWeapon?.name}
             </div>
             <div className="text-[11px] text-[#9A8670] leading-snug">
-              Sort : {starterSkill?.name} · Passif : {starterPassive?.name}
+              {classId === 'arcaniste' ? 'Sort' : 'Technique'} : {starterSkill?.name} · Passif : {starterPassive?.name}
             </div>
           </div>
         </div>
         <div className="rounded-xl bg-[#18110D] border border-[#2E2219] p-2.5 space-y-1 text-[11px] text-[#C8B092] leading-snug">
           <p>
-            <strong className="text-[#FAF1E2]">Ressource :</strong> {selectedGuide.resourceName} — {selectedGuide.howToCharge}
+            <strong className="text-[#FAF1E2]">{selectedGuide.resourceName} :</strong> {selectedGuide.howToCharge}
           </p>
           <p>
-            <strong className="text-[#FEF08A]">Ultime :</strong> {selectedGuide.ultimateName} — {selectedGuide.ultimateDetail}
+            <strong className="text-[#FEF08A]">{selectedClass.specialName} :</strong> {selectedGuide.ultimateDetail}
           </p>
         </div>
       </div>
@@ -449,7 +496,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
               </button>
             )}
             <div className="min-w-0">
-              <h1 className="font-display text-base sm:text-xl font-extrabold tracking-tight text-[#FAF1E2] leading-tight truncate">
+              <h1 className="font-display text-base sm:text-xl font-extrabold tracking-tight text-[#FAF1E2] leading-tight break-words">
                 Créez votre Combattant
               </h1>
               <p className="hidden sm:block text-xs text-[#9A8670]">
@@ -476,18 +523,18 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
       {sponsorMaster && (
         <div
           data-testid="sponsor-welcome-banner"
-          className="border-b border-[#E8B54A]/45 bg-gradient-to-r from-[#2D1F12] via-[#3A2714] to-[#2D1F12] px-3 py-2 text-center text-xs sm:text-sm font-bold text-[#FEF08A]"
+          className="border-b border-[#E8B54A]/45 bg-[#33230F] px-3 py-2 text-center text-xs sm:text-sm font-bold text-[#FEF08A]"
         >
-          🥋 Dojo de <span className="underline">{sponsorMaster.name}</span> (Niv. {sponsorMaster.level}) — Bonus :{' '}
+          Dojo de <span className="underline">{sponsorMaster.name}</span> (niveau {sponsorMaster.level}) — Bonus :{' '}
           <span className="text-[#4ADE80]">+120 Or, +3 Fureur &amp; 1 Coffre Rare</span> !
         </div>
       )}
       {pendingChallenge && (
         <div
           data-testid="challenge-welcome-banner"
-          className="border-b border-[#D94126]/60 bg-gradient-to-r from-[#3A1410] via-[#521A14] to-[#3A1410] px-3 py-2 text-center text-xs sm:text-sm font-bold text-[#FFF1E6]"
+          className="border-b border-[#D94126]/60 bg-[#461812] px-3 py-2 text-center text-xs sm:text-sm font-bold text-[#FFF1E6]"
         >
-          ⚔️ Défi direct de <span className="underline text-[#FACC15]">{pendingChallenge.name}</span> (Niv. {pendingChallenge.level}) ! Créez votre combattant ou connectez-vous.
+          Défi lancé par <span className="underline text-[#FACC15]">{pendingChallenge.name}</span> (niveau {pendingChallenge.level}) ! Créez votre combattant ou connectez-vous.
         </div>
       )}
 
@@ -532,8 +579,8 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                 <p className="font-display text-lg sm:text-2xl font-extrabold text-[#FAF1E2] break-words leading-tight">
                   {name.trim() || 'Votre Héros'}
                 </p>
-                <p className="text-[11px] sm:text-xs text-[#C8B092] truncate">
-                  {selectedOrigin.role} · Niv. 1
+                <p className="text-[11px] sm:text-xs text-[#C8B092] break-words leading-snug">
+                  {selectedOrigin.role} · niveau 1
                 </p>
               </div>
               <button
@@ -581,7 +628,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                 Pseudo du Combattant
               </span>
               <span className="font-mono-num text-[11px] text-[#9A8670]">
-                1re maj. · {name.trim().length}/12
+                {name.trim().length} / 12 lettres
               </span>
             </label>
             <div className="flex gap-2">
@@ -597,7 +644,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                   if (nameError) setNameError('');
                 }}
                 placeholder="Ex : Kaelen, Freya, Brutus…"
-                className="flex-1 min-h-[44px] rounded-xl border-2 border-[#3E2D20] focus:border-[#E8B54A] bg-[#140F0B] px-3 font-display text-base font-bold text-[#FAF1E2] placeholder:text-[#6E5A47] outline-none"
+                className="flex-1 min-h-[44px] rounded-xl border-2 border-[#3E2D20] focus:border-[#E8B54A] bg-[#140F0B] px-3 font-display text-base font-bold text-[#FAF1E2] placeholder:text-[#958169] outline-none"
               />
               <button
                 type="button"
@@ -623,7 +670,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
             ) : pseudoStatus === 'checking' ? (
               <p className="text-[11px] font-semibold text-[#A8957D]">Vérification de la disponibilité…</p>
             ) : pseudoStatus === 'available' ? (
-              <p className="text-[11px] font-bold text-[#4ADE80]">✓ Pseudo disponible</p>
+              <p className="text-[11px] font-bold text-[#4ADE80]">Pseudo disponible</p>
             ) : null}
           </form>
 
@@ -690,7 +737,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                         <WeaponIconSvg weaponId={origin.weapon} size={20} />
                       </div>
                       <span
-                        className="text-[10px] font-extrabold leading-tight text-center truncate w-full"
+                        className="text-[10px] font-extrabold leading-tight text-center break-words w-full"
                         style={{ color: active ? '#FEF08A' : '#C8B092' }}
                       >
                         {cls.name}
@@ -768,6 +815,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
               </div>
 
               {/* Mobile/Tablet Stats + Starter Kit (moved inside Class tab so preview stays compact!) */}
+              {buildPicker}
               <div className="lg:hidden">{statsAndKitCard}</div>
 
               <button
@@ -778,7 +826,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
                 }}
                 className="w-full rounded-2xl border border-dashed border-[#5C4533] bg-[#1B130E] hover:bg-[#261B14] p-3 text-center text-xs font-bold text-[#FEF08A] cursor-pointer"
               >
-                Personnaliser le visage, la tenue et les couleurs →
+                Personnaliser le visage, la tenue et les couleurs
               </button>
             </div>
           )}

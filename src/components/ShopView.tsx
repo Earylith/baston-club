@@ -3,30 +3,45 @@ import { Check, Flame, Gift, Scale, X } from 'lucide-react';
 import { CONSUMABLE_LIST, GEAR_LIST, PET_LIST, SKILL_LIST, WEAPON_LIST } from '../game/catalog';
 import {
   canClassUseItem,
-  computePowerRating,
   getBruteCombatClass,
   getItemMinLevel,
   getMinLevelForPet,
   getWeaponQuality,
   getWeaponQualityInfo,
   RARITY_META,
+  WEAPON_QUALITY_ALL,
 } from '../game/balance';
-import { describeGearBonuses, describeWeaponDamage, slotLabel } from '../game/describe';
-import { CHEST_DROP_RATES, CHEST_TIER_ORDER, CHEST_TIERS, getChestShopPrice } from '../game/dailyChest';
+import { deNom, slotLabel } from '../game/describe';
+import {
+  CHEST_DROP_RATES,
+  CHEST_TIER_ORDER,
+  CHEST_TIERS,
+  CHEST_UPGRADE_CHANCE,
+  getChestShopPrice,
+  MYTHIC_PITY_EVERY,
+  secondLootTable,
+} from '../game/dailyChest';
 import { FUREUR_SHOP_PACKS, FureurShopPack, getGoldFureurPackPrice } from '../game/fureur';
 import { computeActiveGearSets, getGearSetForItem } from '../game/gearSets';
 import { describeSpell, getSpellSpec } from '../game/spells';
 import { soundEngine } from '../game/soundEngine';
 import { Brute, ConsumableDef, FureurState, GearDef, GearSlot, PetDef, Rarity, SkillDef, WeaponDef } from '../game/types';
-import { GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
+import { FlaskIcon, GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { FureurBadge } from './FureurBadge';
 import { ComparableItem, InlineCompareCard, ItemCompareModal } from './ItemComparePanel';
 import { canCompareItems } from '../game/itemCompare';
+import { gearFitsBuild, weaponFitsBuild } from '../game/buildFit';
+import { BUILDS, buildOf, getClassBuilds } from '../game/builds';
+import { PROPERTIES, PROPERTY_IDS, PropertyId } from '../game/properties';
+import { THEME_LIST } from '../game/themeGear';
+import { mainPropertyTag } from './Affinity';
+import { GearFacts, SetFacts, WeaponFacts } from './ItemFacts';
 import {
   Btn,
   Chip,
   DetailPane,
   FighterPreview,
+  FilterSelect,
   Gold,
   ItemTile,
   PanelTitle,
@@ -38,6 +53,7 @@ import {
   Tabs,
   TileGrid,
   useIsDesktop,
+  Toast,
 } from './kit';
 
 interface ShopViewProps {
@@ -71,6 +87,8 @@ export const SLOT_NAME: Record<GearSlot, string> = {
   shield: 'Bouclier',
 };
 const SOON = 10;
+/** L'image remplit la tuile : c'est elle qu'on vient regarder. */
+const TILE_ICON = 64;
 
 /** Trois groupes : ce qu'on peut prendre maintenant (le meilleur d'abord), ce qui arrive bientôt, le reste. */
 function bands<T>(list: T[], level: number, lvlOf: (x: T) => number) {
@@ -90,16 +108,24 @@ export const ShopView: React.FC<ShopViewProps> = ({
 }) => {
   const desktop = useIsDesktop();
   const cls = useMemo(() => getBruteCombatClass(brute), [brute]);
-  const power = useMemo(() => computePowerRating(brute), [brute]);
   const [tab, setTab] = useState<ShopTab>('gear');
   const [slot, setSlot] = useState<'all' | GearSlot>('all');
   const [rarityFilter, setRarityFilter] = useState<'all' | Rarity>('all');
+  const [effect, setEffect] = useState<'all' | PropertyId>('all');
+  /** ensemble : tous, ceux de la classe, les pièces uniques, ou un thème */
+  const [family, setFamily] = useState('all');
+  /** armes : toutes, celles de la classe, ou une voie */
+  const [way, setWay] = useState('all');
+  const [forMe, setForMe] = useState(false);
+  const voie = buildOf(cls.id, brute.build);
   const [showLater, setShowLater] = useState(false);
   const [pick, setPick] = useState<Pick | null>(null);
   const [pinnedCompare, setPinnedCompare] = useState<ComparableItem | null>(null);
   const [comparePair, setComparePair] = useState<{ left: ComparableItem; right: ComparableItem; leftTag: string; rightTag: string } | null>(null);
   const [flex, setFlex] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
+  /** sur téléphone, les listes de filtres ne s'ouvrent qu'à la demande */
+  const [showFilters, setShowFilters] = useState(false);
 
   useEffect(() => {
     if (!toast) return;
@@ -117,23 +143,46 @@ export const ShopView: React.FC<ShopViewProps> = ({
         (g) =>
           canClassUseItem(g, cls.id) &&
           (slot === 'all' || g.slot === slot) &&
-          (rarityFilter === 'all' || g.rarity === rarityFilter)
+          (rarityFilter === 'all' || g.rarity === rarityFilter) &&
+          (effect === 'all' || !!g.props?.[effect]) &&
+          (family === 'all' || (family === 'class' ? !g.theme && !g.unique : family === 'unique' ? !!g.unique : g.theme === family)) &&
+          (!forMe || gearFitsBuild(g, voie))
       ),
-    [cls.id, slot, rarityFilter]
+    [cls.id, slot, rarityFilter, effect, family, forMe, voie]
   );
   const weapons = useMemo(
     () =>
       WEAPON_LIST.filter(
-        (w) => canClassUseItem(w, cls.id) && (rarityFilter === 'all' || w.rarity === rarityFilter)
+        (w) =>
+          canClassUseItem(w, cls.id) &&
+          (rarityFilter === 'all' || w.rarity === rarityFilter) &&
+          (effect === 'all' || !!w.props?.[effect]) &&
+          (way === 'all' || (way === 'class' ? !w.build : w.build === way)) &&
+          (!forMe || weaponFitsBuild(w, voie))
       ),
-    [cls.id, rarityFilter]
+    [cls.id, rarityFilter, effect, way, forMe, voie]
   );
+  /** les effets que porte au moins un objet de l'onglet, pour ne jamais proposer un filtre vide */
+  const effects = useMemo(() => {
+    const pool = tab === 'weapons' ? WEAPON_LIST.filter((w) => canClassUseItem(w, cls.id)) : GEAR_LIST.filter((g) => canClassUseItem(g, cls.id));
+    return PROPERTY_IDS.filter((id) => pool.some((x) => !!x.props?.[id])).sort((a, b) => PROPERTIES[a].name.localeCompare(PROPERTIES[b].name, 'fr'));
+  }, [tab, cls.id]);
+  const filtered = rarityFilter !== 'all' || effect !== 'all' || forMe || (tab === 'weapons' ? way !== 'all' : family !== 'all' || slot !== 'all');
+  const picked = [rarityFilter, effect, tab === 'weapons' ? way : family].filter((v) => v !== 'all').length;
+  const clearFilters = () => {
+    setRarityFilter('all');
+    setEffect('all');
+    setFamily('all');
+    setWay('all');
+    setForMe(false);
+    setSlot('all');
+  };
   const skills = useMemo(() => SKILL_LIST.filter((s) => canClassUseItem(s, cls.id)), [cls.id]);
 
   const changeTab = (t: ShopTab) => {
     soundEngine.playClick();
     setTab(t);
-    setRarityFilter('all');
+    clearFilters();
     setShowLater(false);
     setPick(null);
     setPinnedCompare(null);
@@ -235,9 +284,9 @@ export const ShopView: React.FC<ShopViewProps> = ({
   /* ---------- tuiles ---------- */
   const priceFoot = (price: number, lvl: number, owned: boolean, label = 'Possédé') =>
     owned ? (
-      <span className="text-[#6B5A48]">{label}</span>
+      <span className="text-[#958169]">{label}</span>
     ) : brute.level < lvl ? (
-      <span className="text-[#6B5A48]">Niv. {lvl}</span>
+      <span className="text-[#958169]">Niveau {lvl}</span>
     ) : (
       <span className={brute.gold >= price ? 'text-[#E8B54A]' : 'text-[#8A5A4A]'}>{price.toLocaleString('fr-FR')} or</span>
     );
@@ -250,9 +299,10 @@ export const ShopView: React.FC<ShopViewProps> = ({
       <ItemTile
         key={g.id}
         testId={`shop-gear-${g.id}`}
-        icon={<GearIconSvg slot={g.slot} gearId={g.id} size={44} />}
+        icon={<GearIconSvg slot={g.slot} gearId={g.id} size={TILE_ICON} />}
         rarity={g.rarity}
         name={g.name}
+        tag={mainPropertyTag(g.props)}
         selected={pick?.kind === 'gear' && pick.item.id === g.id}
         state={isEq ? 'equipped' : owned ? 'owned' : brute.level < lvl ? 'locked' : 'buy'}
         footer={priceFoot(g.price, lvl, owned)}
@@ -268,9 +318,10 @@ export const ShopView: React.FC<ShopViewProps> = ({
       <ItemTile
         key={w.id}
         testId={`shop-weapon-${w.id}`}
-        icon={<WeaponIconSvg weaponId={w.id} size={44} />}
+        icon={<WeaponIconSvg weaponId={w.id} size={TILE_ICON} />}
         rarity={w.rarity}
         name={w.name}
+        tag={mainPropertyTag(w.props)}
         selected={pick?.kind === 'weapon' && pick.item.id === w.id}
         state={inHand ? 'equipped' : owned ? 'owned' : brute.level < lvl ? 'locked' : 'buy'}
         footer={priceFoot(w.price, lvl, owned)}
@@ -297,13 +348,17 @@ export const ShopView: React.FC<ShopViewProps> = ({
     );
   };
 
-  function banded<T>(items: T[], lvlOf: (x: T) => number, tile: (x: T) => React.ReactNode) {
+  function banded<T extends { id: string }>(items: T[], lvlOf: (x: T) => number, tile: (x: T) => React.ReactNode, mine: readonly string[]) {
     const b = bands(items, brute.level, lvlOf);
+    const had = b.now.filter((x) => mine.includes(x.id)).length;
     return (
       <div className="space-y-5">
         {b.now.length > 0 && (
           <div className="space-y-2">
-            <PanelTitle>À votre niveau · {b.now.length}</PanelTitle>
+            <PanelTitle>
+              À votre niveau · {b.now.length - had}
+              {had > 0 ? `, plus ${had} déjà à vous` : ''}
+            </PanelTitle>
             <TileGrid>{b.now.map(tile)}</TileGrid>
           </div>
         )}
@@ -328,12 +383,52 @@ export const ShopView: React.FC<ShopViewProps> = ({
     );
   }
 
+  /* ---------- filtres ---------- */
+  const filters = (extra: React.ReactNode) => (
+    <div className="flex flex-wrap items-center gap-1.5">
+      <Chip active={forMe} onClick={() => setForMe((v) => !v)} title={`Ce qui va à la voie ${voie.name}`}>
+        Pour ma voie : {voie.name}
+      </Chip>
+      {!desktop && (
+        <Chip active={showFilters || picked > 0} onClick={() => setShowFilters((v) => !v)}>
+          {picked > 0 ? `Filtres (${picked})` : 'Filtres'}
+        </Chip>
+      )}
+      {(desktop || showFilters) && (
+        <>
+          <FilterSelect label="Couleur" testId="shop-filter-rarity" value={rarityFilter} none="all" onChange={(v) => setRarityFilter(v as 'all' | Rarity)}>
+            <option value="all">Toutes les couleurs</option>
+            {CHEST_TIER_ORDER.map((r) => (
+              <option key={r} value={r}>{RARITY_META[r].label}</option>
+            ))}
+          </FilterSelect>
+          <FilterSelect label="Effet" testId="shop-filter-effect" value={effect} none="all" onChange={(v) => setEffect(v as 'all' | PropertyId)}>
+            <option value="all">Tous les effets</option>
+            {effects.map((id) => (
+              <option key={id} value={id}>{PROPERTIES[id].name}</option>
+            ))}
+          </FilterSelect>
+          {extra}
+        </>
+      )}
+      {filtered && (
+        <button type="button" onClick={clearFilters} className="h-9 cursor-pointer px-1.5 text-left text-xs font-semibold text-[#C9B59C] underline underline-offset-4 hover:text-[#F3E9D8]">
+          Tout afficher
+        </button>
+      )}
+      {effect !== 'all' && PROPERTIES[effect] && <p className="basis-full text-xs leading-snug text-[#C9B59C]"><strong style={{ color: PROPERTIES[effect].color }}>{PROPERTIES[effect].name}</strong> : {PROPERTIES[effect].tip}</p>}
+    </div>
+  );
+  const nothing = (
+    <p className="py-6 text-sm text-[#A8957D]">Aucun objet avec ces filtres.</p>
+  );
+
   /* ---------- liste ---------- */
   const list = (
     <>
       {tab === 'gear' && (
         <>
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+          <div className="flex flex-wrap gap-1.5">
             <Chip
               active={slot === 'all'}
               onClick={() => {
@@ -358,41 +453,34 @@ export const ShopView: React.FC<ShopViewProps> = ({
               </Chip>
             ))}
           </div>
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-            <Chip active={rarityFilter === 'all'} onClick={() => setRarityFilter('all')}>
-              Toutes couleurs
-            </Chip>
-            {CHEST_TIER_ORDER.map((r) => (
-              <Chip key={r} active={rarityFilter === r} onClick={() => setRarityFilter(r)}>
-                <span className="inline-flex items-center gap-1.5">
-                  <RarityDot rarity={r} />
-                  {RARITY_META[r].label}
-                </span>
-              </Chip>
-            ))}
-          </div>
-          {banded(gear, getItemMinLevel, gearTile)}
+          {filters(
+            <FilterSelect label="Ensemble" testId="shop-filter-set" value={family} none="all" onChange={setFamily}>
+              <option value="all">Tous les ensembles</option>
+              <option value="class">Panoplies de la classe</option>
+              <option value="unique">Pièces uniques</option>
+              {THEME_LIST.map((t) => (
+                <option key={t.id} value={t.id}>Ensemble {t.name}</option>
+              ))}
+            </FilterSelect>
+          )}
+          {gear.length === 0 ? nothing : banded(gear, getItemMinLevel, gearTile, ownedGear)}
         </>
       )}
       {tab === 'weapons' && (
         <>
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-            <Chip active={rarityFilter === 'all'} onClick={() => setRarityFilter('all')}>
-              Toutes couleurs
-            </Chip>
-            {CHEST_TIER_ORDER.map((r) => (
-              <Chip key={r} active={rarityFilter === r} onClick={() => setRarityFilter(r)}>
-                <span className="inline-flex items-center gap-1.5">
-                  <RarityDot rarity={r} />
-                  {RARITY_META[r].label}
-                </span>
-              </Chip>
-            ))}
-          </div>
-          {banded(weapons, getItemMinLevel, weaponTile)}
+          {filters(
+            <FilterSelect label="Voie" testId="shop-filter-way" value={way} none="all" onChange={setWay}>
+              <option value="all">Toutes les voies</option>
+              <option value="class">Armes de la classe</option>
+              {getClassBuilds(cls.id).filter((b) => !b.standard).map((b) => (
+                <option key={b.id} value={b.id}>Voie {BUILDS[b.id].name}</option>
+              ))}
+            </FilterSelect>
+          )}
+          {weapons.length === 0 ? nothing : banded(weapons, getItemMinLevel, weaponTile, brute.weapons)}
         </>
       )}
-      {tab === 'skills' && banded(skills, getItemMinLevel, skillTile)}
+      {tab === 'skills' && banded(skills, getItemMinLevel, skillTile, brute.skills)}
       {tab === 'pets' && (
         <TileGrid min={110}>
           {PET_LIST.map((p) => {
@@ -535,8 +623,6 @@ export const ShopView: React.FC<ShopViewProps> = ({
       const owned = ownedGear.includes(g.id);
       const isEq = equipped[g.slot] === g.id;
       const tryOn = { ...equipped, [g.slot]: g.id };
-      const after = computePowerRating({ ...brute, ownedGear: owned ? ownedGear : [...ownedGear, g.id], equippedGear: tryOn });
-      const delta = after - power;
       const cur = equipped[g.slot] ? GEAR_LIST.find((x) => x.id === equipped[g.slot]) : null;
       const set = getGearSetForItem(g.id);
       const setCount = set ? computeActiveGearSets({ ...brute, equippedGear: tryOn }).find((s) => s.set.id === set.id)?.equippedCount ?? 0 : 0;
@@ -546,7 +632,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
       head = <HeadLine icon={<GearIconSvg slot={g.slot} gearId={g.id} size={40} />} name={g.name} rarity={g.rarity} sub={`${slotLabel(g.slot, cls.id, g)} · niveau ${lvl}`} />;
       body = (
         <>
-          <Bonuses lines={describeGearBonuses(g, 0, cls.id)} />
+          <GearFacts gear={g} classId={cls.id} />
           {!isEq ? (
             <InlineCompareCard
               brute={brute}
@@ -578,24 +664,12 @@ export const ShopView: React.FC<ShopViewProps> = ({
                 className="mt-2 w-full min-h-[34px] rounded-lg border border-[#3E2E22] bg-[#16100C] hover:border-[#E8B54A] px-3 text-xs font-bold text-[#FEF08A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Scale className="w-3.5 h-3.5" />
-                Comparer à un autre {slotLabel(g.slot, cls.id, g)}
+                Comparer avec une autre pièce
               </button>
             </div>
           )}
-          {set && (
-            <div className="pt-3 space-y-1.5">
-              <PanelTitle right={<span className="text-xs font-mono-num text-[#A8957D]">{setCount} portée{setCount > 1 ? 's' : ''}</span>}>
-                Panoplie {set.shortName}
-              </PanelTitle>
-              {set.bonuses.map((t) => (
-                <p key={t.requiredPieces} className={`text-xs leading-snug ${setCount >= t.requiredPieces ? 'text-[#4ADE80]' : 'text-[#7A6753]'}`}>
-                  <span className="font-mono-num font-bold">{t.requiredPieces} p.</span> {t.passiveTitle ? `${t.passiveTitle} : ` : ''}
-                  {t.label}
-                </p>
-              ))}
-            </div>
-          )}
-          <p className="pt-3 text-xs text-[#7A6753] leading-relaxed">{g.description}</p>
+          {set && <SetFacts set={set} count={setCount} />}
+          <p className="pt-3 text-xs text-[#958169] leading-relaxed">{g.description}</p>
         </>
       );
       action = isEq ? (
@@ -623,7 +697,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
       head = <HeadLine icon={<WeaponIconSvg weaponId={w.id} size={40} />} name={w.name} rarity={w.rarity} sub={`Arme · niveau ${lvl}`} />;
       body = (
         <>
-          <Row label="Dégâts" value={describeWeaponDamage(w, q)} />
+          <WeaponFacts brute={brute} weapon={w} quality={q} tier={owned ? brute.weaponUpgrades?.[w.id] ?? 0 : 0} />
           {owned && (
             <Row
               label="Qualité"
@@ -665,10 +739,10 @@ export const ShopView: React.FC<ShopViewProps> = ({
               className="mt-2.5 w-full min-h-[34px] rounded-lg border border-[#3E2E22] bg-[#16100C] hover:border-[#E8B54A] px-3 text-xs font-bold text-[#FEF08A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Scale className="w-3.5 h-3.5" />
-              Comparer à une autre arme
+              Comparer avec une autre arme
             </button>
           )}
-          <p className="pt-3 text-xs text-[#7A6753] leading-relaxed">{w.description}</p>
+          <p className="pt-3 text-xs text-[#958169] leading-relaxed">{w.description}</p>
         </>
       );
       action = inHand ? done('En main') : owned ? (
@@ -688,7 +762,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
       body = (
         <>
           <p className="text-sm text-[#E6D5BE] leading-relaxed">{spec ? describeSpell(spec) : s.description}</p>
-          {spec && <p className="pt-2 text-xs text-[#7A6753] leading-relaxed">{s.description}</p>}
+          {spec && <p className="pt-2 text-xs text-[#958169] leading-relaxed">{s.description}</p>}
         </>
       );
       action = owned ? done('Déjà appris') : buyButton(s.price, lvl, () => skillAction(s), 'Apprendre');
@@ -696,14 +770,14 @@ export const ShopView: React.FC<ShopViewProps> = ({
       const p = pick.item;
       const lvl = getMinLevelForPet(p.id);
       const owned = brute.pets.includes(p.id);
-      head = <HeadLine icon={<PetIconSvg petId={p.id} size={40} />} name={p.name} sub={`Compagnon · niveau ${lvl}`} />;
+      head = <HeadLine icon={<PetIconSvg petId={p.id} size={40} />} name={p.name} sub={`Familier · dès le niveau ${lvl}`} />;
       body = (
         <>
           <Row label="Points de vie" value={p.hp} />
           <Row label="Dégâts" value={`${p.minDmg}–${p.maxDmg}`} />
           <Row label="Agilité" value={p.agility} />
           <Row label="Rapidité" value={p.speed} />
-          <p className="pt-3 text-xs text-[#7A6753] leading-relaxed">{p.description}</p>
+          <p className="pt-3 text-xs text-[#958169] leading-relaxed">{p.description}</p>
         </>
       );
       action = owned ? done('Déjà dompté') : buyButton(p.price, lvl, () => petAction(p), 'Dompter');
@@ -711,19 +785,26 @@ export const ShopView: React.FC<ShopViewProps> = ({
       const r = pick.rarity;
       const t = CHEST_TIERS[r];
       const shopPrice = getChestShopPrice(r, brute.level);
-      const rates = CHEST_DROP_RATES[r];
-      head = <HeadLine icon={<Gift className="w-8 h-8" style={{ color: t.glowHex }} />} name={t.name} rarity={r} sub={`${t.cards} cartes de butin · RNG par carte`} />;
+      // Un coffre à quatre cartes contient deux pièces : la seconde se tire un rang au-dessous.
+      const tables = t.cards >= 4 ? [CHEST_DROP_RATES[r], CHEST_DROP_RATES[secondLootTable(r)]] : [CHEST_DROP_RATES[r]];
+      const worst = WEAPON_QUALITY_ALL[0];
+      const best = WEAPON_QUALITY_ALL[WEAPON_QUALITY_ALL.length - 1];
+      head = <HeadLine icon={<Gift className="w-8 h-8" style={{ color: t.glowHex }} />} name={t.name} rarity={r} sub={`${tables.length > 1 ? 'Deux pièces' : 'Une pièce'}, une potion, de l’or et des Éclats`} />;
       body = (
         <div className="space-y-3">
           <p className="text-sm text-[#E6D5BE] leading-relaxed">{t.subtitle}</p>
           <div className="rounded-xl border border-[#3A2B20] bg-[#16100C] p-3 space-y-2" data-testid="chest-drop-rates">
-            <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#C9B59C]">
-              Taux de drop RNG (par carte de butin)
-            </p>
+            <div className="flex items-baseline justify-between gap-2 text-xs">
+              <PanelTitle>Chances par rareté</PanelTitle>
+              {tables.length > 1 && (
+                <span className="flex text-right text-[#A8957D]">
+                  <span className="w-16">1re pièce</span>
+                  <span className="w-16">2e pièce</span>
+                </span>
+              )}
+            </div>
             <div className="space-y-1.5">
-              {CHEST_TIER_ORDER.map((rr) => {
-                const pct = rates[rr];
-                if (pct <= 0) return null;
+              {CHEST_TIER_ORDER.filter((rr) => tables.some((tb) => tb[rr] > 0)).map((rr) => {
                 const rm = RARITY_META[rr];
                 return (
                   <div key={rr} className="space-y-0.5">
@@ -732,21 +813,25 @@ export const ShopView: React.FC<ShopViewProps> = ({
                         <RarityDot rarity={rr} />
                         {rm.label}
                       </span>
-                      <span className="font-mono font-bold text-[#FAF1E2]">{pct} %</span>
+                      <span className="flex text-right font-mono-num font-bold text-[#FAF1E2]">
+                        {tables.map((tb, i) => (
+                          <span key={i} className="w-16">
+                            {tb[rr] > 0 ? `${tb[rr].toLocaleString('fr-FR')} %` : '—'}
+                          </span>
+                        ))}
+                      </span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-[#2A1F17] overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{ width: `${Math.max(3, pct)}%`, backgroundColor: rm.hex }}
-                      />
+                    <div className="h-1.5 rounded-sm bg-[#2A1F17] overflow-hidden">
+                      <div className="h-full" style={{ width: `${tables[0][rr]}%`, backgroundColor: rm.hex }} />
                     </div>
                   </div>
                 );
               })}
             </div>
           </div>
-          <p className="text-xs text-[#7A6753] leading-relaxed">
-            Les armes tirées roulent aussi une <strong>Qualité aléatoire</strong> (Normale → Mythique +22 % dégâts). 16 % de chance que le coffre entier monte d’un rang (garanti tous les 10 coffres).
+          <p className="text-xs text-[#A8957D] leading-relaxed">
+            Une arme trouvée a sa qualité, de {worst.label} (−{Math.round((1 - worst.mult) * 100)} % de dégâts) à {best.label} (+{Math.round((best.mult - 1) * 100)} %). Le coffre a{' '}
+            {Math.round(CHEST_UPGRADE_CHANCE * 100)} % de chances de monter d’un rang, et c’est garanti tous les {MYTHIC_PITY_EVERY} coffres.
           </p>
         </div>
       );
@@ -807,7 +892,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
 
   const counts = {
     gear: GEAR_LIST.filter((g) => canClassUseItem(g, cls.id) && getItemMinLevel(g) <= brute.level && !ownedGear.includes(g.id)).length,
-    weapons: weapons.filter((w) => getItemMinLevel(w) <= brute.level && !brute.weapons.includes(w.id)).length,
+    weapons: WEAPON_LIST.filter((w) => canClassUseItem(w, cls.id) && getItemMinLevel(w) <= brute.level && !brute.weapons.includes(w.id)).length,
     skills: skills.filter((s) => getItemMinLevel(s) <= brute.level && !brute.skills.includes(s.id)).length,
   };
 
@@ -815,8 +900,8 @@ export const ShopView: React.FC<ShopViewProps> = ({
     <Screen testId="shop-view">
       <ScreenHeader
         title="Boutique"
-        subtitle={`Objets de ${cls.name.toLowerCase()} et objets communs`}
-        right={<Gold value={brute.gold} className="text-base" />}
+        subtitle={`Objets ${deNom(cls.name.toLowerCase())} et objets communs`}
+        right={<span className="hidden lg:inline"><Gold value={brute.gold} className="text-base" /></span>}
       />
       <Tabs<ShopTab>
         value={tab}
@@ -825,7 +910,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
           { id: 'gear', label: 'Équipement', count: counts.gear },
           { id: 'weapons', label: 'Armes', count: counts.weapons },
           { id: 'skills', label: cls.id === 'arcaniste' ? 'Sorts' : 'Techniques', count: counts.skills },
-          { id: 'pets', label: 'Compagnons' },
+          { id: 'pets', label: 'Familiers' },
           { id: 'chests', label: 'Coffres' },
           { id: 'potions', label: 'Potions' },
           { id: 'fureur', label: 'Fureur' },
@@ -838,10 +923,9 @@ export const ShopView: React.FC<ShopViewProps> = ({
         >
           <span className="flex items-center gap-1.5 min-w-0">
             <Scale className="w-4 h-4 shrink-0 text-[#FACC15]" />
-            <span className="truncate">
-              Comparaison ({pinnedCompare.kind === 'gear' ? slotLabel(pinnedCompare.item.slot, cls.id, pinnedCompare.item) : 'Arme'}) :{' '}
-              <strong>{pinnedCompare.item.name}</strong> · Touchez un autre{' '}
-              {pinnedCompare.kind === 'gear' ? slotLabel(pinnedCompare.item.slot, cls.id, pinnedCompare.item) : 'modèle d’arme'}
+            <span className="break-words leading-snug">
+              À comparer : <strong>{pinnedCompare.item.name}</strong>.{' '}
+              {pinnedCompare.kind === 'gear' ? 'Touchez une autre pièce du même emplacement.' : 'Touchez une autre arme.'}
             </span>
           </span>
           <button
@@ -913,25 +997,13 @@ export const ShopView: React.FC<ShopViewProps> = ({
         />
       )}
       {toast && (
-        <div
-          role="status"
-          className="fixed z-[60] left-1/2 -translate-x-1/2 bottom-20 lg:bottom-6 px-4 h-10 rounded-full bg-[#F3E9D8] text-[#18120E] text-sm font-semibold flex items-center shadow-lg shadow-black/40 toast-in"
-        >
-          {toast}
-        </div>
+        <Toast>{toast}</Toast>
       )}
     </Screen>
   );
 };
 
-const PotionGlyph: React.FC<{ c: ConsumableDef }> = ({ c }) => (
-  <span
-    className="w-10 h-10 rounded-full flex items-center justify-center text-lg font-bold"
-    style={{ backgroundColor: `${c.accentColor}33`, color: c.accentColor }}
-  >
-    {c.shortName.slice(0, 1)}
-  </span>
-);
+const PotionGlyph: React.FC<{ c: ConsumableDef }> = ({ c }) => <FlaskIcon id={c.id} size={72} />;
 
 const HeadLine: React.FC<{ icon: React.ReactNode; name: string; rarity?: Rarity; sub: string }> = ({ icon, name, rarity, sub }) => (
   <div className="flex items-center gap-3 pr-8 lg:pr-0">
@@ -946,12 +1018,3 @@ const HeadLine: React.FC<{ icon: React.ReactNode; name: string; rarity?: Rarity;
   </div>
 );
 
-const Bonuses: React.FC<{ lines: string[] }> = ({ lines }) => (
-  <ul className="flex flex-wrap gap-1.5">
-    {lines.map((l) => (
-      <li key={l} className="px-2 h-7 rounded-md bg-[#2A1F18] text-xs font-semibold text-[#E6D5BE] inline-flex items-center">
-        {l}
-      </li>
-    ))}
-  </ul>
-);

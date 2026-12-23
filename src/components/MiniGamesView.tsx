@@ -123,8 +123,8 @@ export const MiniGamesView: React.FC<MiniGamesViewProps> = ({
             >
               <g.Icon className="w-5 h-5 shrink-0" style={{ color: g.color }} />
               <span className="min-w-0 text-center sm:text-left">
-                <span className="block text-[13px] font-semibold text-[#F3E9D8] truncate">{g.title}</span>
-                <span className="hidden sm:block font-mono-num text-[11px] text-[#8A765F] truncate">
+                <span className="block text-[13px] font-semibold text-[#F3E9D8] break-words leading-snug">{g.title}</span>
+                <span className="hidden sm:block font-mono-num text-[11px] text-[#8A765F] break-words leading-snug">
                   {g.best > 0 ? `Record ${g.best}` : 'Aucun record'}
                 </span>
               </span>

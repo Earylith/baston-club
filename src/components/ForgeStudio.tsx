@@ -1,9 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowUpCircle,
   Award,
   Check,
-  Coins,
   Dices,
   Dumbbell,
   Gem,
@@ -13,7 +11,6 @@ import {
   PawPrint,
   RotateCcw,
   Shield,
-  ShoppingBag,
   Sparkles,
   Swords,
   Zap,
@@ -31,7 +28,6 @@ import {
   OUTFIT_PRIMARY_PALETTE,
   OUTFIT_SECONDARY_PALETTE,
   OUTFIT_STYLES,
-  PETS,
   SKIN_PALETTE,
   WAR_PAINT_STYLES,
   WEAPONS,
@@ -41,18 +37,13 @@ import {
   computePowerRating,
   getBruteCombatClass,
   getGearUpgradeCost,
-  getMaxTrainingForLevel,
-  getRemainingTrainingForLevel,
   MAX_LEVEL,
   RARITY_META,
   NO_SHIELD_BONUS_LABEL,
 } from '../game/balance';
 import {
-  computeEffectiveStats,
   getLeagueForLevel,
-  getTrainingCost,
   randomAppearance,
-  trainBruteStat,
 } from '../game/bruteGenerator';
 import {
   drawPet,
@@ -75,26 +66,18 @@ import {
   MASTERY_TIERS,
   MAX_MASTERY_RANK,
 } from '../game/weaponMastery';
-import { getStatAffinity } from '../game/statAffinity';
-import {
-  getMaxPetLevelForBrute,
-  getNextPetUnlockLevel,
-  getPetLevel,
-  getPetUpgradeCost,
-  getScaledPetCombatStats,
-  MAX_PET_LEVEL,
-  PET_MILESTONES,
-  upgradePet,
-} from '../game/pets';
-import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
-import { getShowStatHints, setShowStatHints } from '../game/uiPrefs';
-import { Brute, BruteAppearance, BruteStats, GearId, WeaponId } from '../game/types';
-import { PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
+import { getPetLevel, getPetStage } from '../game/pets';
+import { slotLabel } from '../game/describe';
+import { Brute, BruteAppearance, GearId, WeaponId } from '../game/types';
+import { WeaponIconSvg } from './BrutePortraitSvg';
+import { PetKennel } from './PetKennel';
 import { ForgeCraftingPanel } from './ForgeCraftingPanel';
 import { TalentTreePanel } from './TalentTreePanel';
+import { TrainingCamp } from './TrainingCamp';
 import { EquipmentTab } from './EquipmentTab';
-import { Gold, ScreenHeader, Tabs } from './kit';
+import { Gold, ScreenHeader, Tabs, Toast } from './kit';
 import { screenDpr } from '../game/renderQuality';
+import { pointLines } from '../game/points';
 
 type AtelierTab = 'equip' | 'talents' | 'renfort' | 'mastery' | 'pets' | 'look' | 'camp';
 
@@ -124,15 +107,6 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
     brute.favoriteWeapon ?? brute.weapons[0] ?? null
   );
   const [feedbackToast, setFeedbackToast] = useState<string | null>(null);
-  const [showStatHints, setShowStatHintsState] = useState<boolean>(() => getShowStatHints());
-  const toggleStatHints = () => {
-    soundEngine.playClick();
-    setShowStatHintsState((prev) => {
-      const next = !prev;
-      setShowStatHints(next);
-      return next;
-    });
-  };
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const swingTimerRef = useRef(0);
@@ -156,7 +130,6 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
     return () => clearTimeout(id);
   }, [feedbackToast]);
 
-  const effectiveStats = useMemo(() => computeEffectiveStats(brute), [brute]);
   const powerRating = useMemo(() => computePowerRating(brute), [brute]);
   const combatClass = useMemo(() => getBruteCombatClass(brute), [brute]);
   const league = useMemo(() => getLeagueForLevel(brute.level), [brute.level]);
@@ -165,9 +138,6 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
   const weaponUpgrades = brute.weaponUpgrades ?? {};
   const gearUpgrades = brute.gearUpgrades ?? {};
   const shards = brute.shards ?? 0;
-  const remainingTraining = getRemainingTrainingForLevel(brute);
-  const maxTraining = getMaxTrainingForLevel(brute.level);
-  const usedTraining = brute.trainingUsed ?? 0;
 
   // Live Courtyard Showcase Canvas (pinned above mobile scroll panel)
   useEffect(() => {
@@ -205,6 +175,8 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
     ro.observe(canvas);
     handleResize();
 
+    let petPose: PetPose | null = null;
+    let petShown = '';
     const loop = (now: number) => {
       if (now - lastDraw < 33) {
         rafId = requestAnimationFrame(loop);
@@ -262,7 +234,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
 
       const groundY = layout.screenGroundY;
       // scène en largeur (téléphone, écran moyen) ou en hauteur (colonne de gauche sur grand écran) :
-      // en hauteur, le personnage est plus grand et le compagnon se serre contre lui
+      // en hauteur, le personnage est plus grand et le familier se serre contre lui
       const tall = h > w * 1.2;
       const stageScale = (tall ? Math.min(w / 165, h / 280) : Math.min(w / 320, h / 200)) * 0.96;
       const activeBrute = bruteRef.current;
@@ -272,18 +244,17 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
       const swingArc = swingTimerRef.current > 0 ? Math.sin(swingProgress * Math.PI) : 0;
 
       if (activeBrute.pets.length > 0) {
-        const petPose: PetPose = {
-          x: w * 0.5 - (tall ? 44 : 88) * stageScale,
-          y: Math.abs(Math.sin(t * 2.5)) * 4,
-          facing: 1,
-          scaleX: 1,
-          scaleY: 1,
-          runCycle: t * 3.4,
-          biteOpen: swingArc * 0.8,
-          hitFlash: 0,
-          koAlpha: 1,
-        };
-        drawPet(ctx, activeBrute.pets[0], petPose, groundY + 2, stageScale * (tall ? 0.66 : 0.78));
+        const petId = activeBrute.pets[0];
+        // la même pose d'une image à l'autre : c'est elle qui porte la respiration et les gestes de l'animal
+        if (!petPose || petShown !== petId) {
+          petShown = petId;
+          petPose = { x: 0, y: 0, facing: 1, scaleX: 1, scaleY: 1, runCycle: 0, biteOpen: 0, hitFlash: 0, koAlpha: 1, t };
+        }
+        petPose.x = w * 0.5 - (tall ? 46 : 84) * stageScale;
+        petPose.t = t;
+        petPose.stage = getPetStage(getPetLevel(activeBrute, petId));
+        petPose.howl = swingArc > 0.05;
+        drawPet(ctx, petId, petPose, groundY + 2, stageScale * (tall ? 0.54 : 0.62));
       }
 
       const armSwing =
@@ -441,15 +412,6 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
     onUpdateBrute(updated);
   };
 
-  const handleTrainStat = (stat: keyof BruteStats, label: string) => {
-    const updated = trainBruteStat(brute, stat);
-    if (!updated) return;
-    soundEngine.playCoin();
-    swingTimerRef.current = 0.52;
-    onUpdateBrute(updated);
-    setFeedbackToast(`${label} améliorée !`);
-  };
-
   const tabs: { id: AtelierTab; label: string; icon: React.ReactNode }[] = [
     { id: 'equip', label: 'Équipement', icon: <Shield className="w-3.5 h-3.5 shrink-0" /> },
     {
@@ -459,7 +421,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
     },
     { id: 'renfort', label: 'Forge', icon: <Hammer className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'mastery', label: 'Maîtrise', icon: <Award className="w-3.5 h-3.5 shrink-0" /> },
-    { id: 'pets', label: 'Compagnons', icon: <PawPrint className="w-3.5 h-3.5 shrink-0" /> },
+    { id: 'pets', label: 'Familiers', icon: <PawPrint className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'look', label: 'Apparence', icon: <Palette className="w-3.5 h-3.5 shrink-0" /> },
     { id: 'camp', label: 'Entraînement', icon: <Dumbbell className="w-3.5 h-3.5 shrink-0" /> },
   ];
@@ -473,7 +435,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
         title="Atelier"
         subtitle={`${combatClass.name} · niveau ${brute.level} · IP ${powerRating}`}
         right={
-          <span className="flex items-center gap-3">
+          <span className="hidden items-center gap-3 lg:flex">
             <span className="inline-flex items-center gap-1 text-sm font-mono-num font-semibold text-[#7DD3FC]" title="Éclats de forge">
               <Gem className="w-4 h-4" />
               {shards}
@@ -483,7 +445,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
         }
       />
       <div className="flex-1 min-h-0 flex flex-col min-[87.5rem]:flex-row gap-3 lg:gap-4">
-        <section className={`relative h-[180px] sm:h-[220px] ${activeTab === 'look' ? '' : 'lg:hidden min-[87.5rem]:block'} min-[87.5rem]:h-auto min-[87.5rem]:self-stretch min-[87.5rem]:w-[320px] 2xl:w-[400px] shrink-0 rounded-xl overflow-hidden border border-[#33261D] bg-[#D9B684]`}>
+        <section className={`relative h-[180px] sm:h-[220px] ${activeTab === 'look' ? '' : activeTab === 'pets' ? 'hidden min-[87.5rem]:block' : 'lg:hidden min-[87.5rem]:block'} min-[87.5rem]:h-auto min-[87.5rem]:self-stretch min-[87.5rem]:w-[320px] 2xl:w-[400px] shrink-0 rounded-xl overflow-hidden border border-[#33261D] bg-[#D9B684]`}>
           <canvas ref={canvasRef} onClick={triggerTestSwing} data-testid="forge-canvas" className="absolute inset-0 w-full h-full cursor-pointer" />
           <div className="absolute top-2 right-2 flex gap-1.5">
             <button
@@ -497,15 +459,13 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
             </button>
           </div>
           <div className="absolute left-2 right-2 bottom-2 flex items-center justify-between gap-2 pointer-events-none">
-            <span className="h-7 px-2.5 rounded-md bg-[#18120E]/80 text-[11px] font-semibold text-[#F3E9D8] flex items-center truncate">
+            <span className="min-h-7 py-1 px-2.5 rounded-md bg-[#18120E]/80 text-[11px] font-semibold text-[#F3E9D8] flex items-center leading-tight">
               {previewWeapon ? `${WEAPONS[previewWeapon].name}${(weaponUpgrades[previewWeapon] ?? 0) > 0 ? ` +${weaponUpgrades[previewWeapon]}` : ''}` : 'Mains nues'}
             </span>
           </div>
         </section>
         {feedbackToast && (
-          <div role="status" className="fixed z-40 left-1/2 -translate-x-1/2 bottom-24 lg:bottom-6 h-9 px-4 rounded-lg bg-[#F3E9D8] text-sm font-semibold text-[#18120E] flex items-center shadow-lg toast-in">
-            {feedbackToast}
-          </div>
+          <Toast>{feedbackToast}</Toast>
         )}
 
         <section className="flex-1 min-w-0 min-h-0 flex flex-col gap-3">
@@ -530,7 +490,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
           ) : (
           <div ref={drawerScrollRef} className="theme-dark flex-1 min-h-0 lg:overflow-y-auto lg:pr-1 space-y-4 pb-2">
           {activeTab === 'talents' && (
-            <TalentTreePanel brute={brute} />
+            <TalentTreePanel brute={brute} onUpdateBrute={onUpdateBrute} onFeedback={setFeedbackToast} />
           )}
 
           {activeTab === 'look' && (
@@ -553,7 +513,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                       className="inline-flex items-center gap-1 text-[11px] font-extrabold text-[#B9321A] hover:underline cursor-pointer"
                     >
                       <RotateCcw className="w-3 h-3" />
-                      <span>Nouvelle Brute (Niv. 1)</span>
+                      <span>Nouvelle Brute (niveau 1)</span>
                     </button>
                   )}
                 </div>
@@ -571,7 +531,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                     </span>
                     <span className="text-[10px] font-bold text-[#E6C79C]">
                       {equippedGear.shield
-                        ? `Bouclier : ${GEAR[equippedGear.shield]?.name}`
+                        ? `${slotLabel('shield', combatClass.id)} : ${GEAR[equippedGear.shield]?.name}`
                         : `Mains libres (${NO_SHIELD_BONUS_LABEL})`}
                     </span>
                   </div>
@@ -617,7 +577,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                           key={b.id}
                           type="button"
                           onClick={() => updateAppearance({ beardStyle: b.id })}
-                          className={`min-h-[38px] px-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer truncate ${
+                          className={`min-h-[38px] px-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer break-words leading-snug ${
                             active
                               ? 'bg-[#241A15] text-[#FAF1E2] border-[#241A15]'
                               : 'bg-[#FAF1E2] text-[#241811] border-[#2A1C14]/25 hover:border-[#2A1C14]'
@@ -642,7 +602,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                           key={w.id}
                           type="button"
                           onClick={() => updateAppearance({ warPaint: w.id })}
-                          className={`min-h-[38px] px-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer truncate ${
+                          className={`min-h-[38px] px-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer break-words leading-snug ${
                             active
                               ? 'bg-[#241A15] text-[#FAF1E2] border-[#241A15]'
                               : 'bg-[#FAF1E2] text-[#241811] border-[#2A1C14]/25 hover:border-[#2A1C14]'
@@ -768,14 +728,8 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
             const canDrill = !prog.isMax && !drillCapped && brute.gold >= drillCost;
             const classId = brute.originId ?? 'gladiateur';
             const active: string[] = [`+${Math.round((bonus.damageMult - 1) * 1000) / 10} % de dégâts d’arme`];
-            if (bonus.critBonus > 0) active.push(`+${Math.round(bonus.critBonus * 1000) / 10} % Critique`);
-            if (bonus.critDamageBonus > 0) active.push(`+${Math.round(bonus.critDamageBonus * 1000) / 10} % Dégâts critiques`);
-            if (bonus.comboBonus > 0) active.push(`+${Math.round(bonus.comboBonus * 1000) / 10} % Combo`);
+            active.push(...pointLines(bonus, 1));
             if (bonus.postureBonus > 0) active.push(`+${bonus.postureBonus} Posture`);
-            if (bonus.counterBonus > 0) active.push(`+${Math.round(bonus.counterBonus * 1000) / 10} % Contre`);
-            if (bonus.blockBonus > 0) active.push(`+${Math.round(bonus.blockBonus * 1000) / 10} % Parade`);
-            if (bonus.dodgeBonus > 0) active.push(`+${Math.round(bonus.dodgeBonus * 1000) / 10} % Esquive`);
-            if (bonus.spellBoost > 0) active.push(`+${Math.round(bonus.spellBoost * 1000) / 10} % dégâts des sorts`);
             return (
               <div className="space-y-3" data-testid="weapon-mastery-panel">
                 <div className="rounded-xl p-4 bg-[#FAF1E2] border border-[#2A1C14]/25 space-y-3" data-testid="mastery-card">
@@ -798,7 +752,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                     </span>
                   </div>
                   <p className="text-xs text-[#5E4736] leading-snug">
-                    Une progression de longue haleine du Niv. 1 au Niv. 75. Chaque rang : {describeMasteryPerRank(classId)}.
+                    Une progression de longue haleine du niveau 1 au niveau 75. Chaque rang : {describeMasteryPerRank(classId)}.
                   </p>
                   <div>
                     <div className="flex items-center justify-between text-[11px] font-bold text-[#6E5440] mb-1">
@@ -828,22 +782,22 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                           className={`rounded-lg border px-2.5 py-2 text-xs ${
                             unlocked
                               ? 'bg-[#1E130D] text-[#FAF1E2]'
-                              : 'bg-[#EFE1C6] border-[#2A1C14]/20 text-[#5E4736]'
+                              : 'bg-[#1B1410] border-[#33261D] text-[#A8957D]'
                           }`}
                           style={{ borderColor: unlocked ? tier.color : undefined }}
                         >
                           <div className="flex items-center justify-between gap-2">
                             <span
                               className="font-display font-extrabold"
-                              style={{ color: unlocked ? tier.color : '#3E2B1E' }}
+                              style={{ color: unlocked ? tier.color : '#C9B59C' }}
                             >
-                              Palier R.{tier.milestoneRank} · {tier.label}
+                              {tier.label}
                             </span>
                             <span className="text-[10px] font-extrabold">
-                              {unlocked ? '✓ Actif' : `Rang ${tier.milestoneRank}`}
+                              {unlocked ? 'Actif' : `Rang ${tier.milestoneRank}`}
                             </span>
                           </div>
-                          <p className={`text-[11px] mt-0.5 ${unlocked ? 'text-[#E6D5BE]' : 'text-[#6E5440]'}`}>
+                          <p className={`text-[11px] mt-0.5 ${unlocked ? 'text-[#E6D5BE]' : 'text-[#A8957D]'}`}>
                             {tier.milestoneBonusLabel}
                           </p>
                         </div>
@@ -853,7 +807,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
 
                   <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <span className="text-[11px] text-[#6E5440]">
-                      Entraînement à l’or plafonné au Rang {maxDrillRank}/{MAX_MASTERY_RANK} à votre niveau (Niv. {brute.level}).
+                      Entraînement à l’or plafonné au Rang {maxDrillRank}/{MAX_MASTERY_RANK} à votre niveau (niveau {brute.level}).
                     </span>
                     <button
                       type="button"
@@ -861,16 +815,16 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
                       onClick={handleDrillMastery}
                       className={`shrink-0 min-h-[40px] px-3 rounded-lg font-display text-xs font-extrabold border inline-flex items-center gap-1.5 whitespace-nowrap ${
                         prog.isMax
-                          ? 'bg-[#DFC9A1]/70 text-[#7A624B] border-[#2A1C14]/20 cursor-default'
+                          ? 'bg-[#30241C] text-[#B7A48B] border-[#3A2C22] cursor-default'
                           : canDrill
                           ? 'comic-btn bg-[#241A15] hover:bg-[#382921] text-[#FAF1E2] cursor-pointer'
-                          : 'bg-[#DFC9A1]/50 text-[#7A624B] border-[#2A1C14]/20 cursor-not-allowed'
+                          : 'bg-[#30241C] text-[#B7A48B] border-[#3A2C22] cursor-not-allowed'
                       }`}
                     >
                       {prog.isMax ? (
                         <span>Rang maximal</span>
                       ) : drillCapped ? (
-                        <span>Niv. {nextDrillLvl} requis</span>
+                        <span>Niveau {nextDrillLvl} requis</span>
                       ) : (
                         <>
                           <Dumbbell className="w-3.5 h-3.5 text-[#FACC15]" />
@@ -902,285 +856,19 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
             </div>
           )}
 
-          {activeTab === 'pets' && (
-            <div className="space-y-3" data-testid="pet-training-panel">
-              {brute.pets.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-[#3E2C1F] bg-[#211813] p-6 text-center space-y-2.5">
-                  <PawPrint className="w-8 h-8 mx-auto text-[#E8B54A]" />
-                  <h3 className="font-display text-base font-extrabold text-[#F3E9D8]">
-                    Aucun compagnon dompté pour le moment
-                  </h3>
-                  <p className="text-xs text-[#A8957D] max-w-md mx-auto leading-relaxed">
-                    Domptez un Chien de Garde, un Loup des Steppes ou un Ours de Guerre dans la Boutique (ou via les cartes d’Arsenal), puis revenez ici pour les monter jusqu’au Niveau {MAX_PET_LEVEL} !
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      soundEngine.playClick();
-                      onGoShop();
-                    }}
-                    className="comic-btn min-h-[40px] inline-flex items-center gap-2 rounded-xl bg-[#D94126] hover:bg-[#E84D31] px-4 font-display text-xs font-extrabold text-[#FFF8EE] cursor-pointer"
-                  >
-                    <ShoppingBag className="w-4 h-4" />
-                    Voir les animaux en Boutique
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <div className="rounded-xl border border-[#33261D] bg-[#211813] p-3 text-xs text-[#C8B092] flex flex-wrap items-center justify-between gap-2">
-                    <span>
-                      Entraînez vos compagnons jusqu’au <strong className="text-[#F3E9D8]">Niv. {MAX_PET_LEVEL}</strong> (plafond actuel au Niv. {brute.level} :{' '}
-                      <strong className="text-[#4ADE80]">Niv. {getMaxPetLevelForBrute(brute.level)}</strong>).
-                    </span>
-                    <span className="text-[11px] text-[#9A8670]">
-                      Paliers passifs aux Niv. 3, 6 et 10
-                    </span>
-                  </div>
-
-                  {brute.pets.map((petId, idx) => {
-                    const pet = PETS[petId];
-                    if (!pet) return null;
-                    const isActive = idx === 0;
-                    const petLvl = getPetLevel(brute, petId);
-                    const cap = getMaxPetLevelForBrute(brute.level);
-                    const isMax = petLvl >= MAX_PET_LEVEL;
-                    const isCapped = !isMax && petLvl >= cap;
-                    const nextUnlock = getNextPetUnlockLevel(petLvl);
-                    const cost = getPetUpgradeCost(petLvl);
-                    const canUpgrade = !isMax && !isCapped && brute.gold >= cost.gold && shards >= cost.shards;
-                    const stats = getScaledPetCombatStats(
-                      petId,
-                      petLvl,
-                      brute.level,
-                      brute.skills.includes('maitre_betes')
-                    );
-
-                    return (
-                      <article
-                        key={petId}
-                        data-testid={`pet-card-${petId}`}
-                        className={`rounded-xl border p-4 space-y-3 ${
-                          isActive ? 'border-[#E8B54A]/70 bg-[#261B14]' : 'border-[#33261D] bg-[#211813]'
-                        }`}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2.5">
-                          <div className="flex items-center gap-3 min-w-0">
-                            <div className="h-12 w-12 rounded-xl bg-[#16100C] border border-[#3E2C1F] flex items-center justify-center shrink-0">
-                              <PetIconSvg petId={petId} size={34} />
-                            </div>
-                            <div className="min-w-0">
-                              <div className="flex flex-wrap items-center gap-1.5">
-                                <h3 className="font-display text-base font-extrabold text-[#F3E9D8]">
-                                  {pet.name}
-                                  {stats.isAlpha ? ' Alpha' : ''}
-                                </h3>
-                                <span className="rounded bg-[#16100C] border border-[#E8B54A]/40 px-2 py-0.5 font-mono-num text-[11px] font-extrabold text-[#FEF08A]">
-                                  Niv. {petLvl}/{MAX_PET_LEVEL}
-                                </span>
-                                {isActive && (
-                                  <span className="rounded bg-[#14532D] px-1.5 py-0.5 text-[10px] font-bold text-[#4ADE80]">
-                                    Actif en duel
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-xs text-[#A8957D] mt-0.5">{pet.description}</p>
-                            </div>
-                          </div>
-
-                          {!isActive && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                soundEngine.playClick();
-                                const reordered = [petId, ...brute.pets.filter((p) => p !== petId)];
-                                onUpdateBrute({ ...brute, pets: reordered });
-                                setFeedbackToast(`${pet.name} combat désormais à vos côtés !`);
-                              }}
-                              className="min-h-[36px] rounded-lg border border-[#3E2C1F] bg-[#18120E] hover:border-[#E8B54A] px-3 text-xs font-bold text-[#FEF08A] cursor-pointer"
-                            >
-                              Activer en duel
-                            </button>
-                          )}
-                        </div>
-
-                        <div className="grid grid-cols-4 gap-1.5 text-center">
-                          <div className="rounded-lg bg-[#16100C] border border-[#2E2219] py-1.5 px-1">
-                            <div className="text-[10px] text-[#9A8670]">PV</div>
-                            <div className="font-mono-num text-xs font-extrabold text-[#F87171]">{stats.hp}</div>
-                          </div>
-                          <div className="rounded-lg bg-[#16100C] border border-[#2E2219] py-1.5 px-1">
-                            <div className="text-[10px] text-[#9A8670]">Dégâts</div>
-                            <div className="font-mono-num text-xs font-extrabold text-[#FB923C]">
-                              {stats.minDmg}–{stats.maxDmg}
-                            </div>
-                          </div>
-                          <div className="rounded-lg bg-[#16100C] border border-[#2E2219] py-1.5 px-1">
-                            <div className="text-[10px] text-[#9A8670]">Agilité</div>
-                            <div className="font-mono-num text-xs font-extrabold text-[#4ADE80]">{stats.agility}</div>
-                          </div>
-                          <div className="rounded-lg bg-[#16100C] border border-[#2E2219] py-1.5 px-1">
-                            <div className="text-[10px] text-[#9A8670]">Rapidité</div>
-                            <div className="font-mono-num text-xs font-extrabold text-[#38BDF8]">{stats.speed}</div>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5">
-                          {PET_MILESTONES.map((m) => {
-                            const unlocked = petLvl >= m.level;
-                            return (
-                              <div
-                                key={m.level}
-                                className={`rounded-lg border px-2.5 py-1.5 text-[11px] ${
-                                  unlocked
-                                    ? 'border-[#15803D]/50 bg-[#14532D]/25 text-[#86EFAC]'
-                                    : 'border-[#2E2219] bg-[#16100C] text-[#7A6753]'
-                                }`}
-                              >
-                                <div className="font-bold">
-                                  {unlocked ? '✓ ' : '🔒 '}Niv. {m.level} · {m.name}
-                                </div>
-                                <div className="text-[10px] leading-snug opacity-90">{m.desc}</div>
-                              </div>
-                            );
-                          })}
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                          <span className="text-[11px] text-[#A8957D]">
-                            {isMax
-                              ? 'Puissance maximale atteinte !'
-                              : isCapped
-                              ? `Atteignez le Niv. ${nextUnlock} de combattant pour débloquer le Niv. ${petLvl + 1}.`
-                              : `Prochain niveau : +11 % PV, +9 % Dégâts, +1 Agi & +1 Rap.`}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={!canUpgrade}
-                            data-testid={`upgrade-pet-${petId}`}
-                            onClick={() => {
-                              const next = upgradePet(brute, petId);
-                              if (!next) return;
-                              soundEngine.playQuestClaim();
-                              onUpdateBrute(next);
-                              setFeedbackToast(`${pet.name} passe Niveau ${petLvl + 1} !`);
-                            }}
-                            className={`min-h-[40px] px-3.5 rounded-xl border font-display text-xs font-extrabold inline-flex items-center gap-1.5 ${
-                              isMax
-                                ? 'bg-[#18120E] text-[#4ADE80] border-[#15803D]/40 cursor-default'
-                                : canUpgrade
-                                ? 'comic-btn bg-[#D94126] hover:bg-[#E84D31] text-[#FFF8EE] border-transparent cursor-pointer'
-                                : 'bg-[#18120E] text-[#7A6753] border-[#33261D] cursor-not-allowed'
-                            }`}
-                          >
-                            {isMax ? (
-                              <span>Niv. Max (Alpha)</span>
-                            ) : isCapped ? (
-                              <span>Niv. {nextUnlock} requis</span>
-                            ) : (
-                              <>
-                                <ArrowUpCircle className="w-4 h-4" />
-                                <span>
-                                  Monter Niv. {petLvl + 1} · {cost.gold} or
-                                  {cost.shards > 0 ? ` + ${cost.shards} écl.` : ''}
-                                </span>
-                              </>
-                            )}
-                          </button>
-                        </div>
-                      </article>
-                    );
-                  })}
-                </>
-              )}
-            </div>
-          )}
+          {activeTab === 'pets' && <PetKennel variant="page" brute={brute} onUpdateBrute={onUpdateBrute} />}
 
           {activeTab === 'camp' && (
-            <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <p className="text-[13px] text-[#C9B59C]">
-                  Séances disponibles au niveau {brute.level} :{' '}
-                  <span className="font-mono-num font-semibold text-[#F3E9D8]">{remainingTraining}</span>
-                  <span className="text-[#8A765F]"> / {maxTraining}</span>
-                </p>
-                <div className="flex items-center gap-2">
-                  <span className="hidden sm:inline text-[11px] text-[#8A765F]">+2 par niveau gagné</span>
-                  <button
-                    type="button"
-                    onClick={toggleStatHints}
-                    data-testid="toggle-camp-stat-hints"
-                    className="rounded-full border border-[#4A3828] bg-[#18110D] hover:border-[#E8B54A] px-2.5 py-1 text-[11px] font-bold text-[#FEF08A] cursor-pointer"
-                  >
-                    {showStatHints ? '✕ Masquer les infos' : '? Infos stats'}
-                  </button>
-                </div>
-              </div>
-              <div className="h-1.5 rounded-full bg-[#2A1F18] overflow-hidden">
-                <div className="h-full bg-[#E8B54A]" style={{ width: `${maxTraining ? Math.min(100, (usedTraining / maxTraining) * 100) : 0}%` }} />
-              </div>
-              <div className="rounded-xl border border-[#33261D] bg-[#211813] overflow-hidden">
-                {(
-                  [
-                    { key: 'hp' as const, label: 'Points de vie', gain: '+10', eff: effectiveStats.hp, base: brute.stats.hp, color: '#E2553B' },
-                    { key: 'strength' as const, label: 'Force', gain: '+1', eff: effectiveStats.strength, base: brute.stats.strength, color: '#F08A3C' },
-                    { key: 'agility' as const, label: 'Agilité', gain: '+1', eff: effectiveStats.agility, base: brute.stats.agility, color: '#4CC38A' },
-                    { key: 'speed' as const, label: 'Rapidité', gain: '+1', eff: effectiveStats.speed, base: brute.stats.speed, color: '#5B9BE0' },
-                    { key: 'intelligence' as const, label: 'Intelligence', gain: '+1', eff: effectiveStats.intelligence, base: brute.stats.intelligence, color: '#B48CF0' },
-                  ] as const
-                ).map((item, idx) => {
-                  const aff = getStatAffinity(combatClass.id, item.key);
-                  const cost = getTrainingCost(item.key, item.base, combatClass.id);
-                  const canAfford = brute.gold >= cost && remainingTraining > 0;
-                  return (
-                    <div key={item.key} className={`flex flex-wrap sm:flex-nowrap items-center gap-2.5 sm:gap-3 px-3 py-2.5 ${idx % 2 ? 'bg-[#1C1511]' : ''}`}>
-                      <span className="hidden sm:block w-1 self-stretch rounded-full" style={{ backgroundColor: item.color }} />
-                      <div className="flex-1 min-w-0 basis-[190px]">
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="inline-block sm:hidden w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
-                          <span className="text-[13px] font-semibold text-[#F3E9D8]">{item.label}</span>
-                          <span
-                            className="rounded px-1.5 py-0.5 text-[10px] font-bold bg-[#140F0B] border border-[#2E2219]"
-                            style={{ color: aff.color }}
-                          >
-                            {aff.badge}
-                          </span>
-                        </div>
-                        {showStatHints && (
-                          <div className="mt-1 space-y-0.5">
-                            <div className="text-[11px] text-[#E6D5BE] leading-snug">
-                              {STAT_GUIDE_BY_KEY[item.key].summary}
-                            </div>
-                            <div className="text-[11px] text-[#A8957D] leading-snug">
-                              {aff.buildTip}
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2.5 ml-auto shrink-0">
-                        <span className="font-mono-num text-lg font-semibold min-w-[2.5rem] text-right" style={{ color: item.color }}>{item.eff}</span>
-                        <button
-                          type="button"
-                          disabled={!canAfford}
-                          onClick={() => handleTrainStat(item.key, item.label)}
-                          data-testid={`train-${item.key}`}
-                          className={`h-9 min-w-[112px] px-3 rounded-lg border text-xs font-semibold inline-flex items-center justify-between gap-2 shrink-0 ${
-                            canAfford
-                              ? 'comic-btn bg-[#2A1F18] border-[#4A3828] text-[#F3E9D8] hover:bg-[#33261D] cursor-pointer'
-                              : 'bg-transparent border-[#2A1F18] text-[#6E5A47] cursor-not-allowed'
-                          }`}
-                        >
-                          <span className={canAfford ? 'text-[#4CC38A]' : ''}>{remainingTraining > 0 ? item.gain : 'Plafond'}</span>
-                          <span className={`inline-flex items-center gap-1 font-mono-num ${canAfford ? 'text-[#E8B54A]' : ''}`}>
-                            <Coins className="w-3.5 h-3.5" />
-                            {cost}
-                          </span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <TrainingCamp
+              brute={brute}
+              onUpdateBrute={onUpdateBrute}
+              onFeedback={setFeedbackToast}
+              onClickSound={() => soundEngine.playClick()}
+              onTrained={() => {
+                soundEngine.playCoin();
+                swingTimerRef.current = 0.52;
+              }}
+            />
           )}
           </div>
           )}

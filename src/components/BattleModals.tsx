@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { Award, Gift, Music, Play, RefreshCw, RotateCcw, Sparkles, Swords, Trophy, Volume2, VolumeX, X, Zap } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { Award, Gift, Lock, Music, Play, RefreshCw, RotateCcw, Sparkles, Swords, Trophy, Volume2, VolumeX, X, Zap } from 'lucide-react';
 import { GEAR, PETS, SKILLS, WEAPONS } from '../game/catalog';
 import { getBruteCombatClass, getItemMinLevel, MAX_LEVEL, RARITY_META } from '../game/balance';
 import {
@@ -10,7 +10,7 @@ import {
   makeTrainingChoice,
   TRAIN_STATS,
 } from '../game/bruteGenerator';
-import { describeGearBonuses, describeWeaponDamage, qualityLabel, slotLabel } from '../game/describe';
+import { describeGearBonuses, qualityLabel, slotLabel } from '../game/describe';
 import { CHEST_TIERS } from '../game/dailyChest';
 import { getGearSetForItem } from '../game/gearSets';
 import { soundEngine } from '../game/soundEngine';
@@ -18,11 +18,18 @@ import { findTalentNode } from '../game/talents';
 import { getMasteryProgress, getMasteryRankFromXp, getMasteryXp } from '../game/weaponMastery';
 import { getRematchLockStatus } from '../game/antiFarm';
 import { getStatAffinity } from '../game/statAffinity';
-import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
+import { scalingList } from '../game/attributes';
+import { buildOf } from '../game/builds';
+import { describeStatGain } from '../game/combatStats';
 import { getShowStatHints, setShowStatHints } from '../game/uiPrefs';
+import { tellFight } from '../game/fightStory';
 import { Brute, CombatSummary, FureurState, LevelUpChoice, Rarity } from '../game/types';
 import { formatFureurCountdown, FUREUR_CONFIG, getMsUntilNextFureur } from '../game/fureur';
+import { PropertyLines, weaponBuildName } from './Affinity';
+import { FightCurve } from './FightCurve';
 import { GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
+import { forgedProps, WeaponHit } from './ItemFacts';
+import { SpellGlyph } from './kit';
 
 interface PauseModalProps {
   muted: boolean;
@@ -106,6 +113,11 @@ interface ResultModalProps {
   fureur?: FureurState;
   nowTick?: number;
   requiresAccountToLevelUp?: boolean;
+  /** niveaux gagnés et pas encore pris */
+  pendingLevels?: number;
+  /** adversaire suivant du combat rapide (null : recherche en cours) */
+  quickOpponent?: Brute | null;
+  onQuickNext?: () => void;
   onRematch: () => void;
   onBackToArena: () => void;
   onOpenLevelUp: () => void;
@@ -118,6 +130,9 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   fureur,
   nowTick = Date.now(),
   requiresAccountToLevelUp = false,
+  pendingLevels = 0,
+  quickOpponent = null,
+  onQuickNext,
   onRematch,
   onBackToArena,
   onOpenLevelUp,
@@ -127,6 +142,10 @@ export const ResultModal: React.FC<ResultModalProps> = ({
   const canRematch = hasFureurForRematch && !rematchLock.locked;
   const rematchWait = fureur && !hasFureurForRematch ? formatFureurCountdown(getMsUntilNextFureur(fureur, nowTick)) : null;
   const won = summary.winner === 'left';
+  const film = summary.film ?? [];
+  const tale = tellFight(film, won, opponent.name, summary.totalTurns);
+  // battu de peu, ou après avoir mené : la revanche passe au premier plan
+  const soClose = !won && (tale.mood === 'narrow' || tale.mood === 'comeback');
   const isMaxLevel = player.level >= MAX_LEVEL;
   const xpNeeded = getXpForNextLevel(player.level);
   const canLevelUp = !isMaxLevel && player.xp >= xpNeeded;
@@ -160,7 +179,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
           onClick={onBackToArena}
           aria-label="Fermer et retourner à l'arène"
           data-testid="result-close-btn"
-          className="absolute right-3 top-3 z-10 h-9 w-9 rounded-xl bg-[#EAD8B7]/90 hover:bg-[#DFC69B] border border-[#2A1C14]/30 text-[#241811] flex items-center justify-center cursor-pointer"
+          className="absolute right-3 top-3 z-10 h-10 w-10 rounded-xl bg-[#30241C] hover:bg-[#3D2E24] border border-[#4A382C] text-[#F3E9D8] flex items-center justify-center cursor-pointer"
         >
           <X className="w-4 h-4" />
         </button>
@@ -176,14 +195,14 @@ export const ResultModal: React.FC<ResultModalProps> = ({
               {won ? <Trophy className="w-6 h-6 sm:w-7 sm:h-7" /> : <Award className="w-6 h-6 sm:w-7 sm:h-7" />}
             </div>
             <h2 id="result-title" className="font-display text-2xl sm:text-3xl font-extrabold text-[#1E130D]">
-              {won ? 'Victoire !' : 'Défaite'}
+              {tale.title}
             </h2>
-            <p className="text-xs sm:text-sm font-medium text-[#5E4736] mt-1">
-              {won
-                ? `${player.name} domine ${opponent.name} en ${summary.totalTurns} tours.`
-                : `${opponent.name} l’emporte cette fois-ci.`}
+            <p data-testid="result-tale" className="text-xs sm:text-sm font-medium text-[#5E4736] mt-1 [text-wrap:balance]">
+              {tale.line}
             </p>
           </div>
+
+          <FightCurve film={film} me={player.name} foe={opponent.name} />
 
           {/* 4 Clean Tabular Stat Tiles (2x2 on small phones, 4 cols on sm+) */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
@@ -218,24 +237,24 @@ export const ResultModal: React.FC<ResultModalProps> = ({
             data-testid="result-tactical-breakdown"
             className="flex flex-wrap items-center justify-center gap-1.5 text-[11px] font-bold text-[#4A3525]"
           >
-            <span className="rounded-lg bg-[#EAD8B7]/80 border border-[#2A1C14]/20 px-2 py-1 font-mono-num">
+            <span className="rounded-lg bg-[#30241C] border border-[#3A2C22] px-2 py-1 font-mono-num text-[#D9C7AC]">
               Subis : {summary.opponentDamageDealt}
             </span>
-            <span className="rounded-lg bg-[#EAD8B7]/80 border border-[#2A1C14]/20 px-2 py-1 font-mono-num">
+            <span className="rounded-lg bg-[#30241C] border border-[#3A2C22] px-2 py-1 font-mono-num text-[#D9C7AC]">
               Esquives : {summary.playerDodges}
             </span>
             {(summary.playerPerfectParries ?? 0) > 0 && (
-              <span className="rounded-lg bg-[#FEF08A]/70 border border-[#B45309]/40 px-2 py-1 font-mono-num text-[#7C2D12]">
+              <span className="rounded-lg bg-[#3A2A10] border border-[#6B4C18] px-2 py-1 font-mono-num text-[#FFD36B]">
                 Parades parfaites : {summary.playerPerfectParries}
               </span>
             )}
             {(summary.playerPostureBreaks ?? 0) > 0 && (
-              <span className="rounded-lg bg-[#FECACA]/70 border border-[#B91C1C]/30 px-2 py-1 font-mono-num text-[#991B1B]">
+              <span className="rounded-lg bg-[#3A1512] border border-[#6E2A22] px-2 py-1 font-mono-num text-[#FCA5A5]">
                 Postures brisées : {summary.playerPostureBreaks}
               </span>
             )}
             {won && (summary.bossShardsWon ? summary.bossShardsWon > 0 : (summary.levelGapMult ?? 1) > 0) && (
-              <span className="rounded-lg bg-[#DBEAFE] border border-[#2563EB]/30 px-2 py-1 font-mono-num text-[#1D4ED8]">
+              <span className="rounded-lg bg-[#14263A] border border-[#24496B] px-2 py-1 font-mono-num text-[#7DD3FC]">
                 +{summary.bossShardsWon ?? (opponent.bossId ? 18 : 5)} Éclats d’Acier
               </span>
             )}
@@ -244,11 +263,11 @@ export const ResultModal: React.FC<ResultModalProps> = ({
                 data-testid="result-elo-delta"
                 className={`rounded-lg border px-2 py-1 font-mono-num ${
                   summary.eloDelta >= 0
-                    ? 'bg-[#DCFCE7] border-[#15803D]/30 text-[#15803D]'
-                    : 'bg-[#FEE2E2] border-[#B91C1C]/30 text-[#B91C1C]'
+                    ? 'bg-[#16291C] border-[#24502F] text-[#4ADE80]'
+                    : 'bg-[#3A1512] border-[#6E2A22] text-[#FCA5A5]'
                 }`}
               >
-                {summary.eloDelta >= 0 ? `+${summary.eloDelta}` : summary.eloDelta} ELO
+                {summary.eloDelta >= 0 ? `+${summary.eloDelta}` : `−${Math.abs(summary.eloDelta)}`} ELO
               </span>
             )}
           </div>
@@ -275,7 +294,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
                 </span>
               </div>
               <div className="h-2 w-full rounded-full bg-[#DFC9A1] border border-[#2A1C14]/40 overflow-hidden">
-                <div className="h-full bg-[#7C2D12] transition-all duration-500" style={{ width: `${mastery.pct}%` }} />
+                <div className="h-full bg-[#D94126] transition-all duration-500" style={{ width: `${mastery.pct}%` }} />
               </div>
             </div>
           )}
@@ -284,16 +303,16 @@ export const ResultModal: React.FC<ResultModalProps> = ({
           {(summary.bossSealLabel || summary.bossLootLabel || summary.bossChestRarity) && (
             <div className="rounded-xl bg-[#241A15] border-2 border-[#E6A229] px-3.5 py-2.5 text-center space-y-1.5">
               <p className="text-[11px] font-extrabold text-[#FACC15] tracking-wide uppercase">
-                {summary.bossHeroic ? '★ Triomphe Héroïque · Récompenses PvE ★' : '👑 Triomphe sur le Champion · Butin PvE'}
+                {summary.bossHeroic ? 'Champion héroïque vaincu' : 'Champion vaincu'}
               </p>
               {summary.bossSealLabel && (
                 <p className="font-display text-xs sm:text-sm font-extrabold text-[#4ADE80]">
-                  🏅 {summary.bossSealLabel}
+                  {summary.bossSealLabel}
                 </p>
               )}
               {summary.bossLootLabel && (
                 <p className="font-display text-xs sm:text-sm font-extrabold text-[#FAF1E2]">
-                  ⚔️ {summary.bossLootLabel}
+                  {summary.bossLootLabel}
                 </p>
               )}
               <div className="flex flex-wrap items-center justify-center gap-1.5 pt-0.5 text-[11px] font-mono-num font-bold">
@@ -305,12 +324,12 @@ export const ResultModal: React.FC<ResultModalProps> = ({
                       color: CHEST_TIERS[summary.bossChestRarity].glowHex,
                     }}
                   >
-                    🎁 {CHEST_TIERS[summary.bossChestRarity].name} ajouté en réserve
+                    {CHEST_TIERS[summary.bossChestRarity].name} ajouté en réserve
                   </span>
                 )}
                 {summary.bossFureurWon && summary.bossFureurWon > 0 ? (
                   <span className="rounded-md bg-[#F97316]/20 border border-[#F97316]/50 px-2 py-0.5 text-[#FDBA74]">
-                    🔥 +{summary.bossFureurWon} Fureur offerte
+                    +{summary.bossFureurWon} Fureur offerte
                   </span>
                 ) : null}
               </div>
@@ -322,7 +341,11 @@ export const ResultModal: React.FC<ResultModalProps> = ({
             <div className="flex items-center justify-between text-xs font-bold text-[#4A3525] mb-1">
               <span>Niveau {player.level} / {MAX_LEVEL}</span>
               <span className="font-mono-num">
-                {isMaxLevel ? 'NIVEAU MAX' : `${player.xp} / ${xpNeeded} XP`}
+                {isMaxLevel
+                  ? 'NIVEAU MAX'
+                  : pendingLevels > 0
+                  ? `${pendingLevels} niveau${pendingLevels > 1 ? 'x' : ''} à prendre`
+                  : `${player.xp} / ${xpNeeded} XP`}
               </span>
             </div>
             <div className="h-3 w-full rounded-full bg-[#DFC9A1] border border-[#2A1C14]/40 overflow-hidden">
@@ -337,18 +360,46 @@ export const ResultModal: React.FC<ResultModalProps> = ({
         </div>
 
         {/* Pied de modale fixe : boutons TOUJOURS accessibles sur mobile ! */}
-        <div className="shrink-0 border-t border-[#2A1C14]/20 bg-[#F0DFC0]/95 px-4 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col gap-2">
+        <div className="shrink-0 border-t border-[#33261D] bg-[#1A130F] px-4 sm:px-6 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] flex flex-col gap-2">
           {canLevelUp && (
             <button
               type="button"
+              data-testid="result-levelup-btn"
               onClick={onOpenLevelUp}
               className="comic-btn min-h-[46px] w-full rounded-xl bg-[#E6A229] hover:bg-[#F3B43D] text-[#1E130D] font-display text-sm sm:text-base font-extrabold flex items-center justify-center gap-2 cursor-pointer"
             >
               <Sparkles className="w-5 h-5 shrink-0" />
               <span>
                 {requiresAccountToLevelUp
-                  ? `Créer un compte (Niv. ${player.level + 1})`
+                  ? `Créer un compte (niveau ${player.level + 1})`
+                  : pendingLevels > 1
+                  ? `Prendre vos ${pendingLevels} niveaux`
                   : `Monter au Niveau ${player.level + 1} !`}
+              </span>
+            </button>
+          )}
+          {onQuickNext && (
+            <button
+              type="button"
+              data-testid="result-quick-btn"
+              disabled={!hasFureurForRematch || !quickOpponent}
+              onClick={onQuickNext}
+              className={`min-h-[52px] w-full rounded-xl font-display px-3 flex items-center justify-center gap-2.5 ${
+                hasFureurForRematch && quickOpponent
+                  ? 'comic-btn bg-[#D94126] hover:bg-[#E84E32] text-[#FFF8EE] cursor-pointer'
+                  : 'bg-[#30241C] text-[#B7A48B] border border-[#3A2C22] cursor-not-allowed'
+              }`}
+            >
+              <Zap className="w-5 h-5 shrink-0" />
+              <span className="text-left leading-tight">
+                <span className="block text-base font-extrabold">Combat rapide</span>
+                <span className="block text-[11px] font-bold opacity-90">
+                  {!hasFureurForRematch
+                    ? `Plus de Fureur${rematchWait ? `, prochain point dans ${rematchWait}` : ''}`
+                    : quickOpponent
+                    ? `${quickOpponent.name}, ${getBruteCombatClass(quickOpponent).name} niveau ${quickOpponent.level}`
+                    : 'Recherche d’un adversaire'}
+                </span>
               </span>
             </button>
           )}
@@ -361,14 +412,18 @@ export const ResultModal: React.FC<ResultModalProps> = ({
               title={rematchLock.locked ? rematchLock.reason : undefined}
               className={`min-h-[46px] rounded-xl font-display text-sm font-extrabold flex items-center justify-center gap-1.5 px-2 ${
                 canRematch
-                  ? 'comic-btn bg-[#D94126] hover:bg-[#E84E32] text-[#FFF8EE] cursor-pointer'
-                  : 'bg-[#D7C3A1] text-[#6E5440] border border-[#2A1C14]/25 cursor-not-allowed'
+                  ? soClose
+                    ? 'comic-btn bg-[#E6A229] hover:bg-[#F3B43D] text-[#1E130D] cursor-pointer'
+                    : onQuickNext
+                    ? 'comic-btn bg-[#3A2C22] hover:bg-[#4A382C] text-[#FAF1E2] cursor-pointer'
+                    : 'comic-btn bg-[#D94126] hover:bg-[#E84E32] text-[#FFF8EE] cursor-pointer'
+                  : 'bg-[#30241C] text-[#B7A48B] border border-[#3A2C22] cursor-not-allowed'
               }`}
             >
-              <RotateCcw className="w-4 h-4 shrink-0" />
-              <span className="truncate">
+              {rematchLock.locked ? <Lock className="w-4 h-4 shrink-0" /> : <RotateCcw className="w-4 h-4 shrink-0" />}
+              <span className="break-words leading-snug">
                 {rematchLock.locked
-                  ? '🔒 2/2 V (Évoluez)'
+                  ? 'Déjà battu 2 fois'
                   : rematchWait
                   ? `Fureur ${rematchWait}`
                   : 'Revanche'}
@@ -377,7 +432,7 @@ export const ResultModal: React.FC<ResultModalProps> = ({
             <button
               type="button"
               onClick={onBackToArena}
-              className="comic-btn min-h-[46px] rounded-xl bg-[#E8D2AC] hover:bg-[#F0DEC0] text-[#241811] font-display text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
+              className="comic-btn min-h-[46px] rounded-xl bg-[#3A2C22] hover:bg-[#4A382C] text-[#FAF1E2] font-display text-sm font-extrabold flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Swords className="w-4 h-4 shrink-0" />
               <span>Arène</span>
@@ -392,6 +447,10 @@ export const ResultModal: React.FC<ResultModalProps> = ({
 interface LevelUpModalProps {
   brute: Brute;
   nextLevel: number;
+  /** position dans la série quand plusieurs niveaux attendent */
+  run?: { index: number; total: number };
+  /** ferme la fenêtre : les niveaux restants attendent dans la Cellule */
+  onLater?: () => void;
   choices: LevelUpChoice[];
   onPick: (choice: LevelUpChoice) => void;
   /** relance payante des cartes d'arsenal (une par niveau) */
@@ -438,7 +497,7 @@ const ArsenalCard: React.FC<{
     : gear
       ? slotLabel(gear.slot, classId, gear)
       : pet
-        ? 'Compagnon'
+        ? 'Familier'
         : isMysteryChest
           ? 'Coffre Mystère'
           : isTreasure
@@ -452,7 +511,6 @@ const ArsenalCard: React.FC<{
   const itemLevel = weapon ? getItemMinLevel(weapon) : gear ? getItemMinLevel(gear) : 0;
   const set = gear ? getGearSetForItem(gear.id) : null;
   const gearBonusTier = choice.gearUpgradeBonus ?? 0;
-
   return (
     <div className="flip-card" data-testid="levelup-arsenal" data-revealed={revealed ? 'true' : 'false'}>
       <div className={`flip-inner ${revealed ? '' : 'is-hidden'}`}>
@@ -473,27 +531,21 @@ const ArsenalCard: React.FC<{
           </span>
           <span className="flex flex-col gap-2 p-3.5 flex-1">
             <span className="flex items-center gap-3">
-              <span
-                className="w-12 h-12 rounded-xl border border-[#2A1C14] flex items-center justify-center shrink-0"
-                style={{ backgroundColor: isMysteryChest || isTreasure ? `${meta.hex}33` : '#E8D2AC' }}
-              >
-                {weapon && <WeaponIconSvg weaponId={weapon.id} size={34} />}
-                {gear && <GearIconSvg slot={gear.slot} gearId={gear.id} size={34} />}
-                {pet && <PetIconSvg petId={pet.id} size={34} />}
-                {isMysteryChest && <Gift className="w-6 h-6 text-[#7C2D12]" />}
-                {isTreasure && <Trophy className="w-6 h-6 text-[#B45309]" />}
-                {skill &&
-                  (skill.kind === 'active' ? (
-                    <Zap className="w-6 h-6 text-[#7C2D12]" />
-                  ) : (
-                    <Sparkles className="w-6 h-6 text-[#7C2D12]" />
-                  ))}
+              <span className="w-16 h-16 rounded-xl border border-[#3A2C22] bg-[#18120E] flex items-center justify-center shrink-0">
+                {weapon && <WeaponIconSvg weaponId={weapon.id} size={54} />}
+                {gear && <GearIconSvg slot={gear.slot} gearId={gear.id} size={54} />}
+                {pet && <PetIconSvg petId={pet.id} size={50} />}
+                {isMysteryChest && <Gift className="w-7 h-7 text-[#E8B54A]" />}
+                {isTreasure && <Trophy className="w-7 h-7 text-[#E8B54A]" />}
+                {skill && <SpellGlyph skill={skill} size={52} />}
               </span>
               <span className="min-w-0">
                 <span className="block font-display text-lg font-extrabold text-[#1E130D] leading-tight">{choice.title}</span>
+                {weapon && <WeaponHit brute={brute} weaponId={weapon.id} quality={choice.quality ?? 0} />}
                 {weapon && (
-                  <span className="block font-mono-num text-xs font-bold text-[#7C2D12]">
-                    {describeWeaponDamage(weapon, choice.quality ?? 0)}
+                  <span className="block text-xs text-[#C9B59C]">
+                    Affinités : <strong className="text-[#E6D5BE]">{scalingList(weapon).map((a) => `${a.label} ${a.grade}`).join(', ')}</strong>
+                    {weaponBuildName(weapon) ? ` (voie ${weaponBuildName(weapon)})` : ''}
                   </span>
                 )}
                 {pet && (
@@ -523,14 +575,13 @@ const ArsenalCard: React.FC<{
                   color: quality.isBad ? '#F5E6D3' : '#1E130D',
                 }}
               >
-                {quality.isBad ? '☠ ' : (choice.quality ?? 0) >= 4 ? '⚡ ' : (choice.quality ?? 0) === 3 ? '★ ' : ''}
                 Qualité {quality.label} · {quality.bonus}
               </span>
             )}
 
             {gear && gearBonusTier > 0 && (
               <span className="self-start rounded-md border border-[#1E130D] bg-[#FACC15] px-2 py-0.5 text-[11px] font-extrabold text-[#1E130D]">
-                {gearBonusTier >= 2 ? '🔥 Déjà forgé +2 !' : '⚡ Déjà forgé +1 !'}
+                {gearBonusTier >= 2 ? 'Déjà forgé +2' : 'Déjà forgé +1'}
               </span>
             )}
 
@@ -539,6 +590,8 @@ const ArsenalCard: React.FC<{
                 {describeGearBonuses(gear, gearBonusTier, classId).join(' · ')}
               </span>
             )}
+
+            {(weapon || gear) && <PropertyLines props={weapon ? weapon.props : forgedProps(gear?.props, gearBonusTier)} />}
 
             <span className="text-xs text-[#5E4736] leading-relaxed">{choice.subtitle}</span>
 
@@ -578,9 +631,32 @@ const ArsenalCard: React.FC<{
   );
 };
 
-export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, choices, onPick, onReroll }) => {
+export const LevelUpModal: React.FC<LevelUpModalProps> = ({
+  brute,
+  nextLevel,
+  run,
+  choices,
+  onPick: onPickNow,
+  onReroll,
+  onLater,
+}) => {
+  // Les fenêtres s'enchaînent au même endroit : un double appui ne doit pas choisir aussi le niveau suivant.
+  const openedAt = useRef(Date.now());
+  const onPick = (choice: LevelUpChoice) => {
+    if (Date.now() - openedAt.current < 450) return;
+    onPickNow(choice);
+  };
   const base = getLevelBaseGrowth(brute, nextLevel);
   const pts = getTrainingPoints(nextLevel);
+  const voie = buildOf(getBruteCombatClass(brute).id, brute.build);
+  /** chaque séance possible, avec ce qu'elle change vraiment sur la fiche de ce combattant */
+  const trainings = useMemo(() => {
+    const classId = getBruteCombatClass(brute).id;
+    return TRAIN_STATS.map((s) => {
+      const choice = makeTrainingChoice(nextLevel, s.stat, classId, brute.build);
+      return { ...s, choice, aff: getStatAffinity(classId, s.stat, brute.build), gains: describeStatGain(brute, choice.statDeltas) };
+    });
+  }, [brute, nextLevel]);
   const others = choices.filter((c) => c.kind !== 'train');
   const talents = others.filter((c) => c.kind === 'talent');
   const arsenal = useMemo(() => choices.filter((c) => c.kind === 'arsenal'), [choices]);
@@ -629,13 +705,18 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, ch
       aria-labelledby="levelup-title"
       className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-black/80 p-2.5 sm:p-4 pb-[max(1rem,env(safe-area-inset-bottom))] overflow-y-auto"
     >
-      <div className="parchment-panel w-full max-w-2xl rounded-2xl p-4 sm:p-6 space-y-4 my-auto">
+      <div className="parchment-panel w-full max-w-2xl rounded-2xl p-4 sm:p-6 space-y-4 my-auto lg:max-w-4xl">
         <div className="text-center">
           <p className="text-xs font-extrabold text-[#B9321A] tracking-wide">
             Niveau {nextLevel} / {MAX_LEVEL}
           </p>
+          {run && run.total > 1 && (
+            <p data-testid="levelup-run" className="mt-1.5 inline-flex items-center gap-2 rounded-full bg-[#241A15] px-3 py-1 text-xs font-extrabold text-[#FACC15]">
+              Niveau {run.index} sur {run.total} à prendre
+            </p>
+          )}
           <h2 id="levelup-title" className="font-display text-2xl sm:text-3xl font-extrabold text-[#1E130D] mt-1">
-            Un choix, pour de bon
+            Un niveau, un choix
           </h2>
           <p className="text-xs sm:text-sm text-[#5E4736] mt-1">
             Acquis d’office :{' '}
@@ -643,15 +724,16 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, ch
               {formatDeltas(base)} · +{FUREUR_CONFIG.levelUpBonus} Fureur
             </span>
           </p>
+          <p className="mt-0.5 text-xs text-[#A8957D]">Les points et les talents se reprennent plus tard, à l’Atelier.</p>
         </div>
 
         {/* Entraînement : les 5 caractéristiques libres avec affinités de classe */}
         <section className="rounded-2xl bg-[#241A15] p-3.5 sm:p-4 text-[#FAF1E2] space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <h3 className="font-display text-base font-extrabold">Entraînement libre (Theory-Building)</h3>
-              <span className="text-[11px] text-[#C8B092]">
-                ★ Optimisée = <strong className="text-[#4ADE80]">+1 pt bonus</strong> · ○ Hybride = build libre
+              <h3 className="font-display text-base font-extrabold">Entraînement</h3>
+              <span className="block text-xs text-[#C8B092] leading-snug">
+                Voie {voie.name} : <strong className="text-[#4ADE80]">1 point de plus</strong> dans ses deux caractéristiques
               </span>
             </div>
             <button
@@ -660,17 +742,16 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, ch
               data-testid="toggle-levelup-stat-hints"
               className="rounded-full border border-[#4A3828] bg-[#18110D] hover:border-[#E8B54A] px-2.5 py-1 text-[11px] font-bold text-[#FEF08A] cursor-pointer shrink-0"
             >
-              {showStatHints ? '✕ Masquer les infos' : '? Afficher les infos stats'}
+              {showStatHints ? 'Masquer les effets' : 'Afficher les effets'}
             </button>
           </div>
           <div className={`grid gap-2 ${showStatHints ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-5' : 'grid-cols-2 sm:grid-cols-5'}`}>
-            {TRAIN_STATS.map((s) => {
-              const classId = getBruteCombatClass(brute).id;
-              const aff = getStatAffinity(classId, s.stat);
-              const statInfo = STAT_GUIDE_BY_KEY[s.stat];
-              const c = makeTrainingChoice(nextLevel, s.stat, classId);
+            {trainings.map((s) => {
+              const { aff, choice: c } = s;
               const statGain = c.statDeltas[s.stat] ?? pts;
               const gain = s.stat === 'hp' ? `+${c.statDeltas.hp} PV` : `+${statGain}`;
+              const now = brute.stats[s.stat];
+              const after = now + (s.stat === 'hp' ? c.statDeltas.hp ?? 0 : statGain);
               return (
                 <button
                   key={s.stat}
@@ -678,26 +759,35 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, ch
                   data-testid={`levelup-train-${s.stat}`}
                   title={aff.buildTip}
                   onClick={() => onPick(c)}
-                  className={`min-h-[64px] rounded-xl bg-[#FAF1E2] hover:bg-white text-[#1E130D] px-2.5 py-2 text-left flex flex-col cursor-pointer active:translate-y-[2px] transition-transform border-2 ${
-                    aff.tier === 'optimal' ? 'border-[#15803D]' : 'border-transparent'
-                  } ${!showStatHints && s.stat === 'hp' ? 'col-span-2 sm:col-span-1' : ''}`}
+                  className={`min-h-[64px] rounded-xl bg-[#2A1F18] hover:bg-[#33261D] text-[#F3E9D8] px-2.5 py-2 text-left flex cursor-pointer active:translate-y-[2px] transition-transform border-2 ${
+                    showStatHints ? 'flex-row gap-2.5 sm:flex-col sm:gap-0' : 'flex-col'
+                  } ${aff.tier === 'optimal' ? 'border-[#15803D]' : 'border-transparent'} ${
+                    !showStatHints && s.stat === 'hp' ? 'col-span-2 sm:col-span-1' : ''
+                  }`}
                 >
-                  <span className="flex items-center justify-between gap-1 w-full">
-                    <span className="font-display text-sm font-extrabold">{s.label}</span>
-                    <span
-                      className="text-[9px] font-extrabold rounded px-1 py-0.5 bg-[#241A15] shrink-0"
-                      style={{ color: aff.color }}
-                    >
-                      {aff.shortBadge}
+                  <span className={`flex flex-col ${showStatHints ? 'w-[92px] shrink-0 sm:w-auto' : ''}`}>
+                    <span className="font-display text-sm font-extrabold leading-tight">{s.label}</span>
+                    <span className="mt-0.5 flex flex-wrap items-baseline gap-x-1.5 font-mono-num text-[13px] font-bold text-[#4ADE80]">
+                      {gain}
+                      <span className="whitespace-nowrap text-[11px] font-semibold text-[#A8957D]">
+                        {now} → {after}
+                      </span>
+                    </span>
+                    <span className="mt-1 text-[11px] font-bold leading-tight" style={{ color: aff.color }}>
+                      {aff.badge}
                     </span>
                   </span>
-                  <span className="block font-mono-num text-xs font-bold text-[#15803D] mt-0.5">
-                    {gain} <span className="text-[#8A6F55]">({brute.stats[s.stat]})</span>
-                  </span>
                   {showStatHints && (
-                    <span className="mt-1.5 pt-1.5 border-t border-[#2A1C14]/15 space-y-1 text-[10px] leading-snug text-[#4A3525]">
-                      <span className="block font-semibold text-[#1E130D]">{statInfo.summary}</span>
-                      <span className="block text-[#7C2D12]">{aff.buildTip}</span>
+                    <span className="min-w-0 flex-1 space-y-1 text-[11px] leading-snug text-[#C9B59C] sm:mt-1.5 sm:flex-none">
+                      {s.gains.slice(0, 4).map((g) => (
+                        <span key={g.key} className="block">
+                          {g.label}{' '}
+                          <span className="whitespace-nowrap font-mono-num">
+                            {g.before} → <strong className="text-[#4ADE80]">{g.after}</strong>
+                          </span>
+                        </span>
+                      ))}
+                      <span className="block pt-0.5 text-[#A8957D]">{aff.buildTip}</span>
                     </span>
                   )}
                 </button>
@@ -724,7 +814,7 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, ch
                 {found && <p className="font-mono-num text-xs font-bold text-[#7C2D12]">{found.node.effectLabel}</p>}
                 <p className="text-xs text-[#5E4736] leading-relaxed">{choice.subtitle}</p>
                 {talents.length > 1 && (
-                  <p className="text-[10px] text-[#8A6F55] mt-auto">Un seul talent par palier : l’autre voie se ferme.</p>
+                  <p className="text-[11px] text-[#8A6F55] mt-auto">Un seul talent par palier. L’Atelier permet de l’échanger plus tard.</p>
                 )}
               </button>
             );
@@ -763,6 +853,19 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ brute, nextLevel, ch
             >
               <RefreshCw className="w-4 h-4" />
               <span className="font-mono-num">Relancer · {rerollCost} or</span>
+            </button>
+          </div>
+        )}
+
+        {onLater && (
+          <div className="text-center">
+            <button
+              type="button"
+              data-testid="levelup-later"
+              onClick={onLater}
+              className="min-h-[40px] px-4 font-display text-sm font-bold text-[#5E4736] underline underline-offset-4 cursor-pointer"
+            >
+              Choisir plus tard, dans la Cellule
             </button>
           </div>
         )}

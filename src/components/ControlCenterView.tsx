@@ -567,7 +567,7 @@ export const ControlCenterView: React.FC<ControlCenterViewProps> = ({
             <span className="text-[10px] font-bold" style={{ color: atkCls.accentColor }}>
               {atkCls.name} N.{b.attackerLevel}
             </span>
-            <span className="text-[#7A6753]">vs</span>
+            <span className="text-[#958169]">vs</span>
             <span className="font-bold text-[#E6D5BE]">{b.opponentName}</span>
             <span className="text-[10px]" style={{ color: oppCls.accentColor }}>
               {b.isBoss ? '👑 Boss' : b.isPvp ? '🌐 PvP' : '🤖 Bot'} N.{b.opponentLevel}
@@ -593,7 +593,7 @@ export const ControlCenterView: React.FC<ControlCenterViewProps> = ({
               const ok = await adminDeleteBattleLog(b.id);
               if (ok) void refresh();
             }}
-            className="p-1.5 rounded-lg text-[#7A6753] hover:text-[#F87171] hover:bg-[#2A1715] cursor-pointer shrink-0"
+            className="p-1.5 rounded-lg text-[#958169] hover:text-[#F87171] hover:bg-[#2A1715] cursor-pointer shrink-0"
           >
             <Trash2 className="w-3.5 h-3.5" />
           </button>
@@ -971,7 +971,7 @@ export const ControlCenterView: React.FC<ControlCenterViewProps> = ({
                       <p className="font-mono-num text-lg font-extrabold text-[#FAF1E2] mt-0.5">
                         {tier.count}
                       </p>
-                      <p className="text-[10px] text-[#7A6753] font-mono-num">{tier.minElo}+</p>
+                      <p className="text-[10px] text-[#958169] font-mono-num">{tier.minElo}+</p>
                     </div>
                   ))}
                 </div>
@@ -1081,7 +1081,7 @@ export const ControlCenterView: React.FC<ControlCenterViewProps> = ({
                 ))}
               </div>
               <div className="relative w-full sm:w-64">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B5A48]" />
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#958169]" />
                 <input
                   value={battleSearch}
                   onChange={(e) => setBattleSearch(e.target.value)}
@@ -1134,7 +1134,7 @@ export const ControlCenterView: React.FC<ControlCenterViewProps> = ({
 
               <div className="flex flex-wrap items-center gap-2 flex-1 justify-end">
                 <div className="relative flex-1 min-w-[180px] max-w-xs">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B5A48]" />
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-[#958169]" />
                   <input
                     value={playerSearch}
                     onChange={(e) => setPlayerSearch(e.target.value)}
@@ -1253,7 +1253,7 @@ export const ControlCenterView: React.FC<ControlCenterViewProps> = ({
                           )}
                         </div>
                         <p className="text-[11px] text-[#9A8670] font-mono-num mt-0.5">
-                          UID {acc.uid.slice(0, 12)}… · {acc.rosterCount} perso(s) · Niv. max {acc.maxLevel} · {acc.totalWins} V · {acc.gold.toLocaleString('fr-FR')} or · {acc.shards} écl. · {formatAgo(acc.updatedAt)}
+                          UID {acc.uid.slice(0, 12)}… · {acc.rosterCount} perso(s) · Niv. max {acc.maxLevel} · {acc.totalWins} V · {acc.gold.toLocaleString('fr-FR')} or · {acc.shards} éclats · {formatAgo(acc.updatedAt)}
                         </p>
                       </div>
                       <button
@@ -1686,7 +1686,7 @@ export const ControlCenterView: React.FC<ControlCenterViewProps> = ({
                     flash('Chien, Loup & Ours débloqués au Niv. 10 Alpha !');
                   }}
                 >
-                  <PawPrint className="w-4 h-4 text-[#4ADE80]" /> 3 Compagnons N.10
+                  <PawPrint className="w-4 h-4 text-[#4ADE80]" /> 3 familiers niveau 10
                 </Btn>
                 <Btn
                   kind="ghost"

@@ -21,6 +21,7 @@ import {
   NO_SHIELD_BONUS,
 } from '../game/balance';
 import { slotLabel } from '../game/describe';
+import { pointLines, points } from '../game/points';
 import {
   computeEffectiveStats,
   computeGearBonuses,
@@ -58,20 +59,13 @@ function summarizeGearBonus(g: GearDef, tier: number): string[] {
   const s = getScaledGearStats(g, tier);
   const lines: string[] = [];
   if (s.hp) lines.push(`+${s.hp} PV`);
-  if (s.strength) lines.push(`+${s.strength} FOR`);
-  if (s.agility) lines.push(`+${s.agility} AGI`);
-  if (s.speed) lines.push(`+${s.speed} RAP`);
-  if (g.blockBonus) lines.push(`+${Math.round(g.blockBonus * 100)}% Parade`);
-  if (g.damageReduction) lines.push(`-${Math.round(g.damageReduction * 100)}% Dég. subis`);
-  if (g.dodgeBonus) lines.push(`+${Math.round(g.dodgeBonus * 100)}% Esquive`);
-  if (g.critBonus) lines.push(`+${Math.round(g.critBonus * 100)}% Crit`);
-  if (g.critDamageBonus) lines.push(`+${Math.round(g.critDamageBonus * 100)}% Dég. Crit`);
-  if (g.lifestealRatio) lines.push(`Vol vie ${Math.round(g.lifestealRatio * 100)}%`);
-  if (g.counterBonus) lines.push(`+${Math.round(g.counterBonus * 100)}% Contre`);
-  if (g.spellBoost) lines.push(`+${Math.round(g.spellBoost * 100)}% Sorts`);
-  if (g.reflectRatio) lines.push(`Épines ${Math.round(g.reflectRatio * 100)}%`);
+  if (s.strength) lines.push(`+${s.strength} Force`);
+  if (s.agility) lines.push(`+${s.agility} Agilité`);
+  if (s.speed) lines.push(`+${s.speed} Rapidité`);
+  if (s.intelligence) lines.push(`+${s.intelligence} Intelligence`);
+  lines.push(...pointLines(g));
   if (g.postureBonus) lines.push(`+${g.postureBonus + tier * 5} Posture`);
-  if (g.startingRage) lines.push(`+${g.startingRage}% Furie init.`);
+  if (g.startingRage) lines.push(`+${g.startingRage} Furie au départ`);
   return lines;
 }
 
@@ -320,26 +314,26 @@ export const WoWEquipmentPanel: React.FC<WoWEquipmentPanelProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[#B39B80] shrink-0">Style</span>
                 <span className="font-bold text-[#FDE68A] text-right whitespace-nowrap">
-                  {bonuses.hasShield ? `Bouclier +${Math.round(bonuses.blockBonus * 100)}%` : `Mains libres +${Math.round((NO_SHIELD_BONUS.damageMult - 1) * 100)} %`}
+                  {bonuses.hasShield ? `Bouclier, +${points(bonuses.blockBonus)} Parade` : `Mains libres +${Math.round((NO_SHIELD_BONUS.damageMult - 1) * 100)} %`}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#B39B80]">Crit / Esquive</span>
+                <span className="text-[#B39B80]">Critique et Esquive</span>
                 <span className="font-mono-num font-bold">
-                  +{Math.round(bonuses.critBonus * 100)}% / +{Math.round(bonuses.dodgeBonus * 100)}%
+                  +{points(bonuses.critBonus)} et +{points(bonuses.dodgeBonus)}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-[#B39B80]">Armure / Sorts</span>
+                <span className="text-[#B39B80]">Armure et Sorts</span>
                 <span className="font-mono-num font-bold">
-                  -{Math.round(Math.min(COMBAT_CAPS.maxDamageReduction, bonuses.damageReduction) * 100)}% / +{Math.round(bonuses.spellBoost * 100)}%
+                  +{points(bonuses.damageReduction)} et +{points(bonuses.spellBoost)}
                 </span>
               </div>
               {bonuses.lifestealRatio > 0 && (
                 <div className="flex justify-between">
                   <span className="text-[#B39B80]">Vol de vie</span>
                   <span className="font-mono-num font-bold text-[#4ADE80]">
-                    {Math.round(bonuses.lifestealRatio * 100)}%
+                    +{points(bonuses.lifestealRatio)}
                   </span>
                 </div>
               )}

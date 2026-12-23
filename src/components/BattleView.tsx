@@ -1,20 +1,33 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Bot,
+  ChevronsRight,
+  ChevronsUp,
+  Crosshair,
+  Droplet,
   FastForward,
   Flame,
   FlaskConical,
+  FlaskRound,
   Gamepad2,
   Gem,
+  Grid3x3,
+  MicOff,
   Music,
   Pause,
   PawPrint,
   RefreshCw,
   ScrollText,
   Shield,
+  ShieldAlert,
+  ShieldCheck,
+  ShieldHalf,
+  ShieldOff,
   SkipForward,
   Skull,
+  Snowflake,
   Sparkles,
+  Star,
   Swords,
   Volume2,
   VolumeX,
@@ -22,10 +35,12 @@ import {
   Zap,
 } from 'lucide-react';
 import { COMBAT_CLASSES, CombatClassDef, getBruteCombatClass } from '../game/balance';
+import { STORY } from '../game/fightStory';
+import { STANCE_GUIDE } from '../game/gameGuide';
 import { ARENAS, CONSUMABLES, CONSUMABLE_LIST, PETS, SKILLS, WEAPONS } from '../game/catalog';
 import { BattleDirector, BattleHudSnapshot } from '../game/battleDirector';
 import { soundEngine } from '../game/soundEngine';
-import { RESOURCE, RESOURCE_META, resourceKindOf } from '../game/spells';
+import { RESOURCE, RESOURCE_META, reservePower, resourceKindOf } from '../game/spells';
 import {
   ArenaId,
   Brute,
@@ -39,7 +54,8 @@ import {
   StatusSnapshot,
   WeaponId,
 } from '../game/types';
-import { BrutePortraitSvg, WeaponIconSvg } from './BrutePortraitSvg';
+import { BrutePortraitSvg, FlaskIcon, WeaponIconSvg } from './BrutePortraitSvg';
+import { useIsDesktop, useMedia } from './kit';
 import { AdaptiveQuality, screenDpr } from '../game/renderQuality';
 
 interface BattleViewProps {
@@ -113,36 +129,30 @@ const INTENT_META: Record<EnemyIntent['kind'], { Icon: IconType; color: string }
   spell: { Icon: Sparkles, color: '#D8B4FE' },
 };
 
-const STANCES: { id: CombatStance; label: string; effect: string }[] = [
-  { id: 'balanced', label: 'Équilibrée', effect: 'ni bonus ni malus.' },
-  { id: 'aggressive', label: 'Offensive', effect: '+20 % dégâts, +14 % critique, mais +15 % dégâts subis.' },
-  {
-    id: 'defensive',
-    label: 'Défensive',
-    effect: '−20 % dégâts subis, +14 % parade, Posture plus vite rechargée, mais −12 % dégâts.',
-  },
-];
+const STANCES = STANCE_GUIDE;
 
-type StatusChip = { text: string; color: string };
+/** État en cours : une icône et ses tours restants ; le mot s'ajoute quand il y a la place, et se lit toujours au survol. */
+type StatusChip = { label: string; Icon: IconType; color: string; turns?: number; note?: string };
 
-function renderStatusSummary(status: StatusSnapshot): StatusChip[] {
+function renderStatusSummary(s: StatusSnapshot): StatusChip[] {
   const items: StatusChip[] = [];
-  if (status.aegis) items.push({ text: 'Égide', color: 'text-[#FDE68A]' });
-  else if (status.guardActive) items.push({ text: 'Garde', color: 'text-[#FDE047]' });
-  if (status.evading) items.push({ text: 'Esquive+', color: 'text-[#67E8F9]' });
-  if (status.empowered) items.push({ text: 'Affûté +35 %', color: 'text-[#FACC15]' });
-  if (status.venomCoatTurns > 0) items.push({ text: `Venin ${status.venomCoatTurns} t`, color: 'text-[#4ADE80]' });
-  if (status.exposed) items.push({ text: 'Exposé', color: 'text-[#22D3EE]' });
-  if (status.vulnerable) items.push({ text: 'Vulnérable', color: 'text-[#FCA5A5]' });
-  if (status.burnTurns > 0) items.push({ text: `Brûlure ${status.burnTurns} t`, color: 'text-[#FB923C]' });
-  if (status.bleedTurns > 0) items.push({ text: `Saignement ${status.bleedTurns} t`, color: 'text-[#FCA5A5]' });
-  if (status.poisonTurns > 0) items.push({ text: `Poison ${status.poisonTurns} t`, color: 'text-[#4ADE80]' });
-  if (status.frostTurns > 0) items.push({ text: `Givre ${status.frostTurns} t`, color: 'text-[#7DD3FC]' });
-  if (status.stunned) items.push({ text: 'Étourdi', color: 'text-[#FACC15]' });
-  if (status.netted) items.push({ text: 'Piégé', color: 'text-[#7DD3FC]' });
-  if (status.silenced) items.push({ text: 'Silence', color: 'text-[#A5B4FC]' });
-  if (status.marked) items.push({ text: 'Marqué', color: 'text-[#FCA5A5]' });
-  if (status.unstoppable) items.push({ text: 'Inarrêtable', color: 'text-[#FDE68A]' });
+  const add = (label: string, Icon: IconType, color: string, turns?: number, note?: string) => items.push({ label, Icon, color, turns, note });
+  if (s.stunned) add('Étourdi', Star, '#FACC15');
+  if (s.aegis) add('Égide', ShieldCheck, '#FDE68A');
+  else if (s.guardActive) add('Garde', Shield, '#FDE047');
+  if (s.evading) add('Esquive+', Wind, '#67E8F9');
+  if (s.empowered) add('Affûté +35 %', ChevronsUp, '#FACC15');
+  if (s.venomCoatTurns > 0) add('Venin', FlaskRound, '#4ADE80', s.venomCoatTurns);
+  if (s.unstoppable) add('Inarrêtable', ChevronsRight, '#FDE68A');
+  if (s.exposed) add('Exposé', ShieldOff, '#22D3EE');
+  if (s.vulnerable) add('Vulnérable', ShieldAlert, '#FCA5A5');
+  if (s.burnTurns > 0) add('Brûlure', Flame, '#FB923C', s.burnTurns, 'soins réduits de moitié');
+  if (s.bleedTurns > 0) add('Saignement', Droplet, '#F87171', s.bleedTurns);
+  if (s.poisonTurns > 0) add('Poison', Skull, '#4ADE80', s.poisonTurns);
+  if (s.frostTurns > 0) add('Givre', Snowflake, '#7DD3FC', s.frostTurns);
+  if (s.netted) add('Piégé', Grid3x3, '#7DD3FC');
+  if (s.silenced) add('Silence', MicOff, '#A5B4FC');
+  if (s.marked) add('Marqué', Crosshair, '#FCA5A5');
   return items;
 }
 
@@ -152,8 +162,10 @@ function readableTextOn(hex: string): string {
   const r = (n >> 16) & 255;
   const g = (n >> 8) & 255;
   const b = n & 255;
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  return lum > 0.55 ? '#1E130D' : '#FFFFFF';
+  // contraste réel du blanc sur cette couleur ; en dessous de 3,6, l'encre se lit mieux
+  const f = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+  const lum = 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+  return 1.05 / (lum + 0.05) >= 3.6 ? '#FFFFFF' : '#1E130D';
 }
 
 /** Couleur de classe éclaircie si elle est trop sombre pour un fond noir. */
@@ -166,44 +178,54 @@ function accentOnDark(hex: string): string {
   return `rgb(${mix[0]}, ${mix[1]}, ${mix[2]})`;
 }
 
+/** Jauge sur une ligne : intitulé (une icône sur téléphone), barre, valeur. */
 const Gauge: React.FC<{
   label: string;
-  shortLabel?: string;
+  Icon?: IconType;
   value: number;
   max: number;
   color: string;
+  valueColor?: string;
   mirrored: boolean;
   title: string;
   valueText: string;
-  emphasis?: boolean;
-}> = ({ label, shortLabel, value, max, color, mirrored, title, valueText, emphasis = false }) => {
+  /** effet du niveau de la jauge, écrit après la valeur : « +14 % » */
+  note?: string;
+  className?: string;
+  testId?: string;
+}> = ({ label, Icon, value, max, color, valueColor, mirrored, title, valueText, note, className = '', testId }) => {
   const pct = Math.max(0, Math.min(100, Math.round((value / Math.max(1, max)) * 100)));
   return (
-    <div className="min-w-0" title={title}>
-      <div className={`flex items-baseline justify-between gap-1 leading-none whitespace-nowrap ${mirrored ? 'flex-row-reverse' : ''}`}>
-        <span className="text-[10px] font-bold text-[#C8B092]">
-          {shortLabel ? (
-            <>
-              <span className="sm:hidden">{shortLabel}</span>
-              <span className="hidden sm:inline">{label}</span>
-            </>
-          ) : (
-            label
-          )}
-        </span>
-        <span
-          className={`font-mono-num text-[10px] font-bold ${emphasis ? '' : 'text-[#C8B092]'}`}
-          style={emphasis ? { color } : undefined}
-        >
-          {valueText}
-        </span>
-      </div>
-      <div className={`mt-0.5 flex h-1.5 overflow-hidden rounded-full bg-[#0F0A07] ${mirrored ? 'justify-end' : ''}`}>
-        <div className="h-full transition-[width] duration-200" style={{ width: `${pct}%`, backgroundColor: color }} />
-      </div>
+    <div
+      role="meter"
+      aria-label={label}
+      aria-valuemin={0}
+      aria-valuemax={max}
+      aria-valuenow={Math.round(value)}
+      title={title}
+      data-testid={testId}
+      className={`flex min-w-0 items-center gap-1.5 text-[10px] font-bold leading-none sm:text-[11px] ${mirrored ? 'flex-row-reverse' : ''} ${className}`}
+    >
+      <span className="shrink-0 text-[#C8B092]">
+        {Icon && <Icon className="h-2.5 w-2.5 sm:hidden short:block" style={{ color }} />}
+        <span className={Icon ? 'hidden sm:inline short:hidden' : ''}>{label}</span>
+      </span>
+      <span className={`flex h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[#0F0A07] ${mirrored ? 'justify-end' : ''}`}>
+        <span className="h-full transition-[width] duration-200" style={{ width: `${pct}%`, backgroundColor: color }} />
+      </span>
+      <span className="shrink-0 font-mono-num" style={{ color: valueColor ?? '#F3E9D8' }}>
+        {valueText}
+        {note && <span className="text-[#A8957D]"> {note}</span>}
+      </span>
     </div>
   );
 };
+
+/** « +14 % » : ce que la réserve ajoute ou retire aux sorts et techniques lancés maintenant. */
+function reserveNote(resource: number): string {
+  const v = Math.round((reservePower(resource) - 1) * 100);
+  return `${v < 0 ? '−' : '+'}${Math.abs(v)} %`;
+}
 
 interface FighterHudProps {
   side: 'left' | 'right';
@@ -223,158 +245,191 @@ interface FighterHudProps {
   petHp: number;
   petMaxHp: number;
   statuses: StatusChip[];
+  /** place pour écrire les états en toutes lettres et nommer l'arme */
+  roomy: boolean;
   children?: React.ReactNode;
 }
 
-/** Bandeau d’un combattant : vie, Furie, Posture, ressource de classe, arme et états. */
+const CHIP = 'inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md sm:h-5 sm:bg-[#140D09]/85 sm:px-1.5';
+
+/** Bandeau d’un combattant : vie, ressource, Furie et Posture ; dessous, sur une ligne, charges, arme, familier et états. */
 const FighterHud: React.FC<FighterHudProps> = (p) => {
   const right = p.side === 'right';
   const anchor = right ? 'right-0' : 'left-0';
   const hpPct = Math.max(0, Math.min(100, Math.round((p.hp / Math.max(1, p.maxHp)) * 100)));
   const shieldPct = Math.min(100, Math.round((p.manaShield / Math.max(1, p.maxHp)) * 100));
+  // il ne tient plus qu'à un fil : sa barre bat, comme le cœur qu'on entend
+  const brink = hpPct > 0 && hpPct <= STORY.brink;
   const rageFull = p.rage >= 100;
   const upgrade = p.weaponId ? p.brute.weaponUpgrades?.[p.weaponId] ?? 0 : 0;
-  const chip = 'inline-flex max-w-full items-center gap-1 rounded-md bg-[#0F0A07]/80 px-1.5 py-0.5';
   const res = RESOURCE_META[p.resourceKind];
-  const resPct = Math.max(0, Math.min(100, Math.round((p.resource / RESOURCE.max) * 100)));
+  // Ce qui ne tient pas sur la ligne se résume en « +2 » : rien n'est coupé au milieu d'un mot.
+  const max = p.roomy ? 6 : p.petMaxHp > 0 ? 3 : 4;
+  const shown = p.statuses.length > max ? p.statuses.slice(0, max - 1) : p.statuses;
+  const hidden = p.statuses.slice(shown.length);
+  const words = p.roomy && p.statuses.length <= (p.children ? 1 : 3);
   return (
-    <div className={`flex items-start gap-2 ${right ? 'flex-row-reverse' : ''}`}>
-      <BrutePortraitSvg
-        appearance={p.brute.appearance}
-        equippedGear={p.brute.equippedGear}
-        size={44}
-        className="hidden shrink-0 sm:block"
-      />
-      <div className="min-w-0 flex-1 rounded-lg sm:rounded-xl bg-[#1C130E] sm:bg-[#140D09]/75 px-2 py-1 sm:px-2.5 sm:py-1.5">
-        <div className={`flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-0.5 sm:gap-1.5 ${right ? 'items-end sm:flex-row-reverse' : 'items-start'}`}>
-          <div className={`flex min-w-0 max-w-full items-baseline gap-1.5 ${right ? 'flex-row-reverse' : ''}`}>
-            <span className="font-display text-[11px] sm:text-base font-extrabold text-[#FAF1E2] leading-tight break-words">
-              {p.brute.name}
-            </span>
-            <span className="hidden shrink-0 text-[10px] font-bold sm:inline sm:text-[11px]" style={{ color: accentOnDark(p.classDef.accentColor) }}>
-              {p.classDef.name}
+    <div className="min-w-0">
+      <div
+        data-hud-panel
+        className={`flex items-center gap-2 px-1 sm:pointer-events-auto sm:rounded-xl sm:bg-[#140D09]/85 sm:px-2.5 sm:py-1.5 ${right ? 'flex-row-reverse' : ''}`}
+      >
+        <BrutePortraitSvg
+          appearance={p.brute.appearance}
+          equippedGear={p.brute.equippedGear}
+          size={44}
+          className="hidden shrink-0 md:block short:hidden"
+        />
+        <div className="min-w-0 flex-1">
+          <div className={`flex items-baseline justify-between gap-1.5 ${right ? 'flex-row-reverse' : ''}`}>
+            <div className={`flex min-w-0 flex-wrap items-baseline gap-x-1.5 short:flex-1 ${right ? 'flex-row-reverse' : ''}`}>
+              <span className={`min-w-0 break-words font-display text-xs font-extrabold leading-tight text-[#FAF1E2] sm:text-[15px] short:text-[13px] ${right ? 'text-right' : ''}`}>
+                {p.brute.name}
+              </span>
+              <span className="hidden text-[11px] font-bold sm:inline" style={{ color: accentOnDark(p.classDef.accentColor) }}>
+                {p.classDef.name}
+              </span>
+            </div>
+            <span className={`shrink-0 font-mono-num text-[11px] font-bold leading-none sm:text-sm ${brink ? 'text-[#FCA5A5]' : 'text-[#FAF1E2]'}`}>
+              {p.hp}
+              <span className="hidden sm:inline short:hidden">/{p.maxHp}</span>
+              {p.manaShield > 0 && <span className="ml-1 text-[#7DD3FC]">+{p.manaShield}</span>}
             </span>
           </div>
-          <span className="shrink-0 font-mono-num text-[11px] font-bold text-[#FAF1E2] sm:text-sm leading-none">
-            {p.hp}/{p.maxHp}
-            {p.manaShield > 0 && <span className="ml-1 text-[#7DD3FC]">+{p.manaShield}</span>}
-          </span>
-        </div>
 
-        <div
-          role="meter"
-          aria-label={`Points de vie de ${p.brute.name}`}
-          aria-valuemin={0}
-          aria-valuemax={p.maxHp}
-          aria-valuenow={p.hp}
-          className="relative mt-0.5 sm:mt-1 h-2.5 overflow-hidden rounded-full bg-[#0F0A07] sm:h-3.5"
-        >
           <div
-            className={`absolute inset-y-0 ${anchor} bg-[#FACC15]/80 transition-[width] duration-700 ease-out`}
-            style={{ width: `${hpPct}%` }}
-          />
-          <div
-            className={`absolute inset-y-0 ${anchor} transition-[width] duration-150`}
-            style={{ width: `${hpPct}%`, backgroundColor: right ? '#2C6EB5' : '#D94126' }}
-          />
-          {p.manaShield > 0 && (
-            <div className={`absolute inset-y-0 ${anchor} bg-[#38BDF8]/60`} style={{ width: `${shieldPct}%` }} />
-          )}
-        </div>
-
-        {/* Mana (arcaniste) ou Énergie : ce que coûtent les sorts et les techniques. */}
-        <div
-          role="meter"
-          aria-label={`${res.label} de ${p.brute.name}`}
-          aria-valuemin={0}
-          aria-valuemax={RESOURCE.max}
-          aria-valuenow={Math.round(p.resource)}
-          data-testid={`${p.side}-resource`}
-          title={`${res.label} : paie les ${p.resourceKind === 'mana' ? 'sorts' : 'techniques'}, remonte à chaque tour`}
-          className={`mt-1 flex items-center gap-1.5 ${right ? 'flex-row-reverse' : ''}`}
-        >
-          <div className={`flex h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-[#0F0A07] ${right ? 'justify-end' : ''}`}>
-            <div className="h-full transition-[width] duration-200" style={{ width: `${resPct}%`, backgroundColor: res.color }} />
-          </div>
-          <span className="shrink-0 font-mono-num text-[10px] font-bold leading-none" style={{ color: res.color }}>
-            <span className="hidden sm:inline">{res.label} </span>
-            {Math.round(p.resource)}
-          </span>
-        </div>
-
-        <div className="mt-1 sm:mt-1.5 grid grid-cols-2 gap-x-2 sm:gap-x-2.5">
-          <Gauge
-            label="Furie"
-            shortLabel="Fur."
-            value={p.rage}
-            max={100}
-            color={rageFull ? '#F97316' : '#B45309'}
-            mirrored={right}
-            title={
-              rageFull
-                ? 'Furie pleine : coup dévastateur au prochain tour'
-                : 'Furie : se remplit en frappant et en encaissant'
-            }
-            valueText={rageFull ? 'MAX' : `${Math.round(p.rage)}%`}
-            emphasis={rageFull}
-          />
-          <Gauge
-            label="Posture"
-            shortLabel="Post."
-            value={p.posture}
-            max={p.maxPosture}
-            color="#D6C2A0"
-            mirrored={right}
-            title="Posture : à zéro, le combattant est étourdi un tour"
-            valueText={`${Math.round(p.posture)}`}
-          />
-        </div>
-
-        <div
-          className={`mt-1 sm:mt-1.5 flex flex-nowrap sm:flex-wrap overflow-x-auto no-scrollbar items-center gap-1 text-[10px] font-semibold sm:text-[11px] ${
-            right ? 'flex-row-reverse' : ''
-          }`}
-        >
-          <span
-            data-testid={`${p.side}-class-resource`}
-            title={`${p.classDef.resourceName} : ${p.charges}/${p.maxCharges}`}
-            className={`${chip} shrink-0`}
+            role="meter"
+            aria-label={`Points de vie de ${p.brute.name}`}
+            aria-valuemin={0}
+            aria-valuemax={p.maxHp}
+            aria-valuenow={p.hp}
+            className="relative mt-0.5 h-2.5 overflow-hidden rounded-full bg-[#0F0A07] sm:h-3"
           >
-            <span className="font-bold text-[#FAF1E2]">{p.classDef.resourceShort}</span>
-            {Array.from({ length: p.maxCharges }).map((_, i) => (
-              <span
-                key={i}
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ backgroundColor: i < p.charges ? p.classDef.accentColor : '#3A2B22' }}
-              />
-            ))}
-          </span>
-          <span className={`hidden sm:inline-flex ${chip.replace('inline-flex ', '')} text-[#FAF1E2]`}>
+            <div
+              className={`absolute inset-y-0 ${anchor} bg-[#FACC15]/80 transition-[width] duration-700 ease-out`}
+              style={{ width: `${hpPct}%` }}
+            />
+            <div
+              className={`absolute inset-y-0 ${anchor} transition-[width] duration-150 ${brink ? 'animate-pulse' : ''}`}
+              style={{ width: `${hpPct}%`, backgroundColor: right ? '#2C6EB5' : '#D94126' }}
+            />
+            {p.manaShield > 0 && (
+              <div className={`absolute inset-y-0 ${anchor} bg-[#38BDF8]/60`} style={{ width: `${shieldPct}%` }} />
+            )}
+          </div>
+
+          <div className="mt-1 grid grid-cols-2 gap-x-2.5 gap-y-1 sm:mt-1.5 sm:grid-cols-3 sm:gap-x-3 short:mt-1 short:grid-cols-2">
+            {/* Mana (arcaniste) ou Énergie : ce que coûtent les sorts et les techniques. */}
+            <Gauge
+              testId={`${p.side}-resource`}
+              className="col-span-2 sm:col-span-1 short:col-span-2"
+              label={res.label}
+              value={p.resource}
+              max={RESOURCE.max}
+              color={res.color}
+              valueColor={p.resourceKind === 'mana' ? '#7DB4FF' : res.color}
+              mirrored={right}
+              title={`${res.label} : paie les ${p.resourceKind === 'mana' ? 'sorts' : 'techniques'} et remonte à chaque tour. Plus il en reste au moment du lancer, plus ils frappent fort : −20 % à sec, +20 % au maximum.`}
+              valueText={`${Math.round(p.resource)}`}
+              note={reserveNote(p.resource)}
+            />
+            <Gauge
+              label="Furie"
+              Icon={Flame}
+              value={p.rage}
+              max={100}
+              color={rageFull ? '#F97316' : '#D9691E'}
+              valueColor={rageFull ? '#FB923C' : undefined}
+              mirrored={right}
+              title={
+                rageFull
+                  ? 'Furie pleine : coup dévastateur au prochain tour'
+                  : 'Furie : se remplit en frappant et en encaissant'
+              }
+              valueText={rageFull ? 'pleine' : `${Math.round(p.rage)} %`}
+            />
+            <Gauge
+              label="Posture"
+              Icon={ShieldHalf}
+              value={p.posture}
+              max={p.maxPosture}
+              color="#D6C2A0"
+              mirrored={right}
+              title="Posture : à zéro, le combattant est étourdi un tour"
+              valueText={`${Math.round(p.posture)}`}
+            />
+          </div>
+        </div>
+      </div>
+
+      <div
+        className={`mt-1 flex h-[18px] items-center gap-x-2 gap-y-1 px-1 text-[11px] font-bold sm:pointer-events-auto sm:h-auto sm:min-h-5 sm:flex-wrap sm:gap-x-1 sm:px-0 ${
+          right ? 'flex-row-reverse' : ''
+        }`}
+      >
+        <span
+          data-testid={`${p.side}-class-resource`}
+          title={`${p.classDef.resourceName} : ${p.charges}/${p.maxCharges}`}
+          aria-label={`${p.classDef.resourceName} : ${p.charges} sur ${p.maxCharges}`}
+          className={CHIP}
+        >
+          <span className="hidden text-[#FAF1E2] sm:inline">{p.classDef.resourceShort}</span>
+          {Array.from({ length: p.maxCharges }).map((_, i) => (
+            <span
+              key={i}
+              className="h-[7px] w-[7px] rounded-full"
+              style={{ backgroundColor: i < p.charges ? accentOnDark(p.classDef.accentColor) : '#4A382C' }}
+            />
+          ))}
+        </span>
+        {p.roomy && (
+          <span className={`${CHIP} text-[#FAF1E2]`}>
             {p.weaponId ? (
               <>
                 <WeaponIconSvg weaponId={p.weaponId} size={12} />
-                <span className="truncate">
-                  {WEAPONS[p.weaponId]?.name ?? p.weaponId}
-                  {upgrade > 0 ? ` +${upgrade}` : ''}
-                </span>
+                {WEAPONS[p.weaponId]?.name ?? p.weaponId}
+                {upgrade > 0 ? ` +${upgrade}` : ''}
               </>
             ) : (
-              <span>Mains nues</span>
+              'Mains nues'
             )}
           </span>
-          {p.petMaxHp > 0 && (
-            <span className={`${chip} shrink-0 font-mono-num text-[#FCD34D]`} title="Points de vie du compagnon">
-              <PawPrint className="h-3 w-3" />
-              {p.petHp}/{p.petMaxHp}
-            </span>
-          )}
-          {p.statuses.map((st) => (
-            <span key={st.text} className={`${chip} shrink-0 font-bold ${st.color}`}>
-              {st.text}
-            </span>
-          ))}
-          {p.children}
-        </div>
+        )}
+        {p.petMaxHp > 0 && (
+          <span
+            className={`${CHIP} font-mono-num ${p.petHp > 0 ? 'text-[#FCD34D]' : 'text-[#8E7964]'}`}
+            title={p.petHp > 0 ? `Familier : ${p.petHp}/${p.petMaxHp} PV` : 'Familier hors de combat'}
+          >
+            <PawPrint className="h-3 w-3 shrink-0" />
+            {p.petHp > 0 ? (
+              <>
+                {p.petHp}
+                <span className="-ml-1 hidden sm:inline">/{p.petMaxHp}</span>
+              </>
+            ) : (
+              'K.O.'
+            )}
+          </span>
+        )}
+        {shown.map((st) => (
+          <span
+            key={st.label}
+            className={CHIP}
+            style={{ color: st.color }}
+            title={st.turns ? `${st.label} : encore ${st.turns} tour${st.turns > 1 ? 's' : ''}${st.note ? `, ${st.note}` : ''}` : st.label}
+            aria-label={st.label}
+          >
+            <st.Icon className="h-3 w-3 shrink-0" />
+            {words && st.label}
+            {st.turns ? <span className="font-mono-num">{st.turns}</span> : null}
+          </span>
+        ))}
+        {hidden.length > 0 && (
+          <span className={`${CHIP} text-[#FAF1E2]`} title={hidden.map((h) => h.label).join(', ')}>
+            +{hidden.length}
+          </span>
+        )}
+        {p.children}
       </div>
     </div>
   );
@@ -402,6 +457,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const directorRef = useRef<BattleDirector | null>(null);
+  const headerRef = useRef<HTMLDivElement | null>(null);
+  /** écran large : les bandeaux de vie sont posés sur la scène */
+  const wideRef = useRef(false);
 
   const pausedRef = useRef(paused);
   pausedRef.current = paused;
@@ -444,6 +502,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
     leftManaShield: 0,
     rightManaShield: 0,
     playerStance: 'balanced',
+    playerConduct: 'ia',
     consumables: { ...(player.consumables ?? {}) },
     itemUsedThisTurn: false,
     comboStreak: 0,
@@ -467,8 +526,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const hudRef = useRef(hud);
   hudRef.current = hud;
 
-  // Mount Canvas2D battle simulation sized strictly to the dedicated upper stage container
-  // so docked manual controls below NEVER overlap the characters on desktop or mobile!
+  // La scène occupe la place entre les bandeaux et la console. Sur grand écran, les bandeaux flottent sur le ciel :
+  // on mesure ce qu'ils couvrent et la caméra cadre les combattants, entiers, en dessous.
   useEffect(() => {
     const stageEl = stageRef.current;
     const canvas = canvasRef.current;
@@ -491,23 +550,33 @@ export const BattleView: React.FC<BattleViewProps> = ({
     let cachedW = Math.max(1, stageEl.clientWidth);
     let cachedH = Math.max(1, stageEl.clientHeight);
     let dirtyWhileIdle = true;
+    let topInset = 0;
+    const measureInset = () => {
+      const panels = wideRef.current ? headerRef.current?.querySelectorAll('[data-hud-panel]') : null;
+      const top = stageEl.getBoundingClientRect().top;
+      topInset = 0;
+      // bas du bandeau, plus la ligne des états juste dessous
+      panels?.forEach((el) => (topInset = Math.max(topInset, el.getBoundingClientRect().bottom - top + 26)));
+    };
 
     const quality = new AdaptiveQuality();
     const resize = () => {
       cachedW = Math.max(1, stageEl.clientWidth);
       cachedH = Math.max(1, stageEl.clientHeight);
+      measureInset();
       const dpr = screenDpr(quality.cap);
       canvas.width = Math.max(1, Math.floor(cachedW * dpr));
       canvas.height = Math.max(1, Math.floor(cachedH * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       // Redimensionner vide le canevas : on redessine tout de suite, sinon une image noire passe à l'écran.
-      director.render(ctx, cachedW, cachedH);
+      director.render(ctx, cachedW, cachedH, topInset);
       dirtyWhileIdle = true;
     };
     resize();
 
     const ro = new ResizeObserver(resize);
     ro.observe(stageEl);
+    if (headerRef.current) ro.observe(headerRef.current);
     window.addEventListener('resize', resize);
 
     let rafId = 0;
@@ -523,16 +592,17 @@ export const BattleView: React.FC<BattleViewProps> = ({
           const rawDt = Math.min((now - lastTime) / 1000, 0.05);
           lastTime = now;
           lastRenderTime = now;
+          const debut = performance.now();
           director.update(rawDt, speedRef.current, false, combatModeRef.current);
-          director.render(ctx, cachedW, cachedH);
+          director.render(ctx, cachedW, cachedH, topInset);
           dirtyWhileIdle = true;
-          if (quality.frame(now, 16.7)) resize();
+          if (quality.frame(now, 16.7, performance.now() - debut)) resize();
         }
       } else {
         lastTime = now;
         quality.resetClock();
         if (dirtyWhileIdle) {
-          director.render(ctx, cachedW, cachedH);
+          director.render(ctx, cachedW, cachedH, topInset);
           dirtyWhileIdle = false;
         }
       }
@@ -624,10 +694,11 @@ export const BattleView: React.FC<BattleViewProps> = ({
     directorRef.current?.performManualAction(action);
   };
 
+  // En Auto, toucher la posture déjà imposée rend le choix au combattant.
   const handleStanceSelect = (stance: CombatStance, e: React.MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
     soundEngine.unlock();
-    directorRef.current?.setPlayerStance(stance);
+    directorRef.current?.setPlayerStance(!manual && hud.playerConduct === stance ? 'ia' : stance);
   };
 
   const handleUseConsumable = (id: ConsumableId, e: React.MouseEvent<HTMLButtonElement>) => {
@@ -666,18 +737,179 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const manual = combatMode === 'manual';
   const myTurn = manual && hud.awaitingManualInput && !isFinished;
   const isNewPlayer = player.wins + player.losses < 3;
-  const stanceDef = STANCES.find((s) => s.id === hud.playerStance) ?? STANCES[0];
+  /** en Auto, le combattant choisit sa posture tant qu'on ne lui en impose pas une */
+  const freeStance = !manual && hud.playerConduct === 'ia';
+  const shownStance = manual || freeStance ? hud.playerStance : (hud.playerConduct as CombatStance);
+  const stanceDef = STANCES.find((s) => s.id === shownStance) ?? STANCES[0];
+  const foeStance = hud.rightStatus.stance;
+  const foeStanceDef = foeStance && foeStance !== 'balanced' ? STANCES.find((s) => s.id === foeStance) : undefined;
   const intentMeta = INTENT_META[hud.rightIntent.kind] ?? INTENT_META.strike;
   const IntentIcon = intentMeta.Icon;
+  const wide = useMedia('(min-width: 40rem)');
+  const roomy = useIsDesktop();
+  wideRef.current = wide;
   const toolBtn =
-    'inline-flex min-h-[36px] min-w-[36px] items-center justify-center gap-1 rounded-lg bg-[#140D09]/85 px-2 text-[#FAF1E2] transition-colors hover:bg-[#2A1E17] cursor-pointer';
+    'inline-flex min-h-[34px] min-w-[34px] items-center justify-center gap-1 rounded-lg bg-[#2A1E17] px-2 text-[#FAF1E2] transition-colors hover:bg-[#3A2A20] cursor-pointer';
+
+  const modeSwitch = (
+    <button
+      type="button"
+      tabIndex={-1}
+      role="switch"
+      aria-checked={!manual}
+      data-testid="toggle-combat-mode"
+      onClick={(e) => {
+        e.currentTarget.blur();
+        soundEngine.unlock();
+        onToggleCombatMode();
+      }}
+      aria-label={`Mode de combat : ${manual ? 'manuel' : 'automatique'}. Toucher pour changer.`}
+      className="inline-flex min-h-[34px] shrink-0 cursor-pointer items-center rounded-lg bg-[#241913] p-0.5 font-display text-[11px] font-extrabold sm:text-xs"
+    >
+      <span
+        className={`inline-flex items-center gap-1 rounded-md px-2 py-1.5 sm:px-2.5 ${
+          manual ? 'bg-[#E6A229] text-[#1E130D]' : 'text-[#C8B092]'
+        }`}
+      >
+        <Gamepad2 className="h-3.5 w-3.5" />
+        Manuel
+      </span>
+      <span
+        className={`inline-flex items-center gap-1 rounded-md px-2 py-1.5 sm:px-2.5 ${
+          manual ? 'text-[#C8B092]' : 'bg-[#E6A229] text-[#1E130D]'
+        }`}
+      >
+        <Bot className="h-3.5 w-3.5" />
+        Auto
+      </span>
+    </button>
+  );
+
+  const tools = (
+    <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={(e) => {
+          e.currentTarget.blur();
+          onToggleSpeed();
+        }}
+        aria-label={`Vitesse ${speedMultiplier}×. Toucher pour changer.`}
+        title="Vitesse du combat"
+        className={`${toolBtn} font-mono-num text-xs font-bold`}
+      >
+        <FastForward className="h-3.5 w-3.5 text-[#E6A229]" />
+        {speedMultiplier}×
+      </button>
+      {wide && (
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            soundEngine.unlock();
+            onToggleMusic();
+          }}
+          aria-label={musicMuted ? 'Activer la musique' : 'Couper la musique'}
+          title={musicMuted ? 'Activer la musique' : 'Couper la musique'}
+          className={toolBtn}
+        >
+          <Music className={`h-4 w-4 ${musicMuted || muted ? 'text-[#7A624B]' : 'text-[#FACC15]'}`} />
+        </button>
+      )}
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={(e) => {
+          e.currentTarget.blur();
+          onToggleMute();
+        }}
+        aria-label={muted ? 'Activer le son' : 'Couper le son'}
+        title={muted ? 'Activer le son' : 'Couper le son'}
+        className={toolBtn}
+      >
+        {muted ? <VolumeX className="h-4 w-4 text-[#F87171]" /> : <Volume2 className="h-4 w-4" />}
+      </button>
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={(e) => {
+          e.currentTarget.blur();
+          onTogglePause();
+        }}
+        aria-label="Mettre en pause"
+        title="Pause"
+        className={toolBtn}
+      >
+        <Pause className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        tabIndex={-1}
+        onClick={handleSkipClick}
+        aria-label="Passer le combat"
+        title="Passer le combat"
+        className={`${toolBtn} font-display text-xs font-bold`}
+      >
+        <SkipForward className="h-3.5 w-3.5" />
+        <span className="hidden sm:inline short:hidden">Passer</span>
+      </button>
+    </div>
+  );
+
+  /** Sa posture, quand elle change quelque chose : elle tient jusqu'à son prochain tour. */
+  const foeStanceChip = !isFinished && foeStanceDef && (
+    <span
+      data-testid="enemy-stance"
+      title={`Posture ${foeStanceDef.label} : ${foeStanceDef.effect}`}
+      className="pointer-events-auto inline-flex h-[22px] shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-[#140D09]/90 px-1.5 text-[11px] font-bold sm:h-5 sm:px-2"
+      style={{ color: foeStance === 'aggressive' ? '#FCA5A5' : '#93C5FD' }}
+    >
+      {foeStance === 'aggressive' ? <ChevronsUp className="h-3 w-3 shrink-0" /> : <ShieldHalf className="h-3 w-3 shrink-0" />}
+      {foeStanceDef.label}
+    </span>
+  );
+
+  /** Ce que l'adversaire prépare : dans son bandeau, ou en haut de la scène sur téléphone. */
+  const intentChip = !isFinished && (
+    <div className="pointer-events-auto relative inline-block shrink-0">
+      <button
+        type="button"
+        tabIndex={-1}
+        data-testid="enemy-intent"
+        onClick={(e) => {
+          e.currentTarget.blur();
+          setShowIntentTip((v) => !v);
+        }}
+        aria-expanded={showIntentTip}
+        aria-label={`L’adversaire prépare : ${hud.rightIntent.label}`}
+        className="inline-flex h-[22px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-[#140D09]/90 px-1.5 text-[11px] font-bold sm:h-5 sm:px-2"
+        style={{ color: intentMeta.color }}
+      >
+        <IntentIcon className="h-3 w-3 shrink-0" />
+        {roomy && <span>Prépare :</span>}
+        {hud.rightIntent.label}
+      </button>
+      {showIntentTip && (
+        <div
+          role="tooltip"
+          className="absolute right-0 top-full z-30 mt-1 w-52 rounded-lg border border-[#4A372B] bg-[#160F0B] p-2 text-left text-[11px] font-semibold leading-snug text-[#F3E9D8]"
+        >
+          {hud.rightIntent.detail}
+        </div>
+      )}
+    </div>
+  );
 
   return (
-    <div className="fixed inset-0 z-30 flex flex-col bg-[#1A110C] overflow-hidden select-none">
-      {/* HUD + Barre d'outils : AU-DESSUS du canevas sur mobile (zéro recouvrement des combattants), overlay sur desktop */}
-      <div className="relative z-20 shrink-0 border-b border-[#33261D] bg-[#140D09] p-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] sm:pointer-events-none sm:absolute sm:inset-x-0 sm:top-0 sm:border-b-0 sm:bg-transparent sm:p-3">
-        <div className="mx-auto w-full max-w-6xl">
-          <div className="grid grid-cols-2 items-start gap-1.5 sm:gap-6">
+    <div className="fixed inset-0 z-30 flex select-none flex-col overflow-hidden bg-[#1A110C] short:flex-row">
+      {/* Bandeaux de vie : au-dessus de la scène sur téléphone ; posés sur le ciel sinon, et la caméra cadre les combattants dessous. */}
+      <div
+        ref={headerRef}
+        className="relative z-20 shrink-0 bg-[#140D09] p-1.5 pt-[max(0.375rem,env(safe-area-inset-top))] sm:pointer-events-none sm:absolute sm:inset-x-0 sm:top-0 sm:bg-transparent sm:px-3 sm:pt-2 short:right-[19rem]"
+      >
+        <div className="mx-auto w-full max-w-7xl">
+          <div className="grid grid-cols-2 items-start gap-1.5 sm:grid-cols-[minmax(0,34rem)_minmax(0,34rem)] sm:justify-between sm:gap-4">
             <FighterHud
               side="left"
               brute={player}
@@ -696,12 +928,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
               petHp={hud.leftPetHp}
               petMaxHp={hud.leftPetMaxHp}
               statuses={leftStatuses}
+              roomy={roomy}
             >
-              {hud.comboStreak >= 2 && (
-                <span className="inline-flex shrink-0 items-center rounded-md bg-[#0F0A07]/80 px-1.5 py-0.5 font-bold text-[#FACC15]">
-                  Combo ×{hud.comboStreak}
-                </span>
-              )}
+              {wide && hud.comboStreak >= 2 && <span className={`${CHIP} text-[#FACC15]`}>Combo ×{hud.comboStreak}</span>}
             </FighterHud>
 
             <FighterHud
@@ -722,166 +951,50 @@ export const BattleView: React.FC<BattleViewProps> = ({
               petHp={hud.rightPetHp}
               petMaxHp={hud.rightPetMaxHp}
               statuses={rightStatuses}
+              roomy={roomy}
             >
-              {!isFinished && (
-                <div className="pointer-events-auto relative inline-block shrink-0">
-                  <button
-                    type="button"
-                    tabIndex={-1}
-                    data-testid="enemy-intent"
-                    onClick={(e) => {
-                      e.currentTarget.blur();
-                      setShowIntentTip((v) => !v);
-                    }}
-                    aria-expanded={showIntentTip}
-                    className="inline-flex items-center gap-1 rounded-md bg-[#0F0A07]/85 px-1.5 sm:px-2 py-0.5 font-bold cursor-pointer border border-white/10 whitespace-nowrap"
-                    style={{ color: intentMeta.color }}
-                  >
-                    <IntentIcon className="h-3 w-3 shrink-0" />
-                    <span className="hidden sm:inline">Prépare : </span>
-                    {hud.rightIntent.label}
-                  </button>
-                  {showIntentTip && (
-                    <div
-                      role="tooltip"
-                      className="absolute right-0 top-full z-30 mt-1 w-52 rounded-lg border border-[#4A372B] bg-[#160F0B]/95 p-2 text-left text-[11px] leading-snug text-[#F3E9D8] shadow-lg"
-                    >
-                      {hud.rightIntent.detail}
-                    </div>
-                  )}
-                </div>
-              )}
+              {wide && intentChip}
+              {wide && foeStanceChip}
             </FighterHud>
           </div>
 
-          {/* Barre d’outils : mode, vitesse, son, pause, passer. */}
-          <div className="pointer-events-auto mt-1 sm:mt-1.5 flex items-center justify-between gap-1.5 sm:gap-2">
-            <button
-              type="button"
-              tabIndex={-1}
-              role="switch"
-              aria-checked={!manual}
-              data-testid="toggle-combat-mode"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                soundEngine.unlock();
-                onToggleCombatMode();
-              }}
-              aria-label={`Mode de combat : ${manual ? 'manuel' : 'automatique'}. Toucher pour changer.`}
-              className="inline-flex min-h-[32px] sm:min-h-[36px] items-center rounded-lg bg-[#241913] sm:bg-[#140D09]/85 p-0.5 font-display text-[11px] sm:text-xs font-extrabold cursor-pointer"
-            >
-              <span
-                className={`inline-flex items-center gap-1 rounded-md px-2 sm:px-2.5 py-1 sm:py-1.5 ${
-                  manual ? 'bg-[#E6A229] text-[#1E130D]' : 'text-[#C8B092]'
-                }`}
-              >
-                <Gamepad2 className="h-3.5 w-3.5" />
-                Manuel
-              </span>
-              <span
-                className={`inline-flex items-center gap-1 rounded-md px-2 sm:px-2.5 py-1 sm:py-1.5 ${
-                  manual ? 'text-[#C8B092]' : 'bg-[#E6A229] text-[#1E130D]'
-                }`}
-              >
-                <Bot className="h-3.5 w-3.5" />
-                Auto
-              </span>
-            </button>
-
-            <span className="hidden min-w-0 flex-1 items-center gap-1.5 truncate rounded-lg bg-[#140D09]/70 px-2.5 py-1.5 text-xs font-semibold text-[#FDE68A] lg:inline-flex">
-              <Sparkles className="h-3.5 w-3.5 shrink-0 text-[#FACC15]" />
-              <span className="truncate">
-                {arenaDef.effectName} : {arenaDef.effectDesc}
-              </span>
-            </span>
-
-            <div className="flex items-center gap-1 sm:gap-1.5">
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onToggleSpeed();
-                }}
-                aria-label={`Vitesse ${speedMultiplier}×. Toucher pour changer.`}
-                className={`${toolBtn} !min-h-[32px] sm:!min-h-[36px] font-mono-num text-xs font-bold`}
-              >
-                <FastForward className="h-3.5 w-3.5 text-[#E6A229]" />
-                {speedMultiplier}×
-              </button>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  soundEngine.unlock();
-                  onToggleMusic();
-                }}
-                aria-label={musicMuted ? 'Activer la musique' : 'Couper la musique'}
-                title={musicMuted ? 'Activer la musique' : 'Couper la musique'}
-                className={`${toolBtn.replace('inline-flex ', '')} hidden sm:inline-flex`}
-              >
-                <Music className={`h-4 w-4 ${musicMuted || muted ? 'text-[#7A624B]' : 'text-[#FACC15]'}`} />
-              </button>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onToggleMute();
-                }}
-                aria-label={muted ? 'Activer le son' : 'Couper le son'}
-                title={muted ? 'Activer le son' : 'Couper le son'}
-                className={`${toolBtn} !min-h-[32px] !min-w-[32px] sm:!min-h-[36px] sm:!min-w-[36px]`}
-              >
-                {muted ? <VolumeX className="h-4 w-4 text-[#F87171]" /> : <Volume2 className="h-4 w-4" />}
-              </button>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={(e) => {
-                  e.currentTarget.blur();
-                  onTogglePause();
-                }}
-                aria-label="Mettre en pause"
-                title="Pause"
-                className={`${toolBtn} !min-h-[32px] !min-w-[32px] sm:!min-h-[36px] sm:!min-w-[36px]`}
-              >
-                <Pause className="h-4 w-4" />
-              </button>
-              <button
-                type="button"
-                tabIndex={-1}
-                onClick={handleSkipClick}
-                aria-label="Passer le combat"
-                title="Passer le combat"
-                className={`${toolBtn} !min-h-[32px] !min-w-[32px] sm:!min-h-[36px] font-display text-xs font-bold`}
-              >
-                <SkipForward className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Passer</span>
-              </button>
+          {!wide && (
+            <div className="mt-1 flex items-center justify-between gap-1.5">
+              {modeSwitch}
+              {tools}
             </div>
-          </div>
+          )}
         </div>
       </div>
 
-      {/* Scène : 100 % dégagée sur mobile entre le HUD en haut et la console d'actions en bas. */}
-      <div ref={stageRef} data-testid="battle-stage" className="relative flex-1 min-h-[210px] w-full overflow-hidden">
+      {/* Scène */}
+      <div
+        ref={stageRef}
+        data-testid="battle-stage"
+        className="relative min-h-[clamp(9.5rem,32dvh,13rem)] w-full flex-1 overflow-hidden short:h-full short:min-h-0 short:w-auto"
+      >
         <canvas ref={canvasRef} data-testid="battle-canvas" className="block h-full w-full" />
+
+        {!wide && (
+          <div className="absolute right-1.5 top-1.5 z-10 flex items-center gap-1">
+            {foeStanceChip}
+            {manual && intentChip}
+          </div>
+        )}
 
         {/* Parade parfaite : réflexe proposé pendant le coup adverse avec jauge de timing. */}
         {hud.parryWindowOpen && !paused && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-3 z-10 flex justify-center px-3">
+          <div className="pointer-events-none absolute inset-x-0 bottom-2 z-10 flex justify-center px-3">
             <button
               type="button"
               tabIndex={-1}
               data-testid="active-parry-btn"
               onClick={handleParryClick}
-              className="pointer-events-auto relative overflow-hidden comic-btn min-h-[50px] px-6 rounded-xl bg-[#FACC15] hover:bg-[#FDE047] text-[#1E130D] font-display text-sm sm:text-base font-extrabold flex items-center gap-2 cursor-pointer"
+              className="pointer-events-auto comic-btn relative flex min-h-[46px] cursor-pointer items-center gap-2 overflow-hidden rounded-xl bg-[#FACC15] px-6 font-display text-sm font-extrabold text-[#1E130D] hover:bg-[#FDE047] sm:text-base"
             >
-              <Shield className="w-5 h-5 shrink-0" />
+              <Shield className="h-5 w-5 shrink-0" />
               <span>Parade parfaite !</span>
-              <span className="hidden sm:inline font-mono-num text-xs opacity-80">[Espace / R]</span>
+              <span className="hidden font-mono-num text-xs opacity-80 sm:inline">[Espace / R]</span>
               <span
                 aria-hidden="true"
                 className="absolute bottom-0 left-0 h-1.5 bg-[#1E130D]/75 transition-[width] duration-75"
@@ -895,21 +1008,21 @@ export const BattleView: React.FC<BattleViewProps> = ({
         {showLog && (
           <div
             data-testid="battle-log-drawer"
-            className="absolute inset-x-2 bottom-2 z-20 mx-auto max-w-2xl rounded-xl border-2 border-[#4A372B] bg-[#160F0B]/95 p-3 shadow-xl backdrop-blur-xs"
+            className="absolute inset-x-2 bottom-2 z-20 mx-auto flex max-h-[calc(100%-1rem)] max-w-2xl flex-col rounded-xl border border-[#4A372B] bg-[#160F0B] p-3"
           >
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <span className="font-display text-xs font-extrabold uppercase tracking-wide text-[#E8B54A]">
+            <div className="mb-2 flex shrink-0 items-center justify-between gap-2">
+              <span className="font-display text-sm font-extrabold text-[#E8B54A]">
                 Journal du combat ({hud.recentEvents.length})
               </span>
               <button
                 type="button"
                 onClick={() => setShowLog(false)}
-                className="rounded-md bg-[#2A1F18] px-2.5 py-1 text-xs font-bold text-[#F3E9D8] hover:bg-[#3A2B21] cursor-pointer"
+                className="cursor-pointer rounded-md bg-[#2A1F18] px-2.5 py-1 text-xs font-bold text-[#F3E9D8] hover:bg-[#3A2B21]"
               >
                 Fermer
               </button>
             </div>
-            <div className="max-h-40 space-y-1 overflow-y-auto pr-1 text-xs">
+            <div className="max-h-48 min-h-0 space-y-1 overflow-y-auto pr-1 text-xs">
               {hud.recentEvents.length === 0 ? (
                 <p className="text-[#8E7964]">Aucun échange pour l’instant.</p>
               ) : (
@@ -924,12 +1037,12 @@ export const BattleView: React.FC<BattleViewProps> = ({
                         : 'bg-[#261614] text-[#FCA5A5]'
                     }`}
                   >
-                    <span className="font-mono-num text-[11px] font-bold opacity-65 shrink-0">T{ev.turn}</span>
+                    <span className="shrink-0 font-mono-num text-[11px] font-bold opacity-65">T{ev.turn}</span>
                     <span className="leading-snug">
                       {ev.message}
                       {ev.isCrit && !ev.isPerfectParry && (
                         <span className="ml-1.5 rounded bg-[#B9321A] px-1 py-0.5 text-[10px] font-extrabold text-white">
-                          CRIT
+                          Critique
                         </span>
                       )}
                     </span>
@@ -941,83 +1054,81 @@ export const BattleView: React.FC<BattleViewProps> = ({
         )}
       </div>
 
-      {/* Console d’actions, sous la scène. */}
+      {/* Console d’actions, sous la scène (à côté sur un téléphone couché). */}
       <div
         data-testid="battle-command-console"
-        className="shrink-0 border-t-2 border-[#4A372B] bg-[#1B120D] px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-4"
+        className="flex min-h-0 shrink flex-col border-t-2 border-[#4A372B] bg-[#1B120D] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-3 sm:pt-2 short:h-full short:w-[19rem] short:shrink-0 short:overflow-y-auto short:border-l-2 short:border-t-0 short:px-2"
       >
-        <div className="mx-auto w-full max-w-6xl space-y-2">
-          <div className="flex min-h-[36px] items-center gap-2 rounded-lg bg-[#241913] px-2.5 py-1.5">
-            {myTurn && (
-              <span className="shrink-0 rounded bg-[#FACC15] px-1.5 py-0.5 font-display text-[10px] font-extrabold uppercase tracking-wide text-[#1E130D]">
-                À vous
-              </span>
-            )}
-            <p aria-live="polite" className="min-w-0 flex-1 line-clamp-2 text-xs font-semibold leading-snug text-[#FAF1E2] sm:text-sm">
-              {hud.lastMessage}
-            </p>
-            <button
-              type="button"
-              tabIndex={-1}
-              data-testid="toggle-battle-log"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                setShowLog((v) => !v);
-              }}
-              aria-expanded={showLog}
-              aria-label="Afficher le journal du combat"
-              className={`shrink-0 inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-bold transition-colors cursor-pointer ${
-                showLog
-                  ? 'border-[#E8B54A] bg-[#362619] text-[#FEF08A]'
-                  : 'border-[#4A372B] bg-[#1B120D] text-[#C8B092] hover:text-[#FAF1E2]'
-              }`}
-            >
-              <ScrollText className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">Journal</span>
-            </button>
+        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-col gap-1.5 sm:gap-2 short:gap-1.5">
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 lg:flex-nowrap lg:gap-2">
+            {wide && <div className="order-1">{modeSwitch}</div>}
+            {wide && <div className="order-2 ml-auto lg:order-3 lg:ml-0 short:ml-0">{tools}</div>}
+            <div className="order-3 flex min-h-[34px] min-w-0 basis-full items-center gap-2 rounded-lg bg-[#241913] px-2.5 py-1 lg:order-2 lg:flex-1 lg:basis-0">
+              {myTurn && (
+                <span className="shrink-0 rounded bg-[#FACC15] px-1.5 py-0.5 font-display text-[11px] font-extrabold text-[#1E130D]">
+                  À vous
+                </span>
+              )}
+              <p aria-live="polite" className="min-w-0 flex-1 text-xs font-semibold leading-snug text-[#FAF1E2] sm:text-[13px] short:text-[11px]">
+                {hud.lastMessage}
+              </p>
+              <button
+                type="button"
+                tabIndex={-1}
+                data-testid="toggle-battle-log"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  setShowLog((v) => !v);
+                }}
+                aria-expanded={showLog}
+                aria-label="Afficher le journal du combat"
+                className={`-mr-1 inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-2 py-1 text-xs font-bold transition-colors ${
+                  showLog ? 'bg-[#4A3521] text-[#FEF08A]' : 'bg-[#1B120D] text-[#C8B092] hover:text-[#FAF1E2]'
+                }`}
+              >
+                <ScrollText className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Journal</span>
+              </button>
+            </div>
           </div>
 
           {myTurn && isNewPlayer && (
-            <p className="px-1 text-[11px] leading-snug text-[#C8B092]">
-              Choisissez une action ci-dessous pour jouer votre tour. En haut, {'«\u00A0Auto\u00A0»'} laisse votre
+            <p className="shrink-0 px-1 text-[11px] leading-snug text-[#C8B092] [@media(max-height:42rem)]:hidden">
+              Choisissez une action ci-dessous pour jouer votre tour. Le bouton {'«\u00A0Auto\u00A0»'} laisse votre
               combattant se battre seul.
             </p>
           )}
 
-          <div className="flex items-stretch gap-2">
-            <div className="min-w-0 flex-1">
-              <div
-                role="radiogroup"
-                aria-label="Posture de combat"
-                data-testid="stance-selector"
-                className="grid grid-cols-3 gap-0.5 rounded-lg bg-[#241913] p-0.5"
-              >
-                {STANCES.map((st) => {
-                  const active = hud.playerStance === st.id;
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      tabIndex={-1}
-                      title={`Posture ${st.label.toLowerCase()} : ${st.effect}`}
-                      onClick={(e) => handleStanceSelect(st.id, e)}
-                      className={`min-h-[34px] rounded-md px-1 font-display text-[11px] font-extrabold transition-colors sm:text-xs cursor-pointer ${
-                        active
-                          ? 'bg-[#E6A229] text-[#1E130D]'
-                          : 'text-[#C8B092] hover:bg-[#2F2119] hover:text-[#FAF1E2]'
-                      }`}
-                    >
-                      {st.label}
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="hidden sm:block mt-1 px-0.5 text-[10px] leading-tight text-[#C8B092] sm:text-[11px]">
-                <span className="font-bold text-[#FAF1E2]">Posture {stanceDef.label.toLowerCase()} :</span>{' '}
-                {stanceDef.effect}
-              </p>
+          <div className="flex shrink-0 flex-wrap items-stretch gap-1.5 sm:gap-2 lg:flex-nowrap">
+            <div
+              role="radiogroup"
+              aria-label="Posture de combat"
+              data-testid="stance-selector"
+              className="order-1 grid min-w-0 flex-1 basis-0 grid-cols-3 gap-0.5 rounded-lg bg-[#241913] p-0.5"
+            >
+              {STANCES.map((st) => {
+                const active = shownStance === st.id;
+                return (
+                  <button
+                    key={st.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    tabIndex={-1}
+                    title={`Posture ${st.label.toLowerCase()} : ${st.effect}`}
+                    onClick={(e) => handleStanceSelect(st.id, e)}
+                    className={`min-h-[34px] cursor-pointer rounded-md px-1 font-display text-[11px] font-extrabold transition-colors sm:text-xs short:px-0 short:text-[11px] short:tracking-tight ${
+                      active
+                        ? freeStance
+                          ? 'bg-[#4A3521] text-[#FDE68A]'
+                          : 'bg-[#E6A229] text-[#1E130D]'
+                        : 'text-[#C8B092] hover:bg-[#2F2119] hover:text-[#FAF1E2]'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                );
+              })}
             </div>
 
             <button
@@ -1029,12 +1140,12 @@ export const BattleView: React.FC<BattleViewProps> = ({
               aria-label={
                 executeReady ? 'Exécution' : furieReady ? 'Déclencher la Furie' : `Furie à ${hud.leftRage} %`
               }
-              className={`relative flex w-[112px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-lg px-2 py-1 font-display font-extrabold sm:w-[150px] ${
+              className={`relative order-2 flex w-[104px] shrink-0 flex-col items-center justify-center overflow-hidden rounded-lg px-2 py-0.5 font-display font-extrabold sm:w-[136px] lg:order-3 short:w-[92px] ${
                 executeReady
-                  ? 'bg-[#B91C1C] text-white hover:bg-[#DC2626] cursor-pointer'
+                  ? 'cursor-pointer bg-[#B91C1C] text-white hover:bg-[#DC2626]'
                   : furieReady
-                  ? 'bg-[#EA580C] text-white hover:bg-[#F97316] cursor-pointer'
-                  : 'bg-[#241913] text-[#FAF1E2] cursor-default'
+                  ? 'cursor-pointer bg-[#F97316] text-[#1C0F07] hover:bg-[#FB923C]'
+                  : 'cursor-default bg-[#241913] text-[#FAF1E2]'
               }`}
             >
               {!furieReady && (
@@ -1044,138 +1155,153 @@ export const BattleView: React.FC<BattleViewProps> = ({
                   style={{ width: `${Math.min(100, Math.max(0, hud.leftRage))}%` }}
                 />
               )}
-              <span className="relative z-10 inline-flex items-center gap-1.5 text-xs sm:text-sm">
+              <span className="relative z-10 inline-flex items-center gap-1.5 text-xs leading-tight sm:text-[13px]">
                 {executeReady ? (
                   <Skull className="h-3.5 w-3.5 text-[#FEF08A]" />
                 ) : (
-                  <Flame className={`h-3.5 w-3.5 ${furieReady ? 'text-[#FEF08A]' : 'text-[#F59E0B]'}`} />
+                  <Flame className={`h-3.5 w-3.5 ${furieReady ? '' : 'text-[#F59E0B]'}`} />
                 )}
                 {executeReady ? 'Exécution' : furieReady ? 'Furie !' : 'Furie'}
               </span>
-              <span className="relative z-10 font-mono-num text-[11px] text-[#FDE68A]">
+              <span
+                className={`relative z-10 font-mono-num text-[11px] leading-tight ${
+                  furieReady && !executeReady ? '' : 'text-[#FDE68A]'
+                }`}
+              >
                 {executeReady ? 'achève la cible' : furieReady ? 'prête' : `${hud.leftRage} %`}
               </span>
             </button>
-          </div>
 
-          {manual ? (
-            <div className="space-y-1.5">
+            {availableConsumables.length > 0 && (
               <div
-                data-testid="manual-command-deck"
-                className={`grid grid-cols-2 gap-1.5 max-h-[34dvh] overflow-y-auto pb-1.5 sm:max-h-none sm:overflow-visible sm:pb-0 transition-opacity duration-150 sm:grid-cols-4 lg:grid-cols-6 ${
-                  hud.awaitingManualInput ? 'opacity-100' : 'opacity-60'
-                }`}
+                data-testid="manual-consumables-bar"
+                className="order-3 flex basis-full items-stretch gap-1.5 lg:order-2 lg:basis-auto short:flex-wrap"
               >
-                {hud.manualActions.map((action) => {
-                  const isReady = hud.awaitingManualInput && !action.disabled && !paused;
-                  const special = action.kind === 'class_special';
-                  const filled = isReady && (special || action.kind === 'attack');
-                  const fill = special ? leftClassDef.accentColor : '#D94126';
-                  const { Icon, color } = ACTION_META[action.kind] ?? ACTION_META.spell;
-                  const spellDef = action.kind === 'spell' && action.skillId ? SKILLS[action.skillId] : undefined;
-                  const label = special ? leftClassDef.specialName : spellDef?.name ?? action.label;
-                  const sub = action.sublabel;
-                  // Coût du sort : pastille à la couleur de la ressource, rouge s'il en manque.
-                  const cost = action.kind === 'spell' ? action.cost ?? 0 : 0;
-                  const short = cost > 0 && action.affordable === false;
-                  const myRes = RESOURCE_META[hud.leftStatus.resourceKind];
-                  const costStyle: React.CSSProperties = short
-                    ? { backgroundColor: '#3A1512', color: '#FCA5A5' }
-                    : isReady
-                    ? { backgroundColor: myRes.color, color: hud.leftStatus.resourceKind === 'mana' ? '#FFFFFF' : '#1E130D' }
-                    : { backgroundColor: '#2A1E17', color: '#8B7663' };
+                {availableConsumables.map((item) => {
+                  const qty = hud.consumables[item.id] ?? 0;
+                  const canUse = hud.awaitingManualInput && !hud.itemUsedThisTurn && !paused;
                   return (
                     <button
-                      key={action.id}
+                      key={item.id}
                       type="button"
                       tabIndex={-1}
-                      disabled={!isReady}
-                      title={spellDef?.description ?? (special ? leftClassDef.specialDesc : undefined)}
-                      onClick={(e) => handleManualAction(action, e)}
-                      className={`flex min-h-[42px] sm:min-h-[50px] min-w-0 flex-col justify-center gap-0.5 rounded-lg border px-2 py-1 sm:py-1.5 text-left transition-[transform,background-color,border-color] duration-100 active:translate-y-px ${
-                        !isReady
-                          ? 'cursor-not-allowed border-[#33261D] bg-[#1F1611] text-[#7A6552]'
-                          : filled
-                          ? 'cursor-pointer border-transparent shadow-[0_2px_0_#120C09]'
-                          : 'cursor-pointer border-[#4A372B] bg-[#2A1E17] text-[#FAF1E2] shadow-[0_2px_0_#120C09] hover:border-[#6B5240] hover:bg-[#33251C]'
+                      disabled={!canUse}
+                      data-testid={`use-${item.id}`}
+                      aria-label={`${CONSUMABLES[item.id].name}, il en reste ${qty}`}
+                      title={`${CONSUMABLES[item.id].name} : ${CONSUMABLES[item.id].description} (action libre, ne coûte pas le tour)`}
+                      onClick={(e) => handleUseConsumable(item.id, e)}
+                      className={`flex min-h-[38px] min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-1.5 py-1 font-display text-[12px] font-extrabold short:gap-0.5 short:px-0.5 short:text-[11px] lg:flex-none lg:px-3 ${
+                        canUse
+                          ? 'cursor-pointer bg-[#3A2A20] text-[#FAF1E2] hover:bg-[#4A372B] active:translate-y-px'
+                          : 'cursor-not-allowed bg-[#241913] text-[#A08C76]'
                       }`}
-                      style={filled ? { backgroundColor: fill, color: readableTextOn(fill) } : undefined}
                     >
-                      <span className="flex w-full items-start gap-1.5 font-display text-[12px] font-extrabold leading-tight sm:text-[13px]">
-                        <Icon
-                          className="mt-px h-3.5 w-3.5 shrink-0"
-                          style={isReady && !filled ? { color } : undefined}
-                        />
-                        <span className="min-w-0 break-words">{label}</span>
-                        {cost > 0 && (
-                          <span
-                            data-testid="spell-cost"
-                            title={`Coûte ${cost} ${myRes.label}`}
-                            className="ml-auto shrink-0 rounded px-1 font-mono-num text-[10px] font-bold leading-[15px]"
-                            style={costStyle}
-                          >
-                            {cost}
-                          </span>
-                        )}
-                        <kbd
-                          className={`hidden shrink-0 font-mono-num text-[10px] font-bold opacity-70 lg:inline ${cost > 0 ? '' : 'ml-auto'}`}
-                        >
-                          {action.hotkey}
-                        </kbd>
-                      </span>
-                      <span
-                        className={`text-[10px] font-semibold leading-tight sm:text-[11px] ${short ? 'text-[#FCA5A5]' : 'opacity-85'}`}
-                      >
-                        {sub}
+                      <FlaskIcon id={item.id} size={26} className={canUse ? '' : 'opacity-60'} />
+                      <span className="xl:hidden">{item.shortName}</span>
+                      <span className="hidden xl:inline">{CONSUMABLES[item.id].name}</span>
+                      <span className="shrink-0 font-mono-num text-[11px]" style={{ color: canUse ? item.accentColor : undefined }}>
+                        ×{qty}
                       </span>
                     </button>
                   );
                 })}
               </div>
+            )}
+          </div>
 
-              {availableConsumables.length > 0 && (
-                <div
-                  data-testid="manual-consumables-bar"
-                  className="grid grid-cols-3 gap-1.5 pt-0.5 border-t border-[#2E2219]"
-                >
-                  {availableConsumables.map((item) => {
-                    const qty = hud.consumables[item.id] ?? 0;
-                    const canUse = hud.awaitingManualInput && !hud.itemUsedThisTurn && !paused;
-                    const shortLabel =
-                      item.id === 'potion_soin'
-                        ? 'Soin'
-                        : item.id === 'elixir_furie'
-                        ? 'Furie'
-                        : 'Venin';
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        tabIndex={-1}
-                        disabled={!canUse}
-                        title={`${CONSUMABLES[item.id].name} : ${CONSUMABLES[item.id].description} (action libre, ne coûte pas le tour)`}
-                        onClick={(e) => handleUseConsumable(item.id, e)}
-                        className={`flex min-h-[34px] items-center justify-center gap-1 rounded-lg border border-dashed px-1.5 py-1 text-[11px] font-bold ${
-                          canUse
-                            ? 'cursor-pointer border-[#6B5240] bg-[#241913] text-[#FAF1E2] hover:bg-[#2F2119]'
-                            : 'cursor-not-allowed border-[#33261D] bg-[#1F1611] text-[#7A6552]'
-                        }`}
+          {/* Ce que font la posture choisie et l'arène */}
+          <div className="hidden shrink-0 flex-wrap justify-between gap-x-8 px-1 text-[11px] leading-snug text-[#C8B092] sm:flex short:hidden">
+            <p>
+              <strong className="text-[#FAF1E2]">Posture {stanceDef.label.toLowerCase()} :</strong> {stanceDef.effect}
+            </p>
+            <p>
+              <strong className="text-[#FDE68A]">{arenaDef.effectName} :</strong> {arenaDef.effectDesc}
+            </p>
+          </div>
+
+          {manual ? (
+            <div
+              data-testid="manual-command-deck"
+              className={`grid min-h-[88px] flex-1 auto-rows-min grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain pb-1 transition-opacity duration-150 sm:min-h-0 sm:grid-cols-4 sm:overflow-visible sm:pb-0 lg:grid-cols-6 short:grid-cols-2 short:overflow-visible ${
+                hud.awaitingManualInput ? 'opacity-100' : 'opacity-60'
+              }`}
+            >
+              {hud.manualActions.map((action) => {
+                const isReady = hud.awaitingManualInput && !action.disabled && !paused;
+                const special = action.kind === 'class_special';
+                const filled = isReady && (special || action.kind === 'attack');
+                const fill = special ? leftClassDef.accentColor : '#D94126';
+                const { Icon, color } = ACTION_META[action.kind] ?? ACTION_META.spell;
+                const spellDef = action.kind === 'spell' && action.skillId ? SKILLS[action.skillId] : undefined;
+                const label = special ? leftClassDef.specialName : spellDef?.name ?? action.label;
+                const sub = action.sublabel;
+                // Coût du sort : pastille à la couleur de la ressource, rouge s'il en manque.
+                const cost = action.kind === 'spell' ? action.cost ?? 0 : 0;
+                const short = cost > 0 && action.affordable === false;
+                const myRes = RESOURCE_META[hud.leftStatus.resourceKind];
+                const costChip = (where: string) => (
+                  <span
+                    data-testid="spell-cost"
+                    title={`Coûte ${cost} ${myRes.label}`}
+                    className={`shrink-0 rounded px-1 font-mono-num text-[10px] font-bold leading-[15px] ${where}`}
+                    style={costStyle}
+                  >
+                    {cost}
+                  </span>
+                );
+                const costStyle: React.CSSProperties = short
+                  ? { backgroundColor: '#3A1512', color: '#FCA5A5' }
+                  : isReady
+                  ? { backgroundColor: myRes.color, color: hud.leftStatus.resourceKind === 'mana' ? '#FFFFFF' : '#1E130D' }
+                  : { backgroundColor: '#2A1E17', color: '#8B7663' };
+                return (
+                  <button
+                    key={action.id}
+                    type="button"
+                    tabIndex={-1}
+                    disabled={!isReady}
+                    title={spellDef?.description ?? (special ? leftClassDef.specialDesc : undefined)}
+                    onClick={(e) => handleManualAction(action, e)}
+                    className={`flex min-h-[42px] min-w-0 flex-col justify-center gap-0.5 rounded-lg px-2 py-1 text-left transition-[transform,background-color] duration-100 active:translate-y-px sm:min-h-[44px] ${
+                      !isReady
+                        ? 'cursor-not-allowed bg-[#1F1611] text-[#7A6552]'
+                        : filled
+                        ? 'cursor-pointer'
+                        : 'cursor-pointer bg-[#33251C] text-[#FAF1E2] hover:bg-[#443125]'
+                    }`}
+                    style={filled ? { backgroundColor: fill, color: readableTextOn(fill) } : undefined}
+                  >
+                    <span className="flex w-full items-start gap-1.5 font-display text-[12px] font-extrabold leading-tight sm:text-[13px]">
+                      <Icon className="mt-px h-3.5 w-3.5 shrink-0" style={isReady && !filled ? { color } : undefined} />
+                      <span className="min-w-0 break-words">{label}</span>
+                      {cost > 0 && costChip('ml-auto short:hidden')}
+                      <kbd
+                        className={`hidden shrink-0 font-mono-num text-[10px] font-bold opacity-70 lg:inline ${cost > 0 ? '' : 'ml-auto'}`}
                       >
-                        <FlaskConical className="h-3.5 w-3.5 shrink-0" style={{ color: item.accentColor }} />
-                        <span className="sm:hidden">{shortLabel}</span>
-                        <span className="hidden sm:inline truncate">{CONSUMABLES[item.id].name}</span>
-                        <span className="font-mono-num text-[10px] opacity-80">×{qty}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+                        {action.hotkey}
+                      </kbd>
+                    </span>
+                    <span className="flex w-full items-end justify-between gap-1.5">
+                      <span className={`min-w-0 text-[10px] font-semibold leading-tight sm:text-[11px] ${short ? 'text-[#FCA5A5]' : 'opacity-85'}`}>
+                        {sub}
+                      </span>
+                      {cost > 0 && costChip('hidden short:inline')}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           ) : (
-            <p className="px-1 pb-0.5 text-[11px] leading-snug text-[#C8B092]">
-              Mode Auto actif : pilotez votre combattant en direct avec les postures ci-dessus (
-              <strong className="text-[#FAF1E2]">Offensive</strong> = burst &amp; brise-garde ·{' '}
-              <strong className="text-[#FAF1E2]">Défensive</strong> = garde, soins &amp; contres).
+            <p className="shrink-0 px-1 pb-0.5 text-[11px] leading-snug text-[#C8B092]">
+              {freeStance ? (
+                <>Votre combattant se bat seul et choisit sa posture. Touchez-en une pour la lui imposer.</>
+              ) : (
+                <>
+                  Votre combattant se bat seul, en posture <strong className="text-[#FAF1E2]">{stanceDef.label}</strong>. Touchez-la
+                  encore pour lui rendre le choix.
+                </>
+              )}
+              {availableConsumables.length > 0 && ' Les potions se boivent en mode Manuel.'}
             </p>
           )}
         </div>

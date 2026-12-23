@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Coins, Gem, User, X } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
 import { ArenaLobby } from './components/ArenaLobby';
 import { AuthModal } from './components/AuthModal';
@@ -14,21 +15,24 @@ import { FighterCell } from './components/FighterCell';
 import { FighterProfileModal } from './components/FighterProfileModal';
 import { ForgeStudio } from './components/ForgeStudio';
 import { HistoryView } from './components/HistoryView';
+import { LostFightersModal } from './components/LostFightersModal';
 import { PreBattleModal } from './components/PreBattleModal';
 import { ShopView } from './components/ShopView';
 import { TitleScreen } from './components/TitleScreen';
 import { applyDevLevelParam, clearDevLevelParam } from './game/devTools';
-import { BOSSES, CONSUMABLE_LIST, SKILL_LIST, STARTER_ORIGINS, WEAPON_LIST } from './game/catalog';
+import { BOSSES, CONSUMABLE_LIST, GEAR, SKILL_LIST, STARTER_ORIGINS, WEAPON_LIST } from './game/catalog';
 import { canClassUseItem, COMBAT_CLASSES, getBruteCombatClass, MAX_LEVEL } from './game/balance';
 import {
   applyBossLoot,
   applyLevelUpChoice,
+  countPendingLevelUps,
   generateArenaOpponents,
   generateLevelUpChoices,
   getXpForNextLevel,
   rerollArsenal,
   rollBossLoot,
 } from './game/bruteGenerator';
+import { BUILDS } from './game/builds';
 import {
   awardColoredChest,
   canClaimDailyChest,
@@ -47,12 +51,12 @@ import {
   grantFureur,
   syncFureur,
 } from './game/fureur';
+import { applyEloDelta, computeEloDelta, DEFAULT_ELO, ELO_REV } from './game/elo';
 import {
-  applyEloDelta,
-  computeEloDelta,
-  DEFAULT_ELO,
   fetchFighterById,
+  fetchMatchmakingOpponents,
   formatPseudo,
+  isFirebaseConfigured,
   publishBruteSnapshot,
   recordPvpDefense,
   releasePseudo,
@@ -61,12 +65,13 @@ import {
 } from './game/pvpService';
 import {
   AuthUserState,
+  GUEST_MAX_LEVEL,
   hasPermanentAccount,
   requiresAccountForNextLevel,
-  signOutAccount,
-  subscribeAuthState,
 } from './game/authService';
-import { loadCloudSaveData, pickRicherSave, saveCloudSaveData } from './game/cloudSave';
+import { rebuildLostFighter } from './game/cloudSave';
+import { withRoster } from './game/accountSave';
+import { useAccountSync } from './game/useAccountSync';
 import {
   AdminGlobalConfig,
   applyAdminGiftToSave,
@@ -91,9 +96,11 @@ import {
   createCustomizedSave,
   deleteCharacterFromRoster,
   loadSaveData,
-  resetSaveData,
+  MAX_ROSTER_SLOTS,
+  resetActiveCharacter,
   SaveData,
   saveGameData,
+  stampChange,
   switchActiveCharacter,
   syncActiveSlot,
 } from './game/storage';
@@ -126,8 +133,26 @@ interface ActiveChestReveal {
   rewards: ChestReward[];
 }
 
+/** Sans service de comptes (partie locale), pas de palier invité : il n'y aurait aucun compte à créer. */
+const ACCOUNTS_ONLINE = isFirebaseConfigured();
+
 export default function App() {
-  const [save, setSave] = useState<SaveData>(() => applyDevLevelParam(loadSaveData()));
+  const [save, setSaveState] = useState<SaveData>(() => applyDevLevelParam(loadSaveData()));
+  const saveRef = useRef(save);
+  /** Remplace la partie telle quelle : chargement, connexion, copie d'un autre appareil. */
+  const replaceSave = useCallback((next: SaveData) => {
+    saveRef.current = next;
+    setSaveState(next);
+  }, []);
+  /** Fait évoluer la partie. Appliqué tout de suite : deux actions rapprochées s'enchaînent sur la bonne version. */
+  const setSave = useCallback((action: SaveData | ((prev: SaveData) => SaveData)) => {
+    const prev = saveRef.current;
+    const next = typeof action === 'function' ? action(prev) : action;
+    if (next === prev) return;
+    const stamped = stampChange(prev, next, Date.now());
+    saveRef.current = stamped;
+    setSaveState(stamped);
+  }, []);
   const [screen, setScreen] = useState<AppScreen>(() => {
     if (typeof window !== 'undefined') {
       const params = new URLSearchParams(window.location.search);
@@ -147,6 +172,10 @@ export default function App() {
   const [paused, setPaused] = useState(false);
   const [battleSummary, setBattleSummary] = useState<CombatSummary | null>(null);
   const [levelUpChoices, setLevelUpChoices] = useState<LevelUpChoice[] | null>(null);
+  /** niveaux pris d'affilée : « 2 sur 5 » */
+  const [levelUpRun, setLevelUpRun] = useState<{ index: number; total: number }>({ index: 1, total: 1 });
+  /** prochain adversaire du combat rapide (null : recherche en cours) */
+  const [quickOpponent, setQuickOpponent] = useState<Brute | null>(null);
   const [activeChestReveal, setActiveChestReveal] = useState<ActiveChestReveal | null>(null);
   const [showResetModal, setShowResetModal] = useState(false);
   const [resetName, setResetName] = useState('Kaelen');
@@ -166,16 +195,81 @@ export default function App() {
     return raw ? raw.trim().slice(0, 80) : null;
   });
   const [sponsorMaster, setSponsorMaster] = useState<{ id: string; name: string; level: number } | null>(null);
-  const [authUser, setAuthUser] = useState<AuthUserState | null>(null);
-  const [authModalReason, setAuthModalReason] = useState<'level5' | 'manual' | null>(null);
+  const [authModalReason, setAuthModalReason] = useState<'level5' | 'manual' | 'login' | null>(null);
   const [showAccountModal, setShowAccountModal] = useState(false);
   const [pendingLevelUpAfterAuth, setPendingLevelUpAfterAuth] = useState(false);
   const [adminConfig, setAdminConfig] = useState<AdminGlobalConfig>(DEFAULT_ADMIN_CONFIG);
   const [dismissedAnnouncementAt, setDismissedAnnouncementAt] = useState<number>(0);
   const [adminGiftBanner, setAdminGiftBanner] = useState<string | null>(null);
+  const [showLostFighters, setShowLostFighters] = useState(false);
   const handledChallengeRef = useRef<string | null>(null);
   const handledSponsorRef = useRef<string | null>(null);
+  const screenRef = useRef(screen);
+  screenRef.current = screen;
+  // chaque écran s'ouvre par le haut, même quand on quitte l'accueil depuis le bas de la page
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [screen]);
+  /** pseudo choisi à l'inscription, appliqué une fois le combattant rattaché au compte */
+  const chosenPseudoRef = useRef<string | null>(null);
+  const adoptedGuestRef = useRef(false);
+
+  const applyChosenPseudo = useCallback(() => {
+    const pseudo = formatPseudo(chosenPseudoRef.current ?? '');
+    if (!adoptedGuestRef.current || pseudo.length < 2) return;
+    chosenPseudoRef.current = null;
+    const hero = saveRef.current.player;
+    if (hero.name === pseudo) return;
+    void releasePseudo(hero.name, hero.id);
+    void reservePseudo(pseudo, hero.id);
+    setSave((prev) => syncActiveSlot({ ...prev, player: { ...prev.player, name: pseudo } }));
+  }, [setSave]);
+
+  /** Une autre partie s'affiche : on quitte le combat et les fenêtres de l'ancienne. */
+  const leaveCurrentGame = useCallback(() => {
+    setActiveOpponent(null);
+    setPendingBattle(null);
+    setBattleSummary(null);
+    setLevelUpChoices(null);
+    setActiveChestReveal(null);
+    setPaused(false);
+    setShowAccountModal(false);
+  }, []);
+
+  // Connexion, partie du compte, enregistrement en ligne (voir useAccountSync.ts et accountSave.ts)
+  const account = useAccountSync({
+    save,
+    saveRef,
+    replaceSave,
+    isBusy: () => screenRef.current === 'battle',
+    onOpened: ({ previousHeroId, adoptedGuest }) => {
+      adoptedGuestRef.current = adoptedGuest;
+      if (adoptedGuest) applyChosenPseudo();
+      if (previousHeroId !== saveRef.current.player.id) {
+        leaveCurrentGame();
+        setPendingLevelUpAfterAuth(false);
+        if (screenRef.current !== 'title') setScreen('cell');
+      } else if (screenRef.current === 'onboarding') {
+        setScreen('cell');
+      }
+    },
+    onEmpty: () => {
+      adoptedGuestRef.current = false;
+      leaveCurrentGame();
+      setPendingLevelUpAfterAuth(false);
+      if (screenRef.current !== 'title') setScreen('onboarding');
+    },
+    onSignedOut: () => {
+      adoptedGuestRef.current = false;
+      chosenPseudoRef.current = null;
+      leaveCurrentGame();
+      setScreen('title');
+    },
+  });
+  const authUser = account.authUser;
   const isAdmin = isAdminUser(authUser);
+  /** compte connecté ET sa partie à l'écran : on peut publier, recevoir un cadeau, enregistrer */
+  const accountReady = hasPermanentAccount(authUser) && account.owned;
 
   // Charge l'annonce globale & multiplicateurs d'événement publiés depuis le Centre de contrôle
   useEffect(() => {
@@ -184,7 +278,7 @@ export default function App() {
 
   // Écoute en temps réel la boîte aux cadeaux admin (users/{uid}/gifts) : réception instantanée sans écrasement !
   useEffect(() => {
-    if (!authUser || authUser.isAnonymous) return;
+    if (!authUser || !accountReady) return;
     return subscribePendingAdminGifts(authUser.uid, (gift) => {
       soundEngine.unlock();
       soundEngine.playQuestClaim();
@@ -196,44 +290,11 @@ export default function App() {
       });
       const msgText = gift.message ? ` « ${gift.message} »` : '';
       setAdminGiftBanner(
-        `🎁 Cadeau reçu${receivedLabel ? ` : ${receivedLabel}` : ''}!${msgText}`
+        `Cadeau reçu${receivedLabel ? ` : ${receivedLabel}` : ''} !${msgText}`
       );
       window.setTimeout(() => setAdminGiftBanner(null), 7000);
     });
-  }, [authUser]);
-
-  // Écoute de l'état de connexion Firebase (Google / Email) + restauration Cloud multi-appareils
-  useEffect(() => {
-    return subscribeAuthState((user) => {
-      setAuthUser(user);
-      if (user && !user.isAnonymous) {
-        void loadCloudSaveData(user.uid).then((cloud) => {
-          if (!cloud) return;
-          const hydratedCloud: SaveData = { ...cloud, onboarded: true };
-          setSave((local) => {
-            if (local.onboarded === false) return hydratedCloud;
-            return pickRicherSave(local, hydratedCloud);
-          });
-          setScreen((prev) => (prev === 'onboarding' ? 'cell' : prev));
-        });
-      }
-    });
-  }, []);
-
-  // Sauvegarde Cloud automatique dans Firestore users/{uid} quand connecté (multi-appareils PC <-> Mobile)
-  useEffect(() => {
-    if (!authUser || authUser.isAnonymous) return;
-    const uid = authUser.uid;
-    const userMeta = {
-      email: authUser.email,
-      displayName: authUser.displayName,
-      provider: authUser.provider,
-    };
-    const timer = window.setTimeout(() => {
-      void saveCloudSaveData(uid, save, userMeta);
-    }, 2500);
-    return () => window.clearTimeout(timer);
-  }, [authUser, save]);
+  }, [accountReady, authUser, setSave]);
 
   // Recharge passive de la Fureur (1 point toutes les 24 min = 10 combats / 4h)
   useEffect(() => {
@@ -253,7 +314,7 @@ export default function App() {
       });
     }, 1000);
     return () => window.clearInterval(id);
-  }, [save.fureur.current, save.fureur.max]);
+  }, [save.fureur.current, save.fureur.max, setSave]);
 
   // Sync mute & music preferences with procedural SoundEngine
   useEffect(() => {
@@ -292,12 +353,12 @@ export default function App() {
 
   // Synchronise automatiquement le snapshot PvP du combattant actif (Firestore + cache local)
   useEffect(() => {
-    if (save.onboarded === false) return;
+    if (save.onboarded === false || !account.owned) return;
     const timer = window.setTimeout(() => {
       void publishBruteSnapshot(save.player);
     }, 900);
     return () => window.clearTimeout(timer);
-  }, [save.onboarded, save.player, authUser]);
+  }, [account.owned, save.onboarded, save.player]);
 
   // Résolution automatique des liens de défi direct (?defi=<fighterId>)
   useEffect(() => {
@@ -427,19 +488,16 @@ export default function App() {
     const cleaned = formatPseudo(resetName) || 'Kaelen';
     soundEngine.unlock();
     soundEngine.playQuestClaim();
-    const fresh = resetSaveData(resetClassId, cleaned, {
-      muted: save.muted,
-      musicMuted: save.musicMuted,
-      combatMode: save.combatMode,
-      speedMultiplier: save.speedMultiplier,
-    });
+    const old = saveRef.current.player;
+    const fresh = resetActiveCharacter(saveRef.current, resetClassId, cleaned);
+    void releasePseudo(old.name, old.id).then(() => reservePseudo(fresh.player.name, fresh.player.id));
     setSave(fresh);
     setBattleSummary(null);
     setLevelUpChoices(null);
     setActiveChestReveal(null);
     setShowResetModal(false);
     setScreen('forge');
-  }, [resetClassId, resetName, save.combatMode, save.musicMuted, save.muted, save.speedMultiplier]);
+  }, [resetClassId, resetName, setSave]);
 
   const handleConsumeItem = useCallback((id: ConsumableId) => {
     setSave((prev) => {
@@ -562,6 +620,9 @@ export default function App() {
     startBattleAgainst(candidates[1]);
   }, [save.player.level, startBattleAgainst]);
 
+  /** classe et voie choisies sur l'accueil, reprises par l'écran de création */
+  const [startWith, setStartWith] = useState<{ classId: BuildClassId; build?: string }>();
+
   const handleStartFromTitle = useCallback(() => {
     soundEngine.unlock();
     soundEngine.playClick();
@@ -569,13 +630,16 @@ export default function App() {
   }, [save.onboarded]);
 
   const handleCompleteOnboarding = useCallback(
-    (name: string, classId: BuildClassId, appearance: BruteAppearance) => {
+    (name: string, classId: BuildClassId, appearance: BruteAppearance, build: string) => {
       let fresh = createCustomizedSave(name, classId, appearance, {
         muted: save.muted,
         musicMuted: save.musicMuted,
         combatMode: save.combatMode,
         speedMultiplier: save.speedMultiplier,
       });
+      if (BUILDS[build]?.classId === classId) fresh = syncActiveSlot({ ...fresh, player: { ...fresh.player, build } });
+      const owner = saveRef.current;
+      if (owner.ownerUid) fresh = { ...fresh, ownerUid: owner.ownerUid, deletedIds: owner.deletedIds };
       if (sponsorMaster && sponsorMaster.id !== fresh.player.id) {
         const boostedPlayer: Brute = {
           ...fresh.player,
@@ -591,11 +655,11 @@ export default function App() {
           dailyChest: boostedChest,
           fureur: boostedFureur,
         });
-        saveGameData(fresh);
         void registerOrSyncPadawan(sponsorMaster.id, boostedPlayer);
         setSponsorMaster(null);
       }
       void reservePseudo(fresh.player.name, fresh.player.id);
+      saveGameData(fresh);
       setSave(fresh);
       setScreen('cell');
     },
@@ -682,7 +746,7 @@ export default function App() {
       const isRankedPvp = !bossDef && (rawSummary.levelGapMult ?? 1) > 0;
       const playerElo = save.player.elo ?? DEFAULT_ELO;
       const oppElo = opp?.onlineElo ?? opp?.elo ?? DEFAULT_ELO;
-      const eloDelta = isRankedPvp ? computeEloDelta(playerElo, oppElo, won) : undefined;
+      const eloDelta = isRankedPvp ? computeEloDelta(playerElo, oppElo, won, opp?.level) : undefined;
 
       const finalSummary: CombatSummary = {
         ...rawSummary,
@@ -717,7 +781,6 @@ export default function App() {
           defender: opp,
           attacker: save.player,
           attackerWon: won,
-          attackerEloDelta: eloDelta ?? 0,
           damageDealtByAttacker: rawSummary.playerDamageDealt,
         });
       }
@@ -747,6 +810,7 @@ export default function App() {
             eloDelta !== undefined
               ? applyEloDelta(prev.player.elo ?? DEFAULT_ELO, eloDelta)
               : prev.player.elo ?? DEFAULT_ELO,
+          eloRev: ELO_REV,
           wins: prev.player.wins + (won ? 1 : 0),
           losses: prev.player.losses + (won ? 0 : 1),
           streak: nextStreak,
@@ -913,7 +977,7 @@ export default function App() {
           const targetElo = Math.max(600, Math.min(4500, Math.round(action.elo)));
           return syncActiveSlot({
             ...prev,
-            player: { ...prev.player, elo: targetElo },
+            player: { ...prev.player, elo: targetElo, eloRev: ELO_REV },
           });
         }
         if (action.type === 'boost_stats') {
@@ -1014,11 +1078,11 @@ export default function App() {
     setActiveChestReveal({
       openId: Date.now() + Math.random(),
       title: result.isMythicDay
-        ? 'Coffre Solaire · Jour 7 (JACKPOT !)'
-        : `Série Quotidienne · Jour ${cycleDay}/7`,
+        ? 'Jour 7 : le Coffre Solaire'
+        : `Coffre du jour ${cycleDay}`,
       subtitle: result.isMythicDay
-        ? '7 jours consécutifs ! Coffre Solaire Légendaire + 50 Éclats + 5 Fureur !'
-        : `Revenez demain (Jour ${(cycleDay % 7) + 1}/7) pour débloquer un coffre encore plus puissant !`,
+        ? `Sept jours de suite : un coffre légendaire, ${result.bonusShards} Éclats et ${result.bonusFureur} Fureur.`
+        : 'Revenez demain : les coffres montent en rang jusqu’au septième jour.',
       isMythic: result.isMythicDay,
       chestRarity: result.chestRarity,
       upgradedFrom: result.upgradedFrom,
@@ -1042,7 +1106,7 @@ export default function App() {
     setActiveChestReveal({
       openId: Date.now() + Math.random(),
       title: 'Coffre de Gladiateur',
-      subtitle: `Récompense gagnée après ${VICTORY_CHEST_WINS_TARGET} victoires en Arène !`,
+      subtitle: `Gagné avec ${VICTORY_CHEST_WINS_TARGET} victoires en Arène.`,
       isMythic: result.chestRarity === 'legendaire',
       chestRarity: result.chestRarity,
       upgradedFrom: result.upgradedFrom,
@@ -1051,6 +1115,20 @@ export default function App() {
       rewards: result.rewards,
     });
   }, [save.player, save.dailyChest]);
+
+  /** Porter une pièce trouvée, ou prendre l'arme en main, sans quitter la fenêtre du coffre. */
+  const handleEquipReward = useCallback((reward: ChestReward) => {
+    setSave((prev) => {
+      const p = prev.player;
+      const gear = reward.gearId ? GEAR[reward.gearId] : null;
+      const player: Brute = gear
+        ? { ...p, equippedGear: { ...(p.equippedGear ?? {}), [gear.slot]: gear.id } }
+        : reward.weaponId && p.weapons.includes(reward.weaponId)
+          ? { ...p, favoriteWeapon: reward.weaponId }
+          : p;
+      return syncActiveSlot({ ...prev, player });
+    });
+  }, []);
 
   const handleOpenColoredChest = useCallback(
     (rarity: Rarity) => {
@@ -1147,43 +1225,56 @@ export default function App() {
     });
   }, []);
 
+  /** Niveaux que ce joueur peut prendre maintenant (sans compte, on s'arrête au palier invité). */
+  const countAvailableLevels = useCallback(
+    (brute: Brute) => countPendingLevelUps(brute, !ACCOUNTS_ONLINE || hasPermanentAccount(authUser) ? MAX_LEVEL : GUEST_MAX_LEVEL),
+    [authUser]
+  );
+
   const handleOpenLevelUp = useCallback(() => {
     if (save.player.level >= MAX_LEVEL) return;
     if (save.player.xp < getXpForNextLevel(save.player.level)) return;
     soundEngine.playClick();
-    if (requiresAccountForNextLevel(save.player.level, authUser)) {
+    if (ACCOUNTS_ONLINE && requiresAccountForNextLevel(save.player.level, authUser)) {
       setPendingLevelUpAfterAuth(true);
       setAuthModalReason('level5');
       return;
     }
+    setLevelUpRun({ index: 1, total: Math.max(1, countAvailableLevels(save.player)) });
     setLevelUpChoices(generateLevelUpChoices(save.player));
-  }, [save.player, authUser]);
+  }, [save.player, authUser, countAvailableLevels]);
 
   const handleAuthSuccess = useCallback(
-    (user: AuthUserState, chosenPseudo?: string) => {
-      setAuthUser(user);
+    (_user: AuthUserState, chosenPseudo?: string) => {
       setAuthModalReason(null);
-      let updatedBrute = save.player;
-      if (chosenPseudo && chosenPseudo.trim().length >= 2) {
-        updatedBrute = { ...save.player, name: chosenPseudo.trim().slice(0, 12) };
-        setSave((prev) => syncActiveSlot({ ...prev, player: updatedBrute }));
-        void reservePseudo(updatedBrute.name, updatedBrute.id);
-      }
-      void publishBruteSnapshot(updatedBrute);
-      if (pendingLevelUpAfterAuth) {
-        setPendingLevelUpAfterAuth(false);
-        if (updatedBrute.level < MAX_LEVEL && updatedBrute.xp >= getXpForNextLevel(updatedBrute.level)) {
-          setLevelUpChoices(generateLevelUpChoices(updatedBrute));
-        }
-      }
+      // La suite se joue à l'ouverture du compte : on ne renomme jamais un personnage avant de savoir à qui il est.
+      chosenPseudoRef.current = chosenPseudo ?? null;
+      applyChosenPseudo();
     },
-    [pendingLevelUpAfterAuth, save.player]
+    [applyChosenPseudo]
   );
+
+  // Le compte créé au palier invité est ouvert : on reprend la montée de niveau là où elle s'était arrêtée.
+  useEffect(() => {
+    if (!pendingLevelUpAfterAuth || !accountReady) return;
+    setPendingLevelUpAfterAuth(false);
+    const hero = saveRef.current.player;
+    const total = countPendingLevelUps(hero);
+    if (total === 0) return;
+    setLevelUpRun({ index: 1, total });
+    setLevelUpChoices(generateLevelUpChoices(hero));
+  }, [accountReady, pendingLevelUpAfterAuth]);
 
   const handleSignOut = useCallback(() => {
     soundEngine.playClick();
-    void signOutAccount();
-  }, []);
+    void account.signOut();
+  }, [account.signOut]);
+
+  /** Changer de compte : la partie en cours est enregistrée, puis la fenêtre de connexion se rouvre. */
+  const handleSwitchAccount = useCallback(() => {
+    soundEngine.playClick();
+    void account.signOut().then(() => setAuthModalReason('login'));
+  }, [account.signOut]);
 
   const handlePickLevelUp = useCallback(
     (choice: LevelUpChoice) => {
@@ -1208,14 +1299,28 @@ export default function App() {
           fureur: grantFureur(prev.fureur, FUREUR_CONFIG.levelUpBonus + (choice.bonusFureur ?? 0), now),
         });
       });
+      // Encore des niveaux en attente : la fenêtre suivante s'ouvre tout de suite.
+      const hero = saveRef.current.player;
+      const left = countAvailableLevels(hero);
+      if (left > 0) {
+        setLevelUpRun((run) => ({ index: run.index + 1, total: Math.max(run.total, run.index + left) }));
+        setLevelUpChoices(generateLevelUpChoices(hero));
+        return;
+      }
       setLevelUpChoices(null);
       if (screen === 'battle') {
         setBattleSummary(null);
         setScreen('cell');
       }
     },
-    [screen]
+    [countAvailableLevels, screen, setSave]
   );
+
+  /** « Plus tard » : les niveaux restants attendent dans la Cellule. */
+  const handleLaterLevelUp = useCallback(() => {
+    soundEngine.playClick();
+    setLevelUpChoices(null);
+  }, []);
 
   // Relance payante des cartes d'arsenal : une seule par montée de niveau.
   const handleRerollLevelUp = useCallback(() => {
@@ -1236,6 +1341,77 @@ export default function App() {
     launchBattleNow(activeOpponent, activeOpponent.bossId ? battleArenaId : undefined);
   }, [activeOpponent, battleArenaId, launchBattleNow]);
 
+  useEffect(() => {
+    if (!battleSummary) {
+      setQuickOpponent(null);
+      return;
+    }
+    let cancelled = false;
+    const player = saveRef.current.player;
+    const lastId = activeOpponent?.id;
+    const nonce = Math.floor(Date.now() / 1000) % 9973;
+    const pickFrom = (list: Brute[]) =>
+      list
+        .filter((o) => o.id !== lastId && o.name !== activeOpponent?.name && canFightOpponent(player, o))
+        .sort(
+          (a, b) =>
+            Number(Boolean(b.isRealPlayer)) - Number(Boolean(a.isRealPlayer)) ||
+            Math.abs(a.level - player.level) - Math.abs(b.level - player.level)
+        )[0] ?? null;
+    const fallback = () => {
+      for (let i = 0; i < 12; i++) {
+        const found = pickFrom(generateArenaOpponents(player.level, nonce + i));
+        if (found) return found;
+      }
+      return null;
+    };
+    // Pas de réponse rapide du serveur : une doublure de son niveau, pour ne pas casser le rythme.
+    const timer = window.setTimeout(() => {
+      if (!cancelled) setQuickOpponent((prev) => prev ?? fallback());
+    }, 1500);
+    void fetchMatchmakingOpponents(player, nonce).then(
+      (res) => {
+        if (!cancelled) setQuickOpponent((prev) => prev ?? pickFrom(res.opponents) ?? fallback());
+      },
+      () => {
+        if (!cancelled) setQuickOpponent((prev) => prev ?? fallback());
+      }
+    );
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeOpponent, battleSummary]);
+
+  const handleQuickNext = useCallback(() => {
+    if (!quickOpponent) return;
+    soundEngine.playClick();
+    launchBattleNow(quickOpponent);
+  }, [launchBattleNow, quickOpponent]);
+
+  /** Remet un personnage retrouvé dans la partie ; `replacedIds` laissent leur place. */
+  const handleRecoverFighters = useCallback(
+    (recoverIds: string[], replacedIds: string[]) => {
+      const slots = account.lostFighters.filter((r) => recoverIds.includes(r.id)).map(rebuildLostFighter);
+      if (slots.length === 0) return;
+      soundEngine.playVictory();
+      setSave((prev) => {
+        const synced = syncActiveSlot(prev);
+        const kept = prev.onboarded === false ? [] : synced.roster.filter((s) => !replacedIds.includes(s.id));
+        const roster = [...slots, ...kept].slice(0, MAX_ROSTER_SLOTS);
+        return {
+          ...withRoster(synced, roster, slots[0].id),
+          onboarded: true,
+          deletedIds: [...(synced.deletedIds ?? []), ...replacedIds].slice(-40),
+        };
+      });
+      account.dismissLostFighters();
+      setShowLostFighters(false);
+      setScreen('cell');
+    },
+    [account.dismissLostFighters, account.lostFighters, setSave]
+  );
+
   const handleBackToArena = useCallback(() => {
     soundEngine.playClick();
     setBattleSummary(null);
@@ -1243,16 +1419,69 @@ export default function App() {
     setScreen('arena');
   }, []);
 
+  const authModal = authModalReason && (
+    <AuthModal
+      defaultPseudo={save.onboarded === false ? '' : save.player.name}
+      currentFighterId={save.onboarded === false ? undefined : save.player.id}
+      reason={authModalReason === 'login' ? 'manual' : authModalReason}
+      initialMode={authModalReason === 'login' ? 'login' : 'signup'}
+      onSuccess={handleAuthSuccess}
+      onClose={() => {
+        setAuthModalReason(null);
+        setPendingLevelUpAfterAuth(false);
+      }}
+    />
+  );
+
+  /** Compte connecté : ce qui s'affiche par-dessus n'importe quel écran. */
+  const accountLayer = (
+    <>
+      {authModal}
+      {account.status === 'opening' && !account.owned && hasPermanentAccount(authUser) && save.ownerUid !== authUser?.uid && (
+        <div
+          role="status"
+          data-testid="account-opening"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4"
+        >
+          <div className="parchment-panel rounded-2xl px-6 py-5 text-center">
+            <p className="font-display text-lg font-extrabold text-[#1E130D]">Ouverture de votre compte</p>
+            <p className="mt-1 text-xs text-[#5E4736]">On va chercher vos personnages.</p>
+          </div>
+        </div>
+      )}
+      {(showLostFighters || (save.onboarded === false && accountReady)) && account.lostFighters.length > 0 && (
+        <LostFightersModal
+          lost={account.lostFighters}
+          roster={save.onboarded === false ? [] : save.roster}
+          accountUid={authUser?.uid ?? ''}
+          onRecover={handleRecoverFighters}
+          onClose={() => {
+            account.dismissLostFighters();
+            setShowLostFighters(false);
+          }}
+        />
+      )}
+    </>
+  );
+
   if (screen === 'title') {
     return (
+      <>
       <TitleScreen
         playerBrute={save.player}
         isFirstVisit={save.onboarded === false}
+        onOpenAuth={hasPermanentAccount(authUser) ? undefined : () => setAuthModalReason('login')}
         onStart={handleStartFromTitle}
         onOpenCreator={() => {
           soundEngine.unlock();
           soundEngine.playClick();
           setScreen(save.onboarded === false ? 'onboarding' : 'forge');
+        }}
+        onCreateAs={(classId, build) => {
+          soundEngine.unlock();
+          soundEngine.playClick();
+          setStartWith({ classId, build });
+          setScreen('onboarding');
         }}
         onQuickFight={() => {
           if (save.onboarded === false) {
@@ -1264,6 +1493,8 @@ export default function App() {
           handleQuickFight();
         }}
       />
+      {accountLayer}
+      </>
     );
   }
 
@@ -1271,6 +1502,8 @@ export default function App() {
     return (
       <>
         <CharacterCreator
+          initialClassId={startWith?.classId}
+          initialBuildId={startWith?.build}
           sponsorMaster={sponsorMaster}
           pendingChallenge={
             directChallengeTarget
@@ -1285,19 +1518,9 @@ export default function App() {
             soundEngine.playClick();
             setScreen('title');
           }}
-          onOpenAuth={() => setAuthModalReason('manual')}
+          onOpenAuth={hasPermanentAccount(authUser) ? undefined : () => setAuthModalReason('login')}
         />
-        {authModalReason && (
-          <AuthModal
-            defaultPseudo=""
-            reason={authModalReason}
-            onSuccess={handleAuthSuccess}
-            onClose={() => {
-              setAuthModalReason(null);
-              setPendingLevelUpAfterAuth(false);
-            }}
-          />
-        )}
+        {accountLayer}
       </>
     );
   }
@@ -1348,39 +1571,35 @@ export default function App() {
             summary={battleSummary}
             fureur={save.fureur}
             nowTick={nowTick}
-            requiresAccountToLevelUp={requiresAccountForNextLevel(save.player.level, authUser)}
+            requiresAccountToLevelUp={ACCOUNTS_ONLINE && requiresAccountForNextLevel(save.player.level, authUser)}
+            pendingLevels={countPendingLevelUps(save.player)}
+            quickOpponent={quickOpponent}
+            onQuickNext={handleQuickNext}
             onRematch={handleRematch}
             onBackToArena={handleBackToArena}
             onOpenLevelUp={handleOpenLevelUp}
           />
         )}
 
-        {authModalReason && (
-          <AuthModal
-            defaultPseudo={save.player.name}
-            currentFighterId={save.player.id}
-            reason={authModalReason}
-            onSuccess={handleAuthSuccess}
-            onClose={() => {
-              setAuthModalReason(null);
-              setPendingLevelUpAfterAuth(false);
-            }}
-          />
-        )}
+        {accountLayer}
 
         {levelUpChoices && (
           <LevelUpModal
+            key={save.player.level}
             brute={save.player}
             nextLevel={save.player.level + 1}
+            run={levelUpRun}
             choices={levelUpChoices}
             onPick={handlePickLevelUp}
             onReroll={handleRerollLevelUp}
+            onLater={handleLaterLevelUp}
           />
         )}
       </>
     );
   }
 
+  const pendingLevels = countPendingLevelUps(save.player);
   const chestReady =
     canClaimDailyChest(save.dailyChest) ||
     save.dailyChest.victoryChestsReady > 0 ||
@@ -1403,6 +1622,7 @@ export default function App() {
           muted={save.muted}
           musicMuted={save.musicMuted}
           chestReady={chestReady}
+          pendingLevels={pendingLevels}
           isAdmin={isAdmin}
           onNavigate={(target) => {
             if (target === 'ladder') {
@@ -1430,11 +1650,19 @@ export default function App() {
             className="text-left font-display font-bold text-[#F3E9D8] cursor-pointer break-words leading-snug"
           >
             {save.player.name}{' '}
-            <span className="font-mono-num text-[11px] font-normal text-[#9A8670] whitespace-nowrap">Niv.{save.player.level}</span>
+            <span className="font-mono-num text-[11px] font-normal text-[#9A8670] whitespace-nowrap">niveau {save.player.level}</span>
           </button>
           <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-            <span className="font-semibold text-[#E8B54A]">{save.player.gold} or</span>
-            <span className="font-semibold text-[#7DD3FC]">{save.player.shards ?? 0} écl.</span>
+            <span className="inline-flex items-center gap-1 font-semibold text-[#E8B54A]">
+              <Coins aria-hidden className="w-3.5 h-3.5" />
+              {save.player.gold.toLocaleString('fr-FR')}
+              <span className="sr-only"> or</span>
+            </span>
+            <span className="inline-flex items-center gap-1 font-semibold text-[#7DD3FC]">
+              <Gem aria-hidden className="w-3.5 h-3.5" />
+              {(save.player.shards ?? 0).toLocaleString('fr-FR')}
+              <span className="sr-only"> éclats</span>
+            </span>
             <FureurBadge fureur={save.fureur} now={nowTick} compact className="!px-2 !py-0.5 !text-[11px]" />
             <button
               type="button"
@@ -1444,13 +1672,14 @@ export default function App() {
                   ? setShowAccountModal(true)
                   : setAuthModalReason('manual')
               }
-              className={`rounded-md border px-2 py-0.5 font-sans text-[11px] font-bold cursor-pointer whitespace-nowrap ${
+              aria-label={hasPermanentAccount(authUser) ? 'Mon compte' : 'Se connecter'}
+              className={`inline-flex min-h-[28px] items-center rounded-md border px-2 py-0.5 font-sans text-[11px] font-bold cursor-pointer whitespace-nowrap ${
                 hasPermanentAccount(authUser)
                   ? 'border-[#15803D]/60 bg-[#14532D]/50 text-[#4ADE80]'
                   : 'border-[#E8B54A]/60 bg-[#2A1D14] text-[#FEF08A]'
               }`}
             >
-              {hasPermanentAccount(authUser) ? '✓ Compte' : 'Compte'}
+              {hasPermanentAccount(authUser) ? <User className="h-4 w-4" aria-hidden="true" /> : 'Connexion'}
             </button>
           </div>
         </div>
@@ -1471,7 +1700,7 @@ export default function App() {
               }`}
             >
               <div className="flex flex-wrap items-center gap-2 font-semibold">
-                {adminConfig.announcement && <span>📢 {adminConfig.announcement}</span>}
+                {adminConfig.announcement && <span>{adminConfig.announcement}</span>}
                 {adminConfig.xpMult > 1 && (
                   <span className="rounded bg-black/30 px-1.5 py-0.5 font-mono-num text-[11px] font-bold text-[#4ADE80]">
                     XP ×{adminConfig.xpMult}
@@ -1489,10 +1718,51 @@ export default function App() {
                 className="shrink-0 font-bold opacity-80 hover:opacity-100 cursor-pointer px-1"
                 aria-label="Fermer l'annonce"
               >
-                ✕
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
           )}
+        {account.status === 'offline' && (
+          <div role="status" data-testid="account-offline" className="bg-[#3B1513] px-3 py-2 text-xs font-semibold text-[#FECACA]">
+            Votre compte ne répond pas. Votre progression est gardée sur cet appareil, l’enregistrement en ligne reprendra tout seul.
+          </div>
+        )}
+        {account.lostFighters.length > 0 && (
+          <div
+            role="status"
+            data-testid="lost-fighters-banner"
+            className="flex flex-wrap items-center justify-between gap-2 bg-[#33220E] px-3 py-2 text-xs text-[#FEF08A]"
+          >
+            <span className="font-semibold">
+              {account.lostFighters.length > 1
+                ? `${account.lostFighters.length} personnages de ce compte ont été retrouvés : ${account.lostFighters.map((r) => r.name).join(', ')}.`
+                : `Un personnage de ce compte a été retrouvé : ${account.lostFighters[0].name}, niveau ${account.lostFighters[0].level}.`}
+            </span>
+            <button
+              type="button"
+              onClick={() => setShowLostFighters(true)}
+              className="comic-btn min-h-[34px] rounded-lg bg-[#E6A229] px-3 font-display text-xs font-extrabold text-[#1E130D] cursor-pointer"
+            >
+              Voir
+            </button>
+          </div>
+        )}
+        {save.player.notice && (
+          <div
+            role="status"
+            data-testid="update-notice"
+            className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 bg-[#2A1D14] px-3 py-2 lg:px-6 text-xs text-[#F3E9D8]"
+          >
+            <p className="flex-1 basis-64 leading-snug">{save.player.notice}</p>
+            <button
+              type="button"
+              onClick={handleDismissNotice}
+              className="comic-btn min-h-[34px] rounded-lg bg-[#E6A229] px-3 font-display text-xs font-extrabold text-[#1E130D] cursor-pointer"
+            >
+              Compris
+            </button>
+          </div>
+        )}
         {screen === 'cell' && (
           <FighterCell
             brute={save.player}
@@ -1524,6 +1794,7 @@ export default function App() {
             }}
             onQuickFight={handleQuickFight}
             onOpenLevelUp={handleOpenLevelUp}
+            pendingLevels={pendingLevels}
           />
         )}
 
@@ -1621,6 +1892,7 @@ export default function App() {
           muted={save.muted}
           musicMuted={save.musicMuted}
           chestReady={chestReady}
+          pendingLevels={pendingLevels}
           isAdmin={isAdmin}
           onNavigate={(target) => {
             if (target === 'ladder') {
@@ -1638,31 +1910,15 @@ export default function App() {
 
       {levelUpChoices && (
         <LevelUpModal
+          key={save.player.level}
           brute={save.player}
           nextLevel={save.player.level + 1}
+          run={levelUpRun}
           choices={levelUpChoices}
           onPick={handlePickLevelUp}
           onReroll={handleRerollLevelUp}
+          onLater={handleLaterLevelUp}
         />
-      )}
-
-      {save.player.notice && !levelUpChoices && !activeChestReveal && (
-        <div
-          role="status"
-          data-testid="update-notice"
-          className="fixed inset-x-0 bottom-[76px] lg:bottom-4 z-40 flex justify-center px-3 pointer-events-none"
-        >
-          <div className="pointer-events-auto max-w-xl w-full rounded-xl parchment-panel shadow-xl shadow-black/40 px-3.5 py-2.5 flex items-start gap-3">
-            <p className="text-xs leading-snug flex-1">{save.player.notice}</p>
-            <button
-              type="button"
-              onClick={handleDismissNotice}
-              className="shrink-0 min-h-[32px] px-3 rounded-lg bg-[#241A15] text-[#FAF1E2] font-display text-xs font-extrabold cursor-pointer"
-            >
-              Compris
-            </button>
-          </div>
-        </div>
       )}
 
       {activeChestReveal && (() => {
@@ -1680,9 +1936,7 @@ export default function App() {
             ? () => handleOpenColoredChest(activeChestReveal.source!.kind === 'colored' ? activeChestReveal.source!.rarity : 'commun')
             : undefined;
         const nextLabel =
-          activeChestReveal.source?.kind === 'colored'
-            ? `Ouvrir ${CHEST_TIERS[activeChestReveal.source.rarity].shortName} (×${nextCount})`
-            : `Ouvrir suivant (×${nextCount})`;
+          `Ouvrir le suivant (${nextCount})`;
         return (
           <ChestModal
             key={activeChestReveal.openId}
@@ -1693,6 +1947,8 @@ export default function App() {
             upgradedFrom={activeChestReveal.upgradedFrom}
             pityTriggered={activeChestReveal.pityTriggered}
             rewards={activeChestReveal.rewards}
+            brute={save.player}
+            onEquip={handleEquipReward}
             nextCount={nextCount}
             nextLabel={nextLabel}
             onOpenNext={onOpenNext}
@@ -1701,24 +1957,17 @@ export default function App() {
         );
       })()}
 
-      {authModalReason && (
-        <AuthModal
-          defaultPseudo={save.player.name}
-          reason={authModalReason}
-          onSuccess={handleAuthSuccess}
-          onClose={() => {
-            setAuthModalReason(null);
-            setPendingLevelUpAfterAuth(false);
-          }}
-        />
-      )}
+      {accountLayer}
 
       {showAccountModal && authUser && hasPermanentAccount(authUser) && (
         <AccountModal
           authUser={authUser}
           playerName={save.player.name}
           playerLevel={save.player.level}
+          status={account.status}
+          roster={save.roster}
           onSignOut={handleSignOut}
+          onSwitchAccount={handleSwitchAccount}
           onClose={() => setShowAccountModal(false)}
         />
       )}
@@ -1748,7 +1997,7 @@ export default function App() {
           className="fixed inset-x-0 top-14 lg:top-4 z-50 flex justify-center px-3 pointer-events-none"
         >
           <div className="rounded-xl border border-[#E8B54A]/60 bg-[#1B130E]/95 px-4 py-2 text-xs font-bold text-[#FEF08A] shadow-xl">
-            ⚔️ Chargement du défi direct…
+            Chargement du défi…
           </div>
         </div>
       )}
@@ -1818,7 +2067,7 @@ export default function App() {
             <div className="p-4 sm:p-5 overflow-y-auto flex-1 space-y-3.5">
               <div>
                 <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#1E130D]">
-                  Nouvelle Brute (Remise à zéro · Niv. 1)
+                  Nouvelle Brute (Remise à zéro · niveau 1)
                 </h2>
                 <p className="text-xs text-[#5E4736] mt-0.5">
                   Repartez au Niveau 1 avec votre classe de combat, votre style (Arc, Magie, Corps-à-corps,
@@ -1894,7 +2143,7 @@ export default function App() {
               </div>
             </div>
 
-            <div className="shrink-0 flex items-center justify-end gap-2 px-4 sm:px-5 py-3 bg-[#EBD9BA] border-t-2 border-[#2A1C14]/20">
+            <div className="shrink-0 flex items-center justify-end gap-2 px-4 sm:px-5 py-3 bg-[#1A130F] border-t border-[#33261D]">
               <button
                 type="button"
                 onClick={() => setShowResetModal(false)}
@@ -1908,7 +2157,7 @@ export default function App() {
                 onClick={handleConfirmReset}
                 className="comic-btn min-h-[42px] px-4 rounded-xl bg-[#D94126] hover:bg-[#E84E32] text-[#FFF8EE] font-display text-xs sm:text-sm font-extrabold cursor-pointer"
               >
-                Créer à zéro (Niv. 1)
+                Créer à zéro (niveau 1)
               </button>
             </div>
           </div>

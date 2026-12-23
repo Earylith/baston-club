@@ -42,7 +42,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ player, history, onRem
             <div className="font-mono-num text-lg lg:text-xl font-semibold" style={{ color: s.color ?? '#F3E9D8' }}>
               {s.value}
             </div>
-            <div className="text-[11px] text-[#8A765F] truncate">{s.label}</div>
+            <div className="text-[11px] text-[#8A765F] break-words leading-snug">{s.label}</div>
           </div>
         ))}
       </div>
@@ -86,8 +86,8 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ player, history, onRem
                         {rec.wasBoss ? ' · champion' : ''}
                       </span>
                     </div>
-                    <p className="text-[11px] text-[#8A765F] font-mono-num truncate">
-                      Niv. {rec.opponentLevel}<span className="hidden sm:inline"> · {arenaName} · {rec.damageDealt} dégâts</span> · +{rec.xpEarned} XP
+                    <p className="text-[11px] text-[#8A765F] font-mono-num break-words leading-snug">
+                      Niveau {rec.opponentLevel}<span className="hidden sm:inline"> · {arenaName} · {rec.damageDealt} dégâts</span> · +{rec.xpEarned} XP
                       {typeof rec.goldEarned === 'number' ? ` · +${rec.goldEarned} or` : ''}
                     </p>
                   </div>

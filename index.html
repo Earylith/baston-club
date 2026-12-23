@@ -4,20 +4,36 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Baston Club — L'Arène de Fer</title>
-    <meta name="description" content="Baston Club : jeu de combat d'arène PvP asynchrone inspiré de La Brute avec 5 classes, 190+ armes et armures, compagnons et classement ELO." />
+    <meta name="description" content="Baston Club : créez votre combattant et envoyez-le dans l'arène contre ceux des autres joueurs. 5 classes, 20 voies, 770 objets, des familiers à entraîner et neuf champions à battre. Gratuit, dans le navigateur." />
     <meta property="og:title" content="Baston Club — L'Arène de Fer" />
-    <meta property="og:description" content="Créez votre combattant, forgez vos armes légendaires et grimpez le classement ELO en mode manuel ou automatique." />
+    <meta property="og:description" content="Créez votre combattant, trouvez son style et envoyez-le dans l'arène contre ceux des autres joueurs. Gratuit, sans inscription jusqu'au niveau 5." />
     <meta property="og:type" content="website" />
+    <meta property="og:locale" content="fr_FR" />
+    <meta property="og:image" content="https://baston-club.vercel.app/partage.jpg" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="Baston Club : deux combattants s'affrontent dans l'arène." />
     <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#140F0B" />
+    <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48.png" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/icone-180.png" />
+    <link rel="manifest" href="/site.webmanifest" />
+    <style>
+      /* Le logo pendant le chargement ; il n'apparaît que si celui-ci dure. */
+      body { background: #1C1410; }
+      .chargement { position: fixed; inset: 0; margin: auto; animation: chargement 300ms 350ms both; }
+      @keyframes chargement { from { opacity: 0; } }
+    </style>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700;12..96,800&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,600..800&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
   </head>
   <body data-state="title" class="bg-[#1C1410] text-[#FAF1E2] antialiased selection:bg-[#D94126] selection:text-white overflow-x-hidden">
-    <div id="root"></div>
+    <div id="root"><img class="chargement" src="/logo.svg" width="230" height="109" alt="Baston Club" /></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

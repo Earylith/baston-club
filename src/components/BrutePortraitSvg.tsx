@@ -1,8 +1,8 @@
 // Portraits et icônes de l'interface, au style encré du combat.
 // Mêmes composants et mêmes paramètres qu'avant ; l'ancienne version SVG est dans la sauvegarde du 17/12.
 import React from 'react';
-import { gearIconUrl, petIconUrl, portraitUrl, weaponIconUrl } from '../game/ink/icons';
-import { BruteAppearance, EquippedGear, GearId, GearSlot, PetId, WeaponId } from '../game/types';
+import { flaskIconUrl, gearIconUrl, petPortraitUrl, portraitUrl, weaponIconUrl } from '../game/ink/icons';
+import { BruteAppearance, ConsumableId, EquippedGear, GearId, GearSlot, PetId, WeaponId } from '../game/types';
 
 interface BrutePortraitSvgProps {
   appearance: BruteAppearance;
@@ -58,6 +58,37 @@ export const GearIconSvg: React.FC<{ slot: GearSlot; color?: string; size?: numb
     <Icon url={gearIconUrl(slot, gearId, size)} size={size} />
   );
 
-export const PetIconSvg: React.FC<{ petId: PetId; size?: number }> = ({ petId, size = 24 }) => (
-  <Icon url={petIconUrl(petId, size)} size={size} />
+/** Médaillon du familier : sa tête, avec le collier ou l'armure de son niveau. */
+/** Fiole de potion, dessinée comme le reste du jeu. */
+export const FlaskIcon: React.FC<{ id: ConsumableId; size?: number; className?: string }> = ({ id, size = 24, className = '' }) => (
+  <img
+    src={flaskIconUrl(id, size)}
+    alt=""
+    aria-hidden="true"
+    draggable={false}
+    width={size}
+    height={size}
+    className={`shrink-0 ${className}`}
+    style={{ width: size, height: size }}
+  />
 );
+
+export const PetIconSvg: React.FC<{ petId: PetId; size?: number; stage?: number }> = ({ petId, size = 24, stage = 0 }) => {
+  const url = petPortraitUrl(petId, size, stage);
+  return (
+    <span
+      aria-hidden="true"
+      className="shrink-0 inline-block overflow-hidden"
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Math.round(size * 0.19),
+        background: '#E8D2AC',
+        border: `${Math.max(1.5, Math.round(size / 24))}px solid #2A1810`,
+        boxSizing: 'border-box',
+      }}
+    >
+      {url && <img src={url} alt="" draggable={false} style={{ width: '100%', height: '100%', display: 'block' }} />}
+    </span>
+  );
+};

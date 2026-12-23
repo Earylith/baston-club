@@ -14,15 +14,14 @@ import {
   computePowerRating,
   getBruteCombatClass,
   getItemMinLevel,
-  getScaledGearStats,
   getWeaponQuality,
   getWeaponQualityInfo,
   RARITY_META,
 } from '../game/balance';
 import { computeEffectiveStats } from '../game/bruteGenerator';
 import { GEAR, PETS, SKILLS, WEAPONS } from '../game/catalog';
-import { ENCHANTS, GEMS } from '../game/crafting';
-import { describeGearBonuses, describeWeaponDamage, slotLabel } from '../game/describe';
+import { describeCraft, ENCHANTS, GEMS } from '../game/crafting';
+import { describeRecord, describeWeaponDamage, slotLabel } from '../game/describe';
 import { computeActiveGearSets, getGearSetForItem } from '../game/gearSets';
 import { compareGearItems, compareWeaponItems } from '../game/itemCompare';
 import { getPetLevel, getScaledPetCombatStats } from '../game/pets';
@@ -37,6 +36,7 @@ import { getClassTalentTree, getOwnedTalentIds } from '../game/talents';
 import { Brute, GearId, GearSlot, WeaponId } from '../game/types';
 import { GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { FullCombatStatsPanel } from './FullCombatStatsPanel';
+import { GearFacts, WeaponFacts } from './ItemFacts';
 import { FighterPreview, SpellGlyph } from './kit';
 
 interface FighterProfileModalProps {
@@ -58,25 +58,6 @@ type InspectedItem =
   | { kind: 'weapon'; id: WeaponId };
 
 const GEAR_SLOTS_ORDER: GearSlot[] = ['helm', 'shoulders', 'armor', 'gloves', 'amulet', 'shield'];
-
-function weaponSpecialTags(weaponId: WeaponId): string[] {
-  const w = WEAPONS[weaponId];
-  if (!w) return [];
-  const tags: string[] = [];
-  if (w.guaranteedDouble) tags.push('Double coup garanti');
-  if (w.guardBreak) tags.push('Brise-Garde');
-  if (w.inflictsBleed) tags.push('Saignement');
-  if (w.inflictsBurn) tags.push('Brûlure');
-  if (w.inflictsFrost) tags.push('Givre');
-  if (w.inflictsPoison) tags.push('Poison');
-  if (w.inflictsStun) tags.push('Étourdissement');
-  if (w.lifestealRatio) tags.push(`+${Math.round(w.lifestealRatio * 100)} % Vol de vie`);
-  if (w.extraPostureDmg) tags.push(`+${w.extraPostureDmg} dég. Posture`);
-  if (w.blockBonus > 0) tags.push(`+${Math.round(w.blockBonus * 100)} % Parade`);
-  if (w.counterBonus > 0) tags.push(`+${Math.round(w.counterBonus * 100)} % Contre`);
-  if (w.comboChance > 0) tags.push(`${Math.round(w.comboChance * 100)} % Combo`);
-  return tags;
-}
 
 export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
   fighter,
@@ -168,8 +149,6 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
       const upg = fighter.gearUpgrades?.[item.id] ?? 0;
       const gemId = fighter.gearGems?.[item.id];
       const enchId = fighter.gearEnchants?.[item.id];
-      const scaled = getScaledGearStats(item, upg);
-      const bonusLines = describeGearBonuses(item, upg);
       const setDef = getGearSetForItem(item.id);
       const viewerSameSlotId = !isSelf && viewerBrute ? viewerBrute.equippedGear?.[inspected.slot] ?? null : null;
       const viewerSameSlot = viewerSameSlotId ? GEAR[viewerSameSlotId] : null;
@@ -198,7 +177,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                     {rMeta.label}
                   </span>
                   <span className="text-[10px] text-[#9A8670]">
-                    · {slotLabel(inspected.slot, cls.id)} · Niv. {getItemMinLevel(item)}
+                    · {slotLabel(inspected.slot, cls.id)} · niveau {getItemMinLevel(item)}
                   </span>
                 </div>
                 <h4 className="font-display text-sm sm:text-base font-extrabold text-[#FAF1E2] leading-tight">
@@ -207,7 +186,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                 </h4>
                 {setDef && (
                   <p className="text-[10px] font-bold text-[#FEF08A] mt-0.5">
-                    ✦ {setDef.name}
+                    {setDef.name}
                   </p>
                 )}
               </div>
@@ -222,60 +201,19 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
             </button>
           </div>
 
-          {/* Caractéristiques chiffrées */}
-          <div className="flex flex-wrap gap-1.5 text-xs font-mono-num">
-            {scaled.hp > 0 && (
-              <span className="rounded-md bg-[#2A1816] border border-[#F87171]/35 px-2 py-0.5 font-bold text-[#FCA5A5]">
-                +{scaled.hp} PV
-              </span>
-            )}
-            {scaled.strength > 0 && (
-              <span className="rounded-md bg-[#2B1F13] border border-[#FB923C]/35 px-2 py-0.5 font-bold text-[#FDBA74]">
-                +{scaled.strength} Force
-              </span>
-            )}
-            {scaled.agility > 0 && (
-              <span className="rounded-md bg-[#13261C] border border-[#4ADE80]/35 px-2 py-0.5 font-bold text-[#86EFAC]">
-                +{scaled.agility} Agilité
-              </span>
-            )}
-            {scaled.speed > 0 && (
-              <span className="rounded-md bg-[#122230] border border-[#38BDF8]/35 px-2 py-0.5 font-bold text-[#7DD3FC]">
-                +{scaled.speed} Rapidité
-              </span>
-            )}
-            {scaled.intelligence > 0 && (
-              <span className="rounded-md bg-[#221630] border border-[#C084FC]/35 px-2 py-0.5 font-bold text-[#E9D5FF]">
-                +{scaled.intelligence} Intelligence
-              </span>
-            )}
-          </div>
-
-          {/* Bonus passifs */}
-          {bonusLines.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
-              {bonusLines.map((line) => (
-                <span
-                  key={line}
-                  className="rounded-md bg-[#231912] border border-[#3E2E22] px-2 py-0.5 text-[#E6D5BE]"
-                >
-                  {line}
-                </span>
-              ))}
-            </div>
-          )}
+          <GearFacts gear={item} tier={upg} classId={cls.id} />
 
           {/* Gemme & Enchantement */}
           {(gemId || enchId) && (
             <div className="space-y-1 pt-1 border-t border-[#2E2219] text-xs">
               {gemId && GEMS[gemId] && (
                 <p className="text-[#7DD3FC]">
-                  <strong className="font-bold">◆ {GEMS[gemId].name} :</strong> {GEMS[gemId].label}
+                  <strong className="font-bold">{GEMS[gemId].name} :</strong> {describeCraft(GEMS[gemId], fighter.level)}
                 </p>
               )}
               {enchId && ENCHANTS[enchId] && (
                 <p className="text-[#FDE047]">
-                  <strong className="font-bold">✦ {ENCHANTS[enchId].name} :</strong> {ENCHANTS[enchId].label}
+                  <strong className="font-bold">{ENCHANTS[enchId].name} :</strong> {describeCraft(ENCHANTS[enchId], fighter.level)}
                 </p>
               )}
             </div>
@@ -287,7 +225,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
           {cmp && viewerSameSlot && (
             <div className="rounded-lg border border-[#3A2B20] bg-[#1F1610] px-2.5 py-2 text-[11px]">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[#A8957D] truncate">
+                <span className="text-[#A8957D] break-words leading-snug">
                   Vs votre <strong className="text-[#F3E9D8]">{viewerSameSlot.name}</strong>
                 </span>
                 <span
@@ -319,7 +257,6 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
     const upg = fighter.weaponUpgrades?.[weapon.id] ?? 0;
     const q = getWeaponQuality(fighter, weapon.id);
     const qMeta = getWeaponQualityInfo(q);
-    const tags = weaponSpecialTags(weapon.id);
     const viewerWeaponId =
       !isSelf && viewerBrute ? viewerBrute.favoriteWeapon ?? viewerBrute.weapons[0] ?? null : null;
     const viewerWeapon = viewerWeaponId ? WEAPONS[viewerWeaponId] : null;
@@ -347,7 +284,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                 <span className="text-[10px] font-extrabold uppercase tracking-wider" style={{ color: rMeta.hex }}>
                   {rMeta.label}
                 </span>
-                <span className="text-[10px] text-[#9A8670]">· Niv. {getItemMinLevel(weapon)}</span>
+                <span className="text-[10px] text-[#9A8670]">· niveau {getItemMinLevel(weapon)}</span>
                 {q > 0 && (
                   <span
                     className="rounded px-1.5 py-0.5 text-[9px] font-extrabold leading-none"
@@ -361,10 +298,6 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                 {weapon.name}
                 {upg > 0 && <span className="ml-1.5 text-[#FACC15]">+{upg}</span>}
               </h4>
-              <p className="text-xs font-mono-num font-bold text-[#FDBA74] mt-0.5">
-                Dégâts : {describeWeaponDamage(weapon, q)}
-                {upg > 0 ? ` (+${upg * 10} % forge)` : ''}
-              </p>
             </div>
           </div>
           <button
@@ -377,25 +310,14 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
           </button>
         </div>
 
-        {tags.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 text-[11px] font-semibold">
-            {tags.map((t) => (
-              <span
-                key={t}
-                className="rounded-md bg-[#231912] border border-[#3E2E22] px-2 py-0.5 text-[#E6D5BE]"
-              >
-                {t}
-              </span>
-            ))}
-          </div>
-        )}
+        <WeaponFacts brute={fighter} weapon={weapon} quality={q} tier={upg} owner={isSelf ? 'you' : 'rival'} />
 
         <p className="text-xs text-[#9A8670] leading-relaxed">{weapon.description}</p>
 
         {cmp && viewerWeapon && (
           <div className="rounded-lg border border-[#3A2B20] bg-[#1F1610] px-2.5 py-2 text-[11px]">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[#A8957D] truncate">
+              <span className="text-[#A8957D] break-words leading-snug">
                 Vs votre <strong className="text-[#F3E9D8]">{viewerWeapon.name}</strong>
               </span>
               <span
@@ -464,7 +386,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
               <span className="font-bold" style={{ color: cls.auraColor }}>
                 {cls.name}
               </span>
-              <span>· Niv. {fighter.level}</span>
+              <span>· niveau {fighter.level}</span>
               <span>
                 · IP <strong className="font-mono-num text-[#FAF1E2]">{ip}</strong>
               </span>
@@ -480,7 +402,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                 {tier.label} · {elo}
               </span>
               <span className="text-[#9A8670] font-mono-num text-[11px]">
-                {fighter.wins}V / {fighter.losses}D
+                {describeRecord(fighter.wins, fighter.losses)}
               </span>
             </div>
           </div>
@@ -515,7 +437,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
               />
             </button>
             <div className="pointer-events-none absolute left-3 right-3 bottom-2 flex items-center justify-between gap-2 text-[11px]">
-              <span className="rounded-full bg-[#140E0B]/85 border border-[#3E2E22] px-2.5 py-1 font-bold text-[#FAF1E2] truncate">
+              <span className="rounded-full bg-[#140E0B]/85 border border-[#3E2E22] px-2.5 py-1 font-bold text-[#FAF1E2] break-words leading-snug">
                 {shownWeapon ? shownWeapon.name : 'Mains nues'}
                 {shownWeapon && (fighter.weaponUpgrades?.[shownWeapon.id] ?? 0) > 0 && (
                   <span className="ml-1 text-[#FACC15]">+{fighter.weaponUpgrades?.[shownWeapon.id]}</span>
@@ -562,13 +484,13 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
             {tab === 'build' && (
               <>
                 {/* 5 stats rapides */}
-                <div className="grid grid-cols-5 gap-1.5 text-center">
+                <div className="grid grid-cols-[repeat(5,auto)] gap-1 sm:gap-1.5 text-center">
                   {[
                     { label: 'PV', val: stats.hp, color: '#F87171' },
-                    { label: 'FOR', val: stats.strength, color: '#FB923C' },
-                    { label: 'AGI', val: stats.agility, color: '#4ADE80' },
-                    { label: 'VIT', val: stats.speed, color: '#38BDF8' },
-                    { label: 'INT', val: stats.intelligence, color: '#C084FC' },
+                    { label: 'Force', val: stats.strength, color: '#FB923C' },
+                    { label: 'Agilité', val: stats.agility, color: '#4ADE80' },
+                    { label: 'Rapidité', val: stats.speed, color: '#38BDF8' },
+                    { label: 'Intelligence', val: stats.intelligence, color: '#C084FC' },
                   ].map((s) => (
                     <div
                       key={s.label}
@@ -632,13 +554,13 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                             )}
                           </div>
                           <div className="min-w-0 flex-1">
-                            <div className="text-[10px] font-bold text-[#9A8670] truncate">
+                            <div className="text-[10px] font-bold text-[#9A8670] break-words leading-snug">
                               {slotLabel(slot, cls.id)}
                             </div>
                             {item ? (
                               <>
                                 <div
-                                  className="text-xs font-extrabold leading-tight line-clamp-2 mt-0.5"
+                                  className="text-xs font-extrabold leading-tight mt-0.5"
                                   style={{ color: rarityHex }}
                                 >
                                   {item.name}
@@ -648,19 +570,19 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                                   <div className="mt-1 flex flex-wrap gap-1 text-[9px] font-bold">
                                     {gemId && GEMS[gemId] && (
                                       <span className="rounded bg-[#2A1D14] px-1 py-0.5 text-[#7DD3FC] leading-none">
-                                        ◆ {GEMS[gemId].shortName}
+                                        {GEMS[gemId].shortName}
                                       </span>
                                     )}
                                     {enchId && ENCHANTS[enchId] && (
                                       <span className="rounded bg-[#2A1D14] px-1 py-0.5 text-[#FDE047] leading-none">
-                                        ✦ {ENCHANTS[enchId].shortName}
+                                        {ENCHANTS[enchId].shortName}
                                       </span>
                                     )}
                                   </div>
                                 )}
                               </>
                             ) : (
-                              <div className="text-[11px] italic text-[#6B5A48] mt-0.5">Vide</div>
+                              <div className="text-[11px] italic text-[#958169] mt-0.5">Vide</div>
                             )}
                           </div>
                         </button>
@@ -697,7 +619,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                     </span>
                   </div>
                   {fighter.weapons.length === 0 ? (
-                    <p className="text-xs text-[#7A6753]">Mains nues</p>
+                    <p className="text-xs text-[#958169]">Mains nues</p>
                   ) : (
                     <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                       {fighter.weapons.map((wId) => {
@@ -738,7 +660,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                                   <span className="text-[9px] font-extrabold text-[#FACC15]">★</span>
                                 )}
                                 <span
-                                  className="text-xs font-extrabold truncate"
+                                  className="text-xs font-extrabold break-words leading-snug"
                                   style={{ color: rHex }}
                                 >
                                   {w.name}
@@ -756,7 +678,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                   )}
                 </div>
 
-                {/* Compagnon actif */}
+                {/* Familier actif */}
                 <div className="rounded-xl border border-[#33261D] bg-[#16100C] p-3 flex items-center gap-3">
                   {activePet && activePetId ? (
                     <>
@@ -766,10 +688,10 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5">
                           <span className="text-[10px] font-bold uppercase tracking-wider text-[#9A8670]">
-                            Compagnon actif
+                            Familier actif
                           </span>
                           <span className="rounded bg-[#2A1D14] px-1.5 py-0.5 text-[10px] font-bold text-[#E8B54A]">
-                            Niv. {activePetLevel}
+                            Niveau {activePetLevel}
                           </span>
                         </div>
                         <div className="text-xs sm:text-sm font-extrabold text-[#FAF1E2]">
@@ -777,13 +699,13 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                         </div>
                         {activePetStats && (
                           <div className="text-[11px] font-mono-num text-[#A8957D]">
-                            {activePetStats.hp} PV · {activePetStats.minDmg}–{activePetStats.maxDmg} dég. · AGI {activePetStats.agility}
+                            {activePetStats.hp} PV · {activePetStats.minDmg}–{activePetStats.maxDmg} dégâts · Agilité {activePetStats.agility}
                           </div>
                         )}
                       </div>
                     </>
                   ) : (
-                    <div className="text-xs text-[#7A6753]">Aucun compagnon actif · Combat en solo</div>
+                    <div className="text-xs text-[#958169]">Aucun familier : il combat seul</div>
                   )}
                 </div>
               </>
@@ -798,7 +720,7 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
                     Sorts & Techniques équipés ({activeSpells.length}/4)
                   </h3>
                   {activeSpells.length === 0 ? (
-                    <p className="text-xs text-[#7A6753]">Aucun sort actif équipé.</p>
+                    <p className="text-xs text-[#958169]">Aucun sort actif équipé.</p>
                   ) : (
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       {activeSpells.map((sp) => {
@@ -894,11 +816,11 @@ export const FighterProfileModal: React.FC<FighterProfileModalProps> = ({
               className={`comic-btn min-h-[44px] flex-1 sm:flex-none inline-flex items-center justify-center gap-2 rounded-xl px-5 font-display text-sm font-extrabold ${
                 hasFureur && !lockReason
                   ? 'bg-[#D94126] hover:bg-[#E84D31] text-[#FFF8EE] cursor-pointer'
-                  : 'bg-[#2C211A] text-[#7A6753] cursor-not-allowed'
+                  : 'bg-[#2C211A] text-[#958169] cursor-not-allowed'
               }`}
             >
               {lockReason ? (
-                <span>🔒 {lockReason}</span>
+                <span>{lockReason}</span>
               ) : hasFureur ? (
                 <>
                   <Swords className="w-4 h-4" />

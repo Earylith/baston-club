@@ -9,11 +9,13 @@ import {
 } from '../game/authService';
 import { checkPseudoAvailability, formatPseudo, formatPseudoLive } from '../game/pvpService';
 import { soundEngine } from '../game/soundEngine';
+import { LogoMark } from './Logo';
 
 interface AuthModalProps {
   defaultPseudo?: string;
   currentFighterId?: string;
   reason?: 'level5' | 'manual';
+  initialMode?: 'signup' | 'login';
   onSuccess: (user: AuthUserState, chosenPseudo?: string) => void;
   onClose: () => void;
 }
@@ -22,10 +24,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   defaultPseudo = '',
   currentFighterId,
   reason = 'manual',
+  initialMode = 'signup',
   onSuccess,
   onClose,
 }) => {
-  const [mode, setMode] = useState<'signup' | 'login'>('signup');
+  const [mode, setMode] = useState<'signup' | 'login'>(initialMode);
   const [pseudo, setPseudo] = useState(() => formatPseudo(defaultPseudo));
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -94,7 +97,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
     >
       <div className="parchment-panel w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-2xl p-5 sm:p-6 space-y-4 my-auto">
         <div className="flex items-start justify-between gap-3">
-          <div>
+          <LogoMark className="h-14 w-auto shrink-0" />
+          <div className="min-w-0 flex-1">
             <p className="text-[11px] font-extrabold uppercase tracking-wide text-[#B9321A]">
               {reason === 'level5' ? `Palier Niveau ${GUEST_MAX_LEVEL} atteint` : 'Compte Baston Club'}
             </p>
@@ -134,7 +138,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           disabled={loading}
           data-testid="auth-google-btn"
           onClick={handleGoogle}
-          className="comic-btn min-h-[46px] w-full rounded-xl bg-white hover:bg-[#FAF1E2] text-[#1E130D] font-display text-sm font-extrabold flex items-center justify-center gap-2.5 cursor-pointer"
+          className="min-h-[48px] w-full rounded-xl bg-white hover:bg-[#EFEFEF] text-[#1F1F1F] text-[15px] font-bold flex items-center justify-center gap-2.5 cursor-pointer transition-colors"
         >
           <svg className="w-5 h-5" viewBox="0 0 24 24" aria-hidden="true">
             <path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.3h6.44a5.51 5.51 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.57-5.15 3.57-8.65z" />
@@ -242,7 +246,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           </div>
 
           {error && (
-            <p className="rounded-lg bg-[#FEE2E2] border border-[#B91C1C]/40 px-3 py-2 text-xs font-bold text-[#991B1B]">
+            <p className="rounded-lg bg-[#3A1512] border border-[#6E2A22] px-3 py-2 text-xs font-bold text-[#FCA5A5]">
               {error}
             </p>
           )}

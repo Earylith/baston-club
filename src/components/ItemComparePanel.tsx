@@ -12,7 +12,10 @@ import {
 import { soundEngine } from '../game/soundEngine';
 import { Brute } from '../game/types';
 import { GearIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
+import { AffinityPills } from './Affinity';
+import { PropChanges } from './ItemFacts';
 import { Btn } from './kit';
+import { scalingList } from '../game/attributes';
 
 export type { ComparableItem };
 
@@ -63,6 +66,7 @@ export const InlineCompareCard: React.FC<InlineCompareCardProps> = ({
 
   const ipDelta = gearCmp ? gearCmp.ipDelta : weaponCmp ? weaponCmp.ipDelta : 0;
   const rows = gearCmp ? gearCmp.rows : weaponCmp ? weaponCmp.rows : [];
+  const props = gearCmp?.props ?? weaponCmp?.props ?? [];
   const currentName = current ? current.item.name : 'Emplacement vide';
   const currentTier =
     current?.kind === 'gear'
@@ -80,8 +84,8 @@ export const InlineCompareCard: React.FC<InlineCompareCardProps> = ({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 min-w-0">
           <Scale className="w-3.5 h-3.5 text-[#E8B54A] shrink-0" />
-          <span className="text-[11px] font-bold text-[#A8957D] truncate">
-            vs{' '}
+          <span className="text-[11px] font-bold text-[#A8957D] break-words leading-snug">
+            Face à{' '}
             <strong className="text-[#F3E9D8]">
               {currentName}
               {currentTier > 0 ? ` +${currentTier}` : ''}
@@ -105,9 +109,9 @@ export const InlineCompareCard: React.FC<InlineCompareCardProps> = ({
               key={r.key}
               className="py-1 flex items-center justify-between gap-2 text-xs"
             >
-              <span className="text-[#A8957D] truncate">{r.label}</span>
+              <span className="text-[#A8957D] break-words leading-snug">{r.label}</span>
               <div className="flex items-center gap-2 shrink-0 font-mono-num">
-                <span className="text-[11px] text-[#7A6753]">
+                <span className="text-[11px] text-[#958169]">
                   {r.leftText} → <span className="text-[#F3E9D8] font-semibold">{r.rightText}</span>
                 </span>
                 <span
@@ -121,13 +125,15 @@ export const InlineCompareCard: React.FC<InlineCompareCardProps> = ({
         </div>
       )}
 
+      <PropChanges changes={props} />
+
       {/* Set Bonus Changes (Gear) */}
       {gearCmp && gearCmp.setChanges.length > 0 && (
         <div className="flex flex-wrap gap-1.5 pt-1">
           {gearCmp.setChanges.map((sc) => (
             <span
               key={`${sc.kind}-${sc.label}`}
-              className={`rounded-md border px-2 py-0.5 text-[10px] font-bold leading-snug ${
+              className={`rounded-md border px-2 py-0.5 text-[11px] font-bold leading-snug ${
                 sc.kind === 'gained'
                   ? 'border-[#4ADE80]/45 bg-[#14532D]/45 text-[#86EFAC]'
                   : 'border-[#F87171]/45 bg-[#7F1D1D]/45 text-[#FCA5A5]'
@@ -194,13 +200,7 @@ export const InlineCompareCard: React.FC<InlineCompareCardProps> = ({
               }`}
             >
               <Pin className="w-3.5 h-3.5" />
-              {isPinnedForCompare
-                ? candidate.kind === 'gear'
-                  ? `Épinglé · choisir un autre ${slotLabel(candidate.item.slot, getBruteCombatClass(brute).id, candidate.item)}`
-                  : 'Épinglé · choisir une autre arme'
-                : candidate.kind === 'gear'
-                ? `Comparer (${slotLabel(candidate.item.slot, getBruteCombatClass(brute).id, candidate.item)})`
-                : 'Comparer (Arme)'}
+              {isPinnedForCompare ? 'Touchez l’objet à lui comparer' : 'Avec un autre objet'}
             </button>
           )}
         </div>
@@ -259,6 +259,7 @@ export const ItemCompareModal: React.FC<ItemCompareModalProps> = ({
 
   const rows = gearCmp ? gearCmp.rows : weaponCmp ? weaponCmp.rows : [];
   const ipDelta = gearCmp ? gearCmp.ipDelta : weaponCmp ? weaponCmp.ipDelta : 0;
+  const props = gearCmp?.props ?? weaponCmp?.props ?? [];
 
   const renderCardHeader = (entry: ComparableItem, tag: string, winner: boolean) => {
     const rMeta = RARITY_META[entry.item.rarity];
@@ -269,23 +270,20 @@ export const ItemCompareModal: React.FC<ItemCompareModalProps> = ({
         : brute.weaponUpgrades?.[entry.item.id] ?? 0;
     const sub =
       entry.kind === 'gear'
-        ? `${slotLabel(entry.item.slot, cls.id, entry.item)} · N.${lvl}`
-        : `Arme · N.${lvl}`;
+        ? `${slotLabel(entry.item.slot, cls.id, entry.item)} · niveau ${lvl}`
+        : `Arme · niveau ${lvl}`;
     return (
       <div
         className="flex-1 min-w-0 rounded-xl border-2 bg-[#16100C] p-2.5 sm:p-3 space-y-1.5"
-        style={{
-          borderColor: winner ? '#4ADE80' : `${rMeta.hex}88`,
-          boxShadow: winner ? '0 0 16px rgba(74,222,128,0.18)' : undefined,
-        }}
+        style={{ borderColor: winner ? '#4ADE80' : `${rMeta.hex}88` }}
       >
         <div className="flex items-center justify-between gap-1">
-          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#A8957D] truncate">
+          <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#A8957D] break-words leading-snug">
             {tag}
           </span>
           {winner && (
             <span className="rounded bg-[#14532D] px-1.5 py-0.5 text-[9px] font-extrabold text-[#4ADE80] shrink-0">
-              + Fort
+              Plus fort
             </span>
           )}
         </div>
@@ -295,9 +293,9 @@ export const ItemCompareModal: React.FC<ItemCompareModalProps> = ({
             style={{ borderColor: rMeta.hex }}
           >
             {entry.kind === 'gear' ? (
-              <GearIconSvg slot={entry.item.slot} gearId={entry.item.id} size={24} />
+              <GearIconSvg slot={entry.item.slot} gearId={entry.item.id} size={34} />
             ) : (
-              <WeaponIconSvg weaponId={entry.item.id} size={24} />
+              <WeaponIconSvg weaponId={entry.item.id} size={34} />
             )}
           </div>
           <div className="min-w-0 flex-1">
@@ -308,9 +306,10 @@ export const ItemCompareModal: React.FC<ItemCompareModalProps> = ({
               {entry.item.name}
               {upg > 0 ? ` +${upg}` : ''}
             </p>
-            <p className="text-[10px] sm:text-[11px] text-[#A8957D] truncate">{sub}</p>
+            <p className="text-[10px] sm:text-[11px] text-[#A8957D] break-words leading-snug">{sub}</p>
           </div>
         </div>
+        {entry.kind === 'weapon' && <AffinityPills scaling={scalingList(entry.item)} />}
         <div className="flex items-center justify-between text-[10px] sm:text-[11px] font-mono-num text-[#C8B092] pt-1 border-t border-[#2A1F18]">
           <span>{rMeta.label}</span>
           <span className="text-[#E8B54A] font-bold">{entry.item.price.toLocaleString('fr-FR')} or</span>
@@ -336,7 +335,7 @@ export const ItemCompareModal: React.FC<ItemCompareModalProps> = ({
         <div className="shrink-0 flex items-center justify-between gap-2 px-4 py-3 border-b border-[#33261D] bg-[#140F0B]">
           <div className="flex items-center gap-2 min-w-0">
             <Scale className="w-4 h-4 text-[#E8B54A] shrink-0" />
-            <h2 className="font-display text-base sm:text-lg font-extrabold truncate">
+            <h2 className="font-display text-base sm:text-lg font-extrabold break-words leading-snug">
               Comparateur · {categoryTitle}
             </h2>
             <span
@@ -390,9 +389,9 @@ export const ItemCompareModal: React.FC<ItemCompareModalProps> = ({
           ) : (
             <div className="rounded-xl border border-[#33261D] bg-[#16100C] overflow-hidden">
               <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 py-1.5 bg-[#120D0A] border-b border-[#2A1F18] text-[10px] font-extrabold uppercase tracking-wider text-[#9A8670]">
-                <span className="text-left truncate">{leftTag}</span>
+                <span className="text-left break-words leading-snug">{leftTag}</span>
                 <span className="text-center">Statistique</span>
-                <span className="text-right truncate">{rightTag}</span>
+                <span className="text-right break-words leading-snug">{rightTag}</span>
               </div>
               <div className="divide-y divide-[#261C15]">
                 {rows.map((r) => {
@@ -439,6 +438,15 @@ export const ItemCompareModal: React.FC<ItemCompareModalProps> = ({
                   );
                 })}
               </div>
+            </div>
+          )}
+
+          {props.length > 0 && (
+            <div className="rounded-xl border border-[#33261D] bg-[#16100C] p-3 space-y-1.5">
+              <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#E8B54A]">
+                Propriétés, en passant à « {rightTag} »
+              </p>
+              <PropChanges changes={props} />
             </div>
           )}
 

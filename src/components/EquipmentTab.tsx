@@ -13,7 +13,7 @@ import {
 } from '../game/balance';
 import { getEquippedActiveSpells, MAX_EQUIPPED_SPELLS } from '../game/bruteGenerator';
 import { GEAR, getWeaponUpgradeCost, SKILLS, WEAPONS } from '../game/catalog';
-import { describeGearBonuses, describeWeaponDamage, slotLabel } from '../game/describe';
+import { slotLabel } from '../game/describe';
 import { computeActiveGearSets, getGearSetForItem } from '../game/gearSets';
 import { describeSpell, getSpellSpec } from '../game/spells';
 import { soundEngine } from '../game/soundEngine';
@@ -21,7 +21,12 @@ import { Brute, GearDef, GearSlot, SkillId, WeaponId } from '../game/types';
 import { GearIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { ComparableItem, InlineCompareCard, ItemCompareModal } from './ItemComparePanel';
 import { canCompareItems } from '../game/itemCompare';
+import { mainPropertyTag } from './Affinity';
+import { GearFacts, SetFacts, WeaponFacts } from './ItemFacts';
 import { Btn, Chip, DetailPane, ItemTile, PanelTitle, RarityDot, Row, SpellGlyph, TileGrid, useIsDesktop } from './kit';
+
+/** L'image remplit la tuile : c'est elle qu'on vient regarder. */
+const TILE_ICON = 62;
 
 const SLOTS: GearSlot[] = ['helm', 'shoulders', 'armor', 'gloves', 'amulet', 'shield'];
 const SLOT_NAME: Record<GearSlot, string> = {
@@ -191,7 +196,7 @@ export const EquipmentTab: React.FC<{
       head = <Head icon={<GearIconSvg slot={g.slot} gearId={g.id} size={40} />} name={`${g.name}${t ? ` +${t}` : ''}`} rarity={g.rarity} sub={slotLabel(g.slot, cls.id, g)} />;
       body = (
         <>
-          <Chips lines={describeGearBonuses(g, t, cls.id)} />
+          <GearFacts gear={g} tier={t} classId={cls.id} />
           {!on ? (
             <InlineCompareCard
               brute={brute}
@@ -221,20 +226,10 @@ export const EquipmentTab: React.FC<{
               className="mt-2.5 w-full min-h-[34px] rounded-lg border border-[#3E2E22] bg-[#16100C] hover:border-[#E8B54A] px-3 text-xs font-bold text-[#FEF08A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Scale className="w-3.5 h-3.5" />
-              Comparer à un autre {slotLabel(g.slot, cls.id, g)}
+              Comparer avec une autre pièce
             </button>
           )}
-          {set && (
-            <div className="pt-2 space-y-1">
-              <PanelTitle>Panoplie {set.shortName}</PanelTitle>
-              {set.bonuses.map((b) => (
-                <p key={b.requiredPieces} className={`text-xs leading-snug ${cnt >= b.requiredPieces ? 'text-[#4ADE80]' : 'text-[#7A6753]'}`}>
-                  <span className="font-mono-num font-bold">{b.requiredPieces} p.</span> {b.passiveTitle ? `${b.passiveTitle} : ` : ''}
-                  {b.label}
-                </p>
-              ))}
-            </div>
-          )}
+          {set && <SetFacts set={set} count={cnt} />}
         </>
       );
       actions = (
@@ -255,8 +250,7 @@ export const EquipmentTab: React.FC<{
       head = <Head icon={<WeaponIconSvg weaponId={w.id} size={40} />} name={`${w.name}${t ? ` +${t}` : ''}`} rarity={w.rarity} sub="Arme" />;
       body = (
         <>
-          <Row label="Dégâts" value={describeWeaponDamage(w, q)} />
-          {t > 0 && <Row label="Renfort" value={`+${Math.round(t * COMBAT_CAPS.weaponDamageBonusPerTier * 100)} % dégâts`} tone="up" />}
+          <WeaponFacts brute={brute} weapon={w} quality={q} tier={t} />
           <Row
             label="Qualité"
             value={
@@ -295,10 +289,10 @@ export const EquipmentTab: React.FC<{
               className="mt-2.5 w-full min-h-[34px] rounded-lg border border-[#3E2E22] bg-[#16100C] hover:border-[#E8B54A] px-3 text-xs font-bold text-[#FEF08A] inline-flex items-center justify-center gap-1.5 cursor-pointer"
             >
               <Scale className="w-3.5 h-3.5" />
-              Comparer à une autre arme
+              Comparer avec une autre arme
             </button>
           )}
-          <p className="pt-2 text-xs text-[#7A6753] leading-relaxed">{w.description}</p>
+          <p className="pt-2 text-xs text-[#958169] leading-relaxed">{w.description}</p>
         </>
       );
       actions = (
@@ -356,11 +350,11 @@ export const EquipmentTab: React.FC<{
         }`}
       >
         <span className="relative w-full aspect-square rounded-md flex items-center justify-center">
-          <GearIconSvg slot={s} gearId={g ? g.id : null} size={30} />
+          <GearIconSvg slot={s} gearId={g ? g.id : null} size={38} />
           {g && <span className="absolute inset-x-1 bottom-0 h-[3px] rounded" style={{ backgroundColor: RARITY_META[g.rarity].hex }} />}
           {g && (gUp[g.id] ?? 0) > 0 && <span className="absolute top-0 right-0.5 text-[10px] font-bold text-[#E8B54A]">+{gUp[g.id]}</span>}
         </span>
-        <span className="hidden @lg:block text-[10px] text-[#A8957D] truncate w-full text-center">{s === 'shield' ? slotLabel('shield', cls.id) : SLOT_SHORT[s]}</span>
+        <span className="hidden @lg:block text-[10px] text-[#A8957D] break-words leading-snug w-full text-center">{s === 'shield' ? slotLabel('shield', cls.id) : SLOT_SHORT[s]}</span>
       </button>
     );
   };
@@ -375,10 +369,9 @@ export const EquipmentTab: React.FC<{
           >
             <span className="flex items-center gap-1.5 min-w-0">
               <Scale className="w-4 h-4 shrink-0 text-[#FACC15]" />
-              <span className="truncate">
-                Comparaison ({pinnedCompare.kind === 'gear' ? slotLabel(pinnedCompare.item.slot, cls.id, pinnedCompare.item) : 'Arme'}) :{' '}
-                <strong>{pinnedCompare.item.name}</strong> · Touchez un autre{' '}
-                {pinnedCompare.kind === 'gear' ? slotLabel(pinnedCompare.item.slot, cls.id, pinnedCompare.item) : 'modèle d’arme'}
+              <span className="break-words leading-snug">
+                À comparer : <strong>{pinnedCompare.item.name}</strong>.{' '}
+                {pinnedCompare.kind === 'gear' ? 'Touchez une autre pièce du même emplacement.' : 'Touchez une autre arme.'}
               </span>
             </span>
             <button
@@ -407,7 +400,7 @@ export const EquipmentTab: React.FC<{
                 }`}
               >
                 <span className="relative w-full aspect-square flex items-center justify-center">
-                  <WeaponIconSvg weaponId={inHand} size={30} />
+                  <WeaponIconSvg weaponId={inHand} size={38} />
                   <span className="absolute inset-x-1 bottom-0 h-[3px] rounded" style={{ backgroundColor: RARITY_META[WEAPONS[inHand].rarity].hex }} />
                 </span>
                 <span className="hidden @lg:block text-[10px] text-[#A8957D]">Arme</span>
@@ -417,7 +410,7 @@ export const EquipmentTab: React.FC<{
           </div>
           {sets.length > 0 && (
             <p className="text-xs text-[#4ADE80]">
-              {sets.map((s) => `Panoplie ${s.set.shortName} : ${s.equippedCount} pièces`).join(' · ')}
+              {sets.map((s) => `${s.set.theme ? 'Ensemble' : 'Panoplie'} ${s.set.shortName} : ${s.equippedCount} pièces`).join(' · ')}
             </p>
           )}
         </div>
@@ -443,7 +436,7 @@ export const EquipmentTab: React.FC<{
 
           {bag === 'gear' && (
             <>
-              <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+              <div className="flex flex-wrap gap-1.5">
                 <Chip active={slot === 'all'} onClick={() => setSlot('all')}>
                   Tout
                 </Chip>
@@ -454,15 +447,16 @@ export const EquipmentTab: React.FC<{
                 ))}
               </div>
               {bagGear.length === 0 ? (
-                <p className="text-sm text-[#6B5A48] py-6">Rien pour cet emplacement. La Boutique et les coffres en donnent.</p>
+                <p className="text-sm text-[#958169] py-6">Rien pour cet emplacement. La Boutique et les coffres en donnent.</p>
               ) : (
                 <TileGrid min={88}>
                   {bagGear.map((g) => (
                     <ItemTile
                       key={g.id}
-                      icon={<GearIconSvg slot={g.slot} gearId={g.id} size={40} />}
+                      icon={<GearIconSvg slot={g.slot} gearId={g.id} size={TILE_ICON} />}
                       rarity={g.rarity}
                       name={g.name}
+                      tag={mainPropertyTag(g.props)}
                       selected={sel?.kind === 'gear' && sel.id === g.id}
                       state={equipped[g.slot] === g.id ? 'equipped' : 'owned'}
                       corner={(gUp[g.id] ?? 0) > 0 ? <span className="text-[10px] font-bold text-[#E8B54A]">+{gUp[g.id]}</span> : undefined}
@@ -479,9 +473,10 @@ export const EquipmentTab: React.FC<{
               {bagWeapons.map((w) => (
                 <ItemTile
                   key={w}
-                  icon={<WeaponIconSvg weaponId={w} size={40} />}
+                  icon={<WeaponIconSvg weaponId={w} size={TILE_ICON} />}
                   rarity={WEAPONS[w].rarity}
                   name={WEAPONS[w].name}
+                  tag={mainPropertyTag(WEAPONS[w].props)}
                   selected={sel?.kind === 'weapon' && sel.id === w}
                   state={inHand === w ? 'equipped' : 'owned'}
                   corner={(wUp[w] ?? 0) > 0 ? <span className="text-[10px] font-bold text-[#E8B54A]">+{wUp[w]}</span> : undefined}
@@ -506,7 +501,7 @@ export const EquipmentTab: React.FC<{
                       selected={sel?.kind === 'spell' && sel.id === id}
                       state="owned"
                       corner={on ? <Check className="w-4 h-4 text-[#4ADE80]" /> : undefined}
-                      footer={on ? <span className="text-[#4ADE80]">Emporté</span> : <span className="text-[#6B5A48]">Au camp</span>}
+                      footer={on ? <span className="text-[#4ADE80]">Emporté</span> : <span className="text-[#958169]">Au camp</span>}
                       onClick={() => {
                         soundEngine.playClick();
                         setSel({ kind: 'spell', id });
@@ -613,14 +608,4 @@ const Head: React.FC<{ icon: React.ReactNode; name: string; rarity: GearDef['rar
       </p>
     </div>
   </div>
-);
-
-const Chips: React.FC<{ lines: string[] }> = ({ lines }) => (
-  <ul className="flex flex-wrap gap-1.5">
-    {lines.map((l) => (
-      <li key={l} className="px-2 h-7 rounded-md bg-[#2A1F18] text-xs font-semibold text-[#E6D5BE] inline-flex items-center">
-        {l}
-      </li>
-    ))}
-  </ul>
 );

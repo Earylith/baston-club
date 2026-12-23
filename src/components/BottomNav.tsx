@@ -22,6 +22,7 @@ import { computePowerRating, getBruteCombatClass, MAX_LEVEL } from '../game/bala
 import { getXpForNextLevel } from '../game/bruteGenerator';
 import { BrutePortraitSvg } from './BrutePortraitSvg';
 import { FureurBadge } from './FureurBadge';
+import { Logo } from './Logo';
 
 type NavTarget = 'cell' | 'forge' | 'shop' | 'arena' | 'ladder' | 'dojo' | 'history' | 'admin';
 
@@ -31,6 +32,8 @@ interface BottomNavProps {
   muted: boolean;
   musicMuted: boolean;
   chestReady?: boolean;
+  /** niveaux gagnés et pas encore pris */
+  pendingLevels?: number;
   isAdmin?: boolean;
   onNavigate: (screen: NavTarget) => void;
   onToggleMute: () => void;
@@ -43,6 +46,8 @@ interface NavTab {
   hint?: string;
   Icon: React.ComponentType<{ className?: string }>;
   dot?: boolean;
+  /** nombre affiché sur l'onglet, à la place du point */
+  count?: number;
 }
 
 /**
@@ -57,6 +62,7 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   muted,
   musicMuted,
   chestReady = false,
+  pendingLevels = 0,
   isAdmin = false,
   onNavigate,
   onToggleMute,
@@ -94,13 +100,13 @@ export const BottomNav: React.FC<BottomNavProps> = ({
   };
 
   const mainTabs: NavTab[] = [
-    { id: 'cell', label: 'Cellule', Icon: Shield, dot: chestReady },
+    { id: 'cell', label: 'Cellule', Icon: Shield, dot: chestReady, count: pendingLevels },
     { id: 'forge', label: 'Atelier', Icon: Hammer },
     { id: 'arena', label: 'Arène', Icon: Swords },
     { id: 'shop', label: 'Boutique', Icon: ShoppingBag },
   ];
   const extraTabs: NavTab[] = [
-    { id: 'ladder', label: 'Ladder', hint: 'Classement ELO Top 50', Icon: Trophy },
+    { id: 'ladder', label: 'Classement', hint: 'Les 50 meilleurs joueurs', Icon: Trophy },
     { id: 'dojo', label: 'Dojo', hint: 'Maître, Padawans & parrainage', Icon: Users },
     { id: 'history', label: 'Journal', hint: 'Vos derniers combats', Icon: ScrollText },
     ...(isAdmin
@@ -135,11 +141,18 @@ export const BottomNav: React.FC<BottomNavProps> = ({
         {active && <span aria-hidden className="absolute top-0 left-1/2 -translate-x-1/2 h-[3px] w-8 rounded-b bg-[#E2553A]" />}
         <span className="relative">
           <tab.Icon className={`w-5 h-5 ${active ? 'text-[#E2553A]' : ''}`} />
-          {tab.dot && !active && (
-            <span className="absolute -top-1 -right-1.5 w-2.5 h-2.5 rounded-full bg-[#FACC15] ring-2 ring-[#201611]" />
+          {tab.count ? (
+            <span className="absolute -top-2 -right-3 min-w-[17px] h-[17px] rounded-full bg-[#FACC15] px-1 font-mono-num text-[10px] font-extrabold leading-[17px] text-[#1E130D] ring-2 ring-[#201611]">
+              {tab.count}
+            </span>
+          ) : (
+            tab.dot && !active && (
+              <span className="absolute -top-1 -right-1.5 w-2.5 h-2.5 rounded-full bg-[#FACC15] ring-2 ring-[#201611]" />
+            )
           )}
         </span>
         <span className={labelLook}>{tab.label}</span>
+        {tab.count ? <span className="sr-only">(niveaux à prendre)</span> : null}
         {tab.dot && !active && <span className="sr-only">(coffre prêt)</span>}
       </button>
     );
@@ -274,6 +287,7 @@ export const SideNav: React.FC<SideNavProps> = ({
   muted,
   musicMuted,
   chestReady = false,
+  pendingLevels = 0,
   isAdmin = false,
   onNavigate,
   onToggleMute,
@@ -285,10 +299,10 @@ export const SideNav: React.FC<SideNavProps> = ({
   const pct = isMax ? 100 : Math.max(0, Math.min(100, (player.xp / Math.max(1, need)) * 100));
   const power = computePowerRating(player);
   const tabs: NavTab[] = [
-    { id: 'cell', label: 'Cellule', Icon: Shield, dot: chestReady },
+    { id: 'cell', label: 'Cellule', Icon: Shield, dot: chestReady, count: pendingLevels },
     { id: 'forge', label: 'Atelier', Icon: Hammer },
     { id: 'arena', label: 'Arène', Icon: Swords },
-    { id: 'ladder', label: 'Ladder', Icon: Trophy },
+    { id: 'ladder', label: 'Classement', Icon: Trophy },
     { id: 'dojo', label: 'Dojo', Icon: Users },
     { id: 'shop', label: 'Boutique', Icon: ShoppingBag },
     { id: 'history', label: 'Journal', Icon: ScrollText },
@@ -300,7 +314,7 @@ export const SideNav: React.FC<SideNavProps> = ({
     onNavigate(id);
   };
   const musicOff = musicMuted || muted;
-  const toggleRow = 'w-full h-10 rounded-lg px-3 flex items-center justify-between text-sm text-[#C9B59C] hover:bg-[#211813] hover:text-[#F3E9D8] transition-colors cursor-pointer';
+  const toggle = 'h-10 rounded-lg flex items-center justify-center gap-2 bg-[#1E1611] text-xs font-semibold hover:bg-[#2A1F18] transition-colors cursor-pointer [@media(max-height:760px)]:h-9';
 
   return (
     <nav
@@ -308,26 +322,25 @@ export const SideNav: React.FC<SideNavProps> = ({
       data-testid="side-nav"
       className="fixed inset-y-0 left-0 z-40 w-60 bg-[#140F0B] border-r border-[#2A1F18] flex flex-col"
     >
-      <div className="px-5 pt-5 pb-4">
-        <p className="font-display text-[16px] font-extrabold tracking-tight text-[#F3E9D8]">Baston Club</p>
-        <p className="text-[11px] font-semibold text-[#9A8670]">L’Arène de Fer</p>
+      <div className="px-5 pt-5 pb-4 [@media(max-height:760px)]:pt-3 [@media(max-height:760px)]:pb-2.5">
+        <Logo className="h-auto w-[136px] [@media(max-height:760px)]:w-[106px]" />
       </div>
 
       <button
         type="button"
         onClick={() => go('cell')}
-        className="mx-3 mb-4 rounded-xl bg-[#1E1611] border border-[#2C211A] p-3 text-left hover:border-[#3D2E24] transition-colors cursor-pointer"
+        className="shrink-0 mx-3 mb-4 rounded-xl bg-[#1E1611] border border-[#2C211A] p-3 text-left hover:border-[#3D2E24] transition-colors cursor-pointer [@media(max-height:760px)]:mb-2 [@media(max-height:760px)]:p-2.5"
       >
         <div className="flex items-center gap-3">
           <BrutePortraitSvg appearance={player.appearance} equippedGear={player.equippedGear} size={44} className="shrink-0" />
           <div className="min-w-0">
-            <p className="font-display text-sm font-bold text-[#F3E9D8] truncate">{player.name}</p>
-            <p className="text-xs text-[#9A8670] truncate">
-              <span style={{ color: cls.auraColor }}>{cls.name}</span> · niv. {player.level}
+            <p className="font-display text-sm font-bold text-[#F3E9D8] break-words leading-snug">{player.name}</p>
+            <p className="text-xs text-[#9A8670] break-words leading-snug">
+              <span style={{ color: cls.auraColor }}>{cls.name}</span> · niveau {player.level}
             </p>
           </div>
         </div>
-        <div className="mt-3 h-1.5 rounded-full bg-[#2C211A] overflow-hidden">
+        <div className="mt-3 h-1.5 rounded-full bg-[#2C211A] overflow-hidden [@media(max-height:760px)]:mt-2">
           <div className="h-full rounded-full bg-[#E8B54A]" style={{ width: `${pct}%` }} />
         </div>
         <div className="mt-1.5 flex items-center justify-between text-[11px] text-[#9A8670] font-mono-num">
@@ -345,7 +358,7 @@ export const SideNav: React.FC<SideNavProps> = ({
         )}
       </button>
 
-      <div className="px-3 space-y-0.5 flex-1">
+      <div className="px-3 space-y-0.5 flex-1 min-h-0 overflow-y-auto">
         {tabs.map((tab) => {
           const active =
             tab.id === 'ladder'
@@ -359,32 +372,38 @@ export const SideNav: React.FC<SideNavProps> = ({
               type="button"
               aria-current={active ? 'page' : undefined}
               onClick={() => go(tab.id)}
-              className={`relative w-full h-11 rounded-lg px-3 flex items-center gap-3 text-sm font-semibold transition-colors cursor-pointer ${
+              className={`relative w-full h-11 rounded-lg px-3 flex items-center gap-3 text-sm font-semibold transition-colors cursor-pointer [@media(max-height:760px)]:h-9 ${
                 active ? 'bg-[#241B15] text-[#F3E9D8]' : 'text-[#B5A089] hover:bg-[#1C1511] hover:text-[#F3E9D8]'
               }`}
             >
               {active && <span aria-hidden className="absolute left-0 top-2.5 bottom-2.5 w-[3px] rounded-r bg-[#E2553A]" />}
               <tab.Icon className={`w-[18px] h-[18px] ${active ? 'text-[#E2553A]' : ''}`} />
               <span>{tab.label}</span>
-              {tab.dot && !active && (
-                <span className="ml-auto text-[10px] font-bold uppercase tracking-wide text-[#E8B54A]">Coffre prêt</span>
+              {tab.count ? (
+                <span className="ml-auto rounded-full bg-[#E8B54A] px-2 py-0.5 text-[11px] font-bold leading-none text-[#1B120C]">
+                  {tab.count} niveau{tab.count > 1 ? 'x' : ''}
+                </span>
+              ) : (
+                tab.dot && !active && (
+                  <span className="ml-auto text-[11px] font-bold text-[#E8B54A]">Coffre prêt</span>
+                )
               )}
             </button>
           );
         })}
       </div>
 
-      <div className="px-3 pb-4 pt-3 space-y-1 border-t border-[#2A1F18]">
+      <div className="shrink-0 px-3 pb-4 pt-3 space-y-1.5 border-t border-[#2A1F18] [@media(max-height:760px)]:pb-2.5 [@media(max-height:760px)]:pt-2">
         {hasPermanentAccount(authUser) ? (
           <button
             type="button"
             onClick={onOpenAuth}
-            className="mb-1 w-full flex items-center justify-between gap-2 rounded-lg bg-[#1E1611] hover:bg-[#2A1F18] border border-[#15803D]/50 px-2.5 py-2 cursor-pointer transition-colors"
+            className="w-full flex items-center justify-between gap-2 rounded-lg bg-[#1E1611] hover:bg-[#2A1F18] border border-[#15803D]/50 px-2.5 py-2 cursor-pointer transition-colors"
             title="Voir mon compte et ma sauvegarde cloud"
           >
             <span className="inline-flex items-center gap-2 min-w-0 text-xs font-semibold text-[#4ADE80]">
               <UserCheck className="w-4 h-4 shrink-0" />
-              <span className="truncate">{authUser?.displayName || 'Mon compte'}</span>
+              <span className="break-words leading-snug">{authUser?.displayName || 'Mon compte'}</span>
             </span>
             <span className="text-[10px] font-bold text-[#9A8670] shrink-0">Compte</span>
           </button>
@@ -394,50 +413,51 @@ export const SideNav: React.FC<SideNavProps> = ({
               type="button"
               data-testid="sidenav-auth-btn"
               onClick={onOpenAuth}
-              className="mb-1 w-full rounded-lg bg-[#2A1D14] hover:bg-[#38271B] border border-[#E8B54A]/50 px-3 py-2 text-left transition-colors cursor-pointer"
+              className="w-full rounded-lg bg-[#2A1D14] hover:bg-[#38271B] border border-[#E8B54A]/50 px-3 py-2 text-left transition-colors cursor-pointer"
             >
               <span className="flex items-center gap-2 text-xs font-bold text-[#FEF08A]">
                 <LogIn className="w-3.5 h-3.5 shrink-0" />
                 Connexion / Compte
               </span>
               <span className="block text-[10px] text-[#A8957D] mt-0.5">
-                Invité (jusqu’au Niv. {GUEST_MAX_LEVEL})
+                Invité (jusqu’au niveau {GUEST_MAX_LEVEL})
               </span>
             </button>
           )
         )}
-        <button
-          type="button"
-          role="switch"
-          aria-checked={!musicMuted}
-          onClick={() => {
-            soundEngine.unlock();
-            onToggleMusic();
-          }}
-          className={toggleRow}
-        >
-          <span className="flex items-center gap-3">
-            <Music className={`w-4 h-4 ${musicOff ? 'text-[#6B5A48]' : 'text-[#E8B54A]'}`} />
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!musicMuted}
+            title={musicMuted ? 'Musique coupée' : 'Musique activée'}
+            onClick={() => {
+              soundEngine.unlock();
+              onToggleMusic();
+            }}
+            className={`${toggle} ${musicOff ? 'text-[#958169]' : 'text-[#F3E9D8]'}`}
+          >
+            <span className="relative inline-flex">
+              <Music className={`w-4 h-4 ${musicOff ? '' : 'text-[#E8B54A]'}`} />
+              {musicOff && <span aria-hidden className="absolute left-1/2 top-1/2 h-[2px] w-5 -translate-x-1/2 -translate-y-1/2 -rotate-45 rounded-full bg-[#F87171]" />}
+            </span>
             Musique
-          </span>
-          <span className="text-xs text-[#9A8670]">{musicMuted ? 'Coupée' : 'Activée'}</span>
-        </button>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={!muted}
-          onClick={() => {
-            soundEngine.unlock();
-            onToggleMute();
-          }}
-          className={toggleRow}
-        >
-          <span className="flex items-center gap-3">
-            {muted ? <VolumeX className="w-4 h-4 text-[#F87171]" /> : <Volume2 className="w-4 h-4" />}
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={!muted}
+            title={muted ? 'Son coupé' : 'Son activé'}
+            onClick={() => {
+              soundEngine.unlock();
+              onToggleMute();
+            }}
+            className={`${toggle} ${muted ? 'text-[#958169]' : 'text-[#F3E9D8]'}`}
+          >
+            {muted ? <VolumeX className="w-4 h-4 text-[#F87171]" /> : <Volume2 className="w-4 h-4 text-[#E8B54A]" />}
             Son
-          </span>
-          <span className="text-xs text-[#9A8670]">{muted ? 'Coupé' : 'Activé'}</span>
-        </button>
+          </button>
+        </div>
       </div>
     </nav>
   );

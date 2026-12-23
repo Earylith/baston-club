@@ -1,14 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  ArrowUp,
   BookOpen,
   Check,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Clock,
   Crown,
   Flame,
   Gift,
   Hammer,
+  PawPrint,
   Plus,
   Share2,
   Shield,
@@ -38,7 +41,7 @@ import {
   MAX_LEVEL,
   RARITY_META,
 } from '../game/balance';
-import { slotLabel } from '../game/describe';
+import { describeRecord, slotLabel } from '../game/describe';
 import {
   computeEffectiveStats,
   getLeagueForLevel,
@@ -85,10 +88,12 @@ import { FUREUR_CONFIG } from '../game/fureur';
 import { BrutePortraitSvg, GearIconSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { FullCombatStatsPanel } from './FullCombatStatsPanel';
 import { FureurBadge } from './FureurBadge';
-import { GameGuideModal } from './GameGuideModal';
+import { GameGuideModal, GuideTab } from './GameGuideModal';
+import { PetKennel, PetLevelTrack } from './PetKennel';
 import { computeFullCombatStats } from '../game/combatStats';
 import { buildChallengeUrl, checkPseudoAvailability, DEFAULT_ELO, formatPseudo, formatPseudoLive, getLadderTier, publishBruteSnapshot } from '../game/pvpService';
 import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
+import { getMaxPetLevelForBrute, getPetLevel, getPetStage, getPetUpgradeCost, MAX_PET_LEVEL, PET_STAGE_LABELS } from '../game/pets';
 import { screenDpr } from '../game/renderQuality';
 import { Btn, Panel, PanelTitle } from './kit';
 
@@ -114,6 +119,8 @@ interface FighterCellProps {
   onOpenLadder?: () => void;
   onQuickFight: () => void;
   onOpenLevelUp?: () => void;
+  /** niveaux gagnés et pas encore pris : on peut tous les rattraper d'ici */
+  pendingLevels?: number;
 }
 
 type CellInfoTab = 'stats' | 'stuff' | 'spells' | 'pets';
@@ -125,9 +132,9 @@ type QuestFilter = 'all' | 'class' | 'general';
 
 const CELL_INFO_TABS: { id: CellInfoTab; label: string }[] = [
   { id: 'stats', label: 'Stats' },
-  { id: 'stuff', label: 'Stuff' },
+  { id: 'stuff', label: 'Équipement' },
   { id: 'spells', label: 'Sorts' },
-  { id: 'pets', label: 'Compagnons' },
+  { id: 'pets', label: 'Familiers' },
 ];
 
 export const FighterCell: React.FC<FighterCellProps> = ({
@@ -152,6 +159,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   onOpenLadder,
   onQuickFight,
   onOpenLevelUp,
+  pendingLevels = 0,
 }) => {
   const [previewWeaponIdx, setPreviewWeaponIdx] = useState(0);
   const [infoTab, setInfoTab] = useState<CellInfoTab>('stats');
@@ -162,6 +170,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   const [createNameError, setCreateNameError] = useState<string | null>(null);
   const [creatingChar, setCreatingChar] = useState(false);
   const [selectedStatKey, setSelectedStatKey] = useState<string | null>(null);
+  const [showPets, setShowPets] = useState(false);
   const [showFullStats, setShowFullStats] = useState(false);
   const [newClassId, setNewClassId] = useState<BuildClassId>('arcaniste');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
@@ -270,6 +279,8 @@ export const FighterCell: React.FC<FighterCellProps> = ({
     ro.observe(canvas);
     handleResize();
 
+    let petPose: PetPose | null = null;
+    let petShown = '';
     const loop = (now: number) => {
       if (now - lastDraw < 33) {
         rafId = requestAnimationFrame(loop);
@@ -335,21 +346,21 @@ export const FighterCell: React.FC<FighterCellProps> = ({
           ? orderedWeapons[weaponIdxRef.current % orderedWeapons.length]
           : null;
 
-      const stageScale = Math.min(w / 340, h / 255) * 1.04;
+      // grand écran : le personnage prend plus de place, son arme et son familier tiennent encore dans la scène
+      const stageScale = Math.min(w / 275, h / 255) * 1.04;
 
       if (activeBrute.pets.length > 0) {
-        const petPose: PetPose = {
-          x: w * 0.5 - 88 * stageScale,
-          y: Math.abs(Math.sin(t * 2.4)) * 5,
-          facing: 1,
-          scaleX: 1,
-          scaleY: 1,
-          runCycle: t * 3.2,
-          biteOpen: flexP * 0.8,
-          hitFlash: 0,
-          koAlpha: 1,
-        };
-        drawPet(ctx, activeBrute.pets[0], petPose, groundY + 2, stageScale * 0.82);
+        const petId = activeBrute.pets[0];
+        // la même pose d'une image à l'autre : c'est elle qui porte la respiration et les gestes de l'animal
+        if (!petPose || petShown !== petId) {
+          petShown = petId;
+          petPose = { x: 0, y: 0, facing: 1, scaleX: 1, scaleY: 1, runCycle: 0, biteOpen: 0, hitFlash: 0, koAlpha: 1, t };
+        }
+        petPose.x = w * 0.5 - 84 * stageScale;
+        petPose.t = t;
+        petPose.stage = getPetStage(getPetLevel(activeBrute, petId));
+        petPose.howl = flexP > 0.05;
+        drawPet(ctx, petId, petPose, groundY + 2, stageScale * 0.66);
       }
 
       const pose: FighterPose = {
@@ -422,6 +433,16 @@ export const FighterCell: React.FC<FighterCellProps> = ({
     document.getElementById(`cell-tab-${ids[next]}`)?.focus();
   };
 
+  const activePet = brute.pets[0];
+  const petLevel = activePet ? getPetLevel(brute, activePet) : 1;
+  const petCap = getMaxPetLevelForBrute(brute.level);
+  const petCost = getPetUpgradeCost(petLevel);
+  const petReady = !!activePet && petLevel < petCap && brute.gold >= petCost.gold && (brute.shards ?? 0) >= petCost.shards;
+  const openPets = () => {
+    soundEngine.playClick();
+    setShowPets(true);
+  };
+
   const handleConfirmCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     if (creatingChar) return;
@@ -478,7 +499,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   const resetMins = Math.floor((msUntilTomorrow % 3_600_000) / 60_000);
   const resetCountdown = `${resetHours}h ${String(resetMins).padStart(2, '0')}m`;
   const [rosterOpen, setRosterOpen] = useState(false);
-  const [guideTab, setGuideTab] = useState<'classes' | 'stats' | null>(null);
+  const [guideTab, setGuideTab] = useState<GuideTab | null>(null);
   const [copiedChallenge, setCopiedChallenge] = useState(false);
   const [challengeToast, setChallengeToast] = useState<string | null>(null);
   const [claimedQuestToast, setClaimedQuestToast] = useState<{
@@ -537,11 +558,11 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             onClick={() => setChallengeToast(null)}
             className="text-[#A8957D] hover:text-[#FAF1E2] font-bold cursor-pointer shrink-0"
           >
-            ✕
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       )}
-      <header className="flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
+      <header className="relative flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
         <div className="min-w-0 flex-1 basis-[170px]">
           <div className="flex flex-wrap items-center gap-2">
             <h1 className="font-display text-xl lg:text-2xl font-extrabold tracking-tight text-[#F3E9D8] leading-tight">{brute.name}</h1>
@@ -556,7 +577,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                     soundEngine.playClick();
                     onOpenLadder();
                   }}
-                  title="Ouvrir le classement Ladder Top 50"
+                  title="Ouvrir le classement des 50 premiers"
                   className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-extrabold transition-colors hover:brightness-110 cursor-pointer"
                   style={{
                     borderColor: `${tier.color}66`,
@@ -566,7 +587,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                 >
                   <Trophy className="w-3 h-3 shrink-0" />
                   <span>{tier.label} · {elo} ELO</span>
-                  <span className="text-[#FAF1E2]/70">→ Ladder</span>
+                  <ChevronRight className="h-3 w-3 shrink-0 text-[#FAF1E2]/70" aria-hidden="true" />
                 </button>
               );
             })()}
@@ -605,7 +626,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             <span className="hidden md:inline">Guide</span>
           </button>
 
-          <div className="relative" data-testid="roster-bar">
+          <div className="sm:relative" data-testid="roster-bar">
           <button
             type="button"
             aria-expanded={rosterOpen}
@@ -624,12 +645,12 @@ export const FighterCell: React.FC<FighterCellProps> = ({
               ))}
             </span>
             <span className="text-sm font-semibold text-[#F3E9D8]">Mes brutes</span>
-            <span className="text-xs text-[#6B5A48] font-mono-num">
+            <span className="text-xs text-[#958169] font-mono-num">
               {roster.length}/{getUnlockedRosterSlots(roster)}
             </span>
           </button>
           {rosterOpen && (
-            <div className="absolute right-0 top-12 z-40 w-72 rounded-xl bg-[#211813] border border-[#33261D] shadow-xl shadow-black/50 p-1.5">
+            <div className="absolute inset-x-0 top-full z-40 mt-1.5 rounded-xl sm:inset-x-auto sm:right-0 sm:top-12 sm:mt-0 sm:w-72 bg-[#211813] border border-[#33261D] shadow-xl shadow-black/50 p-1.5">
               {roster.map((slot) => {
                 const isActive = slot.id === activeCharacterId;
                 const sc = getBruteCombatClass(slot.brute);
@@ -648,8 +669,8 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                       <BrutePortraitSvg appearance={slot.brute.appearance} equippedGear={slot.brute.equippedGear} size={34} className="shrink-0" />
                       <span className="min-w-0">
                         <span className="block text-sm font-semibold text-[#F3E9D8] break-words leading-snug">{slot.brute.name}</span>
-                        <span className="block text-xs text-[#A8957D] truncate">
-                          <span style={{ color: sc.auraColor }}>{sc.name}</span> · niv. {slot.brute.level}
+                        <span className="block text-xs text-[#A8957D] break-words leading-snug">
+                          <span style={{ color: sc.auraColor }}>{sc.name}</span> · niveau {slot.brute.level}
                         </span>
                       </span>
                       {isActive && <Check className="w-4 h-4 text-[#E2553A] ml-auto shrink-0" />}
@@ -667,7 +688,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                           } else setConfirmDeleteId(slot.id);
                         }}
                         className={`mr-1.5 h-8 px-2 rounded-md text-xs font-semibold flex items-center gap-1 cursor-pointer ${
-                          confirmDeleteId === slot.id ? 'bg-[#B91C1C] text-white' : 'text-[#6B5A48] hover:text-[#F87171]'
+                          confirmDeleteId === slot.id ? 'bg-[#B91C1C] text-white' : 'text-[#958169] hover:text-[#F87171]'
                         }`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -699,8 +720,8 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                   data-testid="locked-third-slot"
                   className="mt-1 w-full rounded-lg border border-dashed border-[#3B2B1E] bg-[#18110D] px-2.5 py-2 text-center text-[11px] font-semibold text-[#9A8670]"
                 >
-                  🔒 3e personnage débloqué au <span className="text-[#E8B54A]">Niv. {THIRD_SLOT_UNLOCK_LEVEL}</span>{' '}
-                  <span className="font-mono-num">(max actuel : Niv. {Math.max(1, ...roster.map((s) => s.brute.level))})</span>
+                  3e personnage débloqué au <span className="text-[#E8B54A]">niveau {THIRD_SLOT_UNLOCK_LEVEL}</span>{' '}
+                  <span className="font-mono-num">(votre plus haut niveau : {Math.max(1, ...roster.map((s) => s.brute.level))})</span>
                 </div>
               ) : null}
             </div>
@@ -709,11 +730,11 @@ export const FighterCell: React.FC<FighterCellProps> = ({
         </div>
       </header>
 
-      {/* Bannière rapide Défi Quotidien prêt (immanquable dès l'ouverture sur mobile et PC) */}
+      {/* Rappel du coffre du jour sur téléphone ; sur ordinateur, sa carte est déjà à l'écran */}
       {dailyReady && (
         <div
           data-testid="daily-streak-hero-banner"
-          className="rounded-xl border border-[#FACC15]/75 bg-gradient-to-r from-[#2D1F0D] via-[#3A2610] to-[#261A10] px-3 py-2 flex flex-wrap items-center justify-between gap-2 shadow-lg shadow-[#FACC15]/10 shrink-0"
+          className="lg:hidden rounded-xl border border-[#E8B54A]/70 bg-[#2A1F12] px-3 py-2 flex flex-wrap items-center justify-between gap-2 shrink-0"
         >
           <div className="flex items-center gap-2.5 min-w-0">
             <span
@@ -751,12 +772,34 @@ export const FighterCell: React.FC<FighterCellProps> = ({
       <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[minmax(0,1.4fr)_minmax(340px,1fr)] gap-3 lg:gap-4">
         {/* La scène et l'action principale */}
         <section className="min-h-0 flex flex-col gap-3">
-          <div className="relative h-[230px] sm:h-[340px] lg:h-auto lg:flex-1 lg:min-h-[300px] rounded-xl overflow-hidden border border-[#33261D] bg-[#D9B684]">
+          <div className="relative h-[clamp(230px,34dvh,300px)] sm:h-[340px] lg:h-auto lg:flex-1 lg:min-h-[300px] rounded-xl overflow-hidden border border-[#33261D] bg-[#D9B684]">
             <canvas ref={canvasRef} onClick={triggerFlex} data-testid="cell-canvas" className="absolute inset-0 w-full h-full cursor-pointer" />
+            <button
+              type="button"
+              data-testid="cell-pet-chip"
+              onClick={openPets}
+              className="absolute left-3 top-3 min-h-[44px] min-w-[44px] justify-center rounded-lg bg-[#18120E]/85 hover:bg-[#241B15] border border-[#5A4535] p-1.5 sm:pl-2 sm:pr-3 inline-flex items-center gap-2 text-xs font-bold text-[#F3E9D8] cursor-pointer"
+            >
+              {activePet ? <PetIconSvg petId={activePet} size={30} stage={getPetStage(petLevel)} /> : <PawPrint className="w-4 h-4 text-[#E8B54A]" />}
+              {petReady && (
+                <span aria-hidden className="sm:hidden absolute -right-1.5 -top-1.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-[#18120E] bg-[#E8B54A] text-[#1E130D]">
+                  <ArrowUp className="h-3 w-3" strokeWidth={3.5} />
+                </span>
+              )}
+              {/* sur téléphone, l'image suffit : l'étiquette cacherait l'arme levée */}
+              <span className="sr-only sm:not-sr-only text-left leading-tight">
+                <span className="block">{activePet ? PETS[activePet].name : 'Aucun familier'}</span>
+                <span className="block text-[11px] font-semibold text-[#E8B54A]">
+                  {activePet ? (petReady ? 'Entraînement possible' : `Niveau ${petLevel}`) : 'En choisir un'}
+                </span>
+              </span>
+            </button>
             <div className="absolute left-3 right-3 bottom-3 rounded-lg bg-[#18120E]/80 px-3 py-2">
               <div className="flex items-center justify-between text-xs mb-1.5">
                 <span className="font-semibold text-[#F3E9D8]">{isMaxLevel ? 'Niveau maximum' : `Niveau ${brute.level}`}</span>
-                <span className="font-mono-num text-[#C9B59C]">{isMaxLevel ? '' : `${brute.xp} / ${xpNeeded} XP`}</span>
+                <span className="font-mono-num text-[#C9B59C]">
+                  {isMaxLevel ? '' : pendingLevels > 0 ? `+${pendingLevels} à prendre` : `${brute.xp} / ${xpNeeded} XP`}
+                </span>
               </div>
               <div className="h-1.5 rounded-full bg-[#120C09] overflow-hidden">
                 <div className="h-full rounded-full bg-[#E8B54A] transition-all duration-300" style={{ width: `${xpPct}%` }} />
@@ -765,16 +808,18 @@ export const FighterCell: React.FC<FighterCellProps> = ({
           </div>
 
           {canLevelUp && onOpenLevelUp && (
-            <Btn kind="gold" size="lg" block onClick={onOpenLevelUp} className="shrink-0">
+            <Btn kind="gold" size="lg" block onClick={onOpenLevelUp} className="shrink-0" data-testid="cell-levelup">
               <Sparkles className="w-5 h-5" />
-              Nouveau niveau : choisir une amélioration
+              {pendingLevels > 1
+                ? `${pendingLevels} niveaux à prendre : du ${brute.level + 1} au ${brute.level + pendingLevels}`
+                : 'Nouveau niveau : choisir une amélioration'}
             </Btn>
           )}
 
           {fureur && (
             <div className="flex items-center justify-between gap-2 shrink-0">
               <FureurBadge fureur={fureur} now={nowTick} />
-              <span className="text-[11px] text-[#A8957D]">10 combats / 4h · +3 au niveau</span>
+              <span className="text-xs text-[#A8957D]">+1 toutes les 24 min, +{FUREUR_CONFIG.levelUpBonus} par niveau</span>
             </div>
           )}
 
@@ -807,7 +852,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             testId="daily-streak-road"
             className={`p-4 shrink-0 border ${
               dailyReady
-                ? 'border-[#FACC15]/75 bg-gradient-to-b from-[#2B1F12] to-[#201711] shadow-lg shadow-[#FACC15]/10'
+                ? 'border-[#E8B54A]/70 bg-[#241B12]'
                 : 'border-[#3B2C20]'
             }`}
           >
@@ -819,7 +864,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                 </h2>
               </div>
               <span className="inline-flex items-center gap-1 rounded-full bg-[#18120E] border border-[#E8B54A]/45 px-2.5 py-0.5 text-[11px] font-mono-num font-extrabold text-[#FACC15]">
-                {dailyChest.streak > 0 ? `🔥 Série : ${dailyChest.streak} j` : 'Jour 1/7'}
+                {dailyChest.streak > 0 ? `Série : ${dailyChest.streak} jour${dailyChest.streak > 1 ? 's' : ''}` : 'Jour 1/7'}
               </span>
             </div>
 
@@ -858,7 +903,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                     }`}
                   >
                     <span className="font-mono-num text-[10px] font-extrabold leading-none text-[#E6D5BE]">
-                      J{plan.day}
+                      Jour {plan.day}
                     </span>
                     <span
                       className="w-6 h-6 rounded-lg flex items-center justify-center"
@@ -877,7 +922,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                       style={{ color: done ? '#86EFAC' : tier.glowHex }}
                     >
                       {plan.rarity === 'legendaire'
-                        ? 'Or ★'
+                        ? 'Or'
                         : plan.rarity === 'epique'
                         ? 'Violet'
                         : plan.rarity === 'rare'
@@ -887,8 +932,9 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                         : 'Fer'}
                     </span>
                     {plan.bonusFureur > 0 && !done && (
-                      <span className="font-mono-num text-[8.5px] font-extrabold leading-none text-[#FDBA74]">
-                        +{plan.bonusFureur}🔥
+                      <span className="inline-flex items-center gap-0.5 font-mono-num text-[10px] font-extrabold leading-none text-[#FDBA74]">
+                        +{plan.bonusFureur}
+                        <Flame className="h-2.5 w-2.5" aria-label="Fureur" />
                       </span>
                     )}
                   </button>
@@ -959,13 +1005,13 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             <PanelTitle
               right={
                 <span className="text-xs font-mono-num text-[#A8957D]">
-                  IP <span className="text-[#F3E9D8] font-semibold">{powerRating}</span> · {brute.wins} V / {brute.losses} D
+                  IP <span className="text-[#F3E9D8] font-semibold">{powerRating}</span> · {describeRecord(brute.wins, brute.losses)}
                 </span>
               }
             >
               Caractéristiques
             </PanelTitle>
-            <div className="mt-3 grid grid-cols-5 gap-1.5 sm:gap-2">
+            <div className="mt-3 grid grid-cols-[repeat(5,auto)] gap-1 sm:gap-1.5">
               {statList.map((s) => {
                 const picked = selectedStatKey === s.k;
                 return (
@@ -974,15 +1020,14 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                     type="button"
                     aria-pressed={picked}
                     onClick={() => setSelectedStatKey(picked ? null : s.k)}
-                    className={`rounded-lg px-1 sm:px-2 py-2 text-center transition-colors cursor-pointer border ${
+                    className={`rounded-lg px-1 py-2 text-center transition-colors cursor-pointer border ${
                       picked ? 'bg-[#2A1F18] border-[#E8B54A]/70' : 'bg-[#18120E] border-transparent hover:border-[#3D2E24]'
                     }`}
                   >
                     <p className="font-mono-num text-sm sm:text-base font-bold" style={{ color: s.c }}>
                       {s.v}
                     </p>
-                    <p className="text-[10px] sm:text-[11px] font-semibold text-[#A8957D] sm:hidden">{s.short}</p>
-                    <p className="hidden sm:block text-[11px] text-[#A8957D]">{s.label}</p>
+                    <p className="text-[11px] text-[#A8957D] whitespace-nowrap">{s.label}</p>
                   </button>
                 );
               })}
@@ -1016,7 +1061,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                   <div className="font-mono-num text-xs sm:text-sm font-extrabold" style={{ color: r.color }}>
                     {r.val}
                   </div>
-                  <div className="text-[10px] font-semibold text-[#9A8670] truncate">{r.label}</div>
+                  <div className="text-[11px] font-semibold text-[#9A8670]">{r.label}</div>
                 </button>
               ))}
             </div>
@@ -1032,7 +1077,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
               className="mt-2 w-full min-h-[34px] rounded-lg border border-[#3A2B20] bg-[#18120E] hover:border-[#E8B54A]/65 px-3 py-1.5 text-xs font-bold text-[#E6D5BE] hover:text-[#FEF08A] flex items-center justify-between gap-2 transition-colors cursor-pointer"
             >
               <span>
-                {showFullStats ? 'Masquer les statistiques complètes' : 'Voir toutes les statistiques (stuff, bonus, taux…)'}
+                {showFullStats ? 'Masquer les statistiques complètes' : 'Voir toutes les statistiques'}
               </span>
               {showFullStats ? (
                 <ChevronUp className="w-4 h-4 text-[#E8B54A] shrink-0" />
@@ -1046,52 +1091,6 @@ export const FighterCell: React.FC<FighterCellProps> = ({
                 <FullCombatStatsPanel brute={brute} compact />
               </div>
             )}
-            {brute.pets.length > 0 && (
-              <div className="mt-3 pt-3 border-t border-[#33261D]" data-testid="active-pet-selector">
-                <div className="flex items-center justify-between gap-2 mb-1.5">
-                  <p className="text-xs font-semibold text-[#A8957D]">
-                    Compagnon actif en duel
-                  </p>
-                  {brute.pets.length > 1 && (
-                    <span className="text-[11px] text-[#6B5A48]">Toucher pour changer</span>
-                  )}
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {brute.pets.map((petId, idx) => {
-                    const pet = PETS[petId];
-                    if (!pet) return null;
-                    const active = idx === 0;
-                    return (
-                      <button
-                        key={petId}
-                        type="button"
-                        data-testid={`select-pet-${petId}`}
-                        aria-pressed={active}
-                        onClick={() => {
-                          if (active) return;
-                          soundEngine.playClick();
-                          const reordered = [petId, ...brute.pets.filter((p) => p !== petId)];
-                          onUpdateBrute({ ...brute, pets: reordered });
-                        }}
-                        className={`min-h-[40px] inline-flex items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                          active
-                            ? 'bg-[#2A1F18] border-[#E8B54A] text-[#F3E9D8]'
-                            : 'bg-[#18120E] border-[#33261D] text-[#A8957D] hover:border-[#5A4535] hover:text-[#F3E9D8]'
-                        }`}
-                      >
-                        <PetIconSvg petId={petId} size={22} />
-                        <span>{pet.name}</span>
-                        {active && (
-                          <span className="rounded bg-[#E8B54A]/20 px-1.5 py-0.5 text-[10px] font-bold text-[#E8B54A]">
-                            Actif
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
             <button
               type="button"
               onClick={() => {
@@ -1101,10 +1100,49 @@ export const FighterCell: React.FC<FighterCellProps> = ({
               className="mt-3 w-full text-left rounded-lg hover:bg-[#2A1F18] -mx-1 px-1 py-1 cursor-pointer"
             >
               <p className="text-sm font-semibold text-[#F3E9D8]">
-                {combatClass.passiveName} <span className="text-[#6B5A48] font-normal">· passif de classe · Voir le guide</span>
+                {combatClass.passiveName} <span className="text-[#958169] font-normal">· passif de classe · Voir le guide</span>
               </p>
-              <p className="text-xs text-[#A8957D] leading-snug line-clamp-2">{combatClass.passiveDesc}</p>
+              <p className="text-xs text-[#A8957D] leading-snug">{combatClass.passiveDesc}</p>
             </button>
+          </Panel>
+
+          <Panel className="p-4 shrink-0" testId="cell-pet">
+            <PanelTitle>Familier</PanelTitle>
+            {activePet ? (
+              <>
+                <button
+                  type="button"
+                  data-testid="cell-pet-open"
+                  onClick={openPets}
+                  className="mt-3 w-full flex items-center gap-3 text-left rounded-lg cursor-pointer group"
+                >
+                  <PetIconSvg petId={activePet} size={60} stage={getPetStage(petLevel)} />
+                  <span className="min-w-0 flex-1 space-y-1">
+                    <span className="block text-sm font-bold text-[#F3E9D8] leading-tight">{PETS[activePet].name}</span>
+                    <span className="block text-xs text-[#A8957D] leading-tight">
+                      Niveau {petLevel} sur {MAX_PET_LEVEL} · {PET_STAGE_LABELS[getPetStage(petLevel)]}
+                    </span>
+                    <span className="block pt-0.5">
+                      <PetLevelTrack level={petLevel} cap={petCap} compact />
+                    </span>
+                  </span>
+                </button>
+                <Btn kind={petReady ? 'gold' : 'ghost'} block onClick={openPets} data-testid="cell-pet-train" className="mt-3">
+                  <PawPrint className="w-4 h-4" />
+                  {petReady ? `Entraîner au niveau ${petLevel + 1}` : 'Voir mes familiers'}
+                </Btn>
+              </>
+            ) : (
+              <>
+                <p className="mt-2 text-sm text-[#C9B59C] leading-snug">
+                  Un familier attaque avec vous et prend des coups à votre place. Vous n’en avez pas encore.
+                </p>
+                <Btn kind="gold" block onClick={openPets} data-testid="cell-pet-train" className="mt-3">
+                  <PawPrint className="w-4 h-4" />
+                  Choisir un familier
+                </Btn>
+              </>
+            )}
           </Panel>
 
           <Panel className="p-4 shrink-0">
@@ -1154,7 +1192,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
               <div className="flex items-baseline justify-between gap-2 text-[11px]">
                 <span className={chestPity.nextIsGuaranteed ? 'font-bold text-[#FACC15]' : 'text-[#A8957D]'}>
                   {chestPity.nextIsGuaranteed
-                    ? '✦ Prochain coffre : amélioration garantie !'
+                    ? 'Prochain coffre : amélioration garantie'
                     : 'Jauge de Chance (amélioration garantie)'}
                 </span>
                 <span className="font-mono-num font-bold text-[#E8B54A]">
@@ -1183,7 +1221,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             >
               Défis
             </PanelTitle>
-            <p className="mt-1 text-xs text-[#6B5A48]">
+            <p className="mt-1 text-xs text-[#958169]">
               {nextLeague ? `Prochaine ligue : ${nextLeague.name}, niveau ${nextLeague.minLevel}` : 'Ligue maximale atteinte'}
             </p>
             {claimedQuestToast && (
@@ -1475,7 +1513,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
               </div>
             </div>
 
-            <div className="shrink-0 flex items-center justify-end gap-2 px-4 sm:px-5 py-3 bg-[#EBD9BA] border-t-2 border-[#2A1C14]/20">
+            <div className="shrink-0 flex items-center justify-end gap-2 px-4 sm:px-5 py-3 bg-[#1A130F] border-t border-[#33261D]">
               <button
                 type="button"
                 onClick={() => setShowCreateModal(false)}
@@ -1495,10 +1533,13 @@ export const FighterCell: React.FC<FighterCellProps> = ({
         </div>
       )}
 
+      {showPets && <PetKennel variant="sheet" brute={brute} onUpdateBrute={onUpdateBrute} onClose={() => setShowPets(false)} />}
+
       {guideTab && (
         <GameGuideModal
           initialTab={guideTab}
           highlightClassId={combatClass.id}
+          level={brute.level}
           onClose={() => setGuideTab(null)}
         />
       )}
@@ -1518,7 +1559,7 @@ const StatMeter: React.FC<{ label: string; value: number; max: number; color: st
   return (
     <div className={wide ? 'col-span-2' : undefined} title={hint}>
       <div className="flex items-baseline justify-between mb-1 gap-2">
-        <span className="text-xs font-semibold text-[#4A3525] truncate">{label}</span>
+        <span className="text-xs font-semibold text-[#4A3525] break-words leading-snug">{label}</span>
         <span className="font-mono-num text-sm font-bold text-[#1E130D]">{value}</span>
       </div>
       <div className="h-1.5 w-full rounded-full bg-[#DFC9A1] overflow-hidden">

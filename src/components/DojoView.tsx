@@ -218,7 +218,7 @@ export const DojoView: React.FC<DojoViewProps> = ({
         >
           <div className="space-y-0.5 min-w-0 flex-1 basis-[220px]">
             <p className="font-display text-sm sm:text-base font-extrabold text-[#FEF08A]">
-              🥋 Invitation de Maître {pendingSponsor.name} (Niv. {pendingSponsor.level}) !
+              Invitation de Maître {pendingSponsor.name} (niveau {pendingSponsor.level}) !
             </p>
             <p className="text-xs text-[#E6D5BE]">
               Rejoignez son Dojo pour recevoir immédiatement <strong>+{PADAWAN_WELCOME_BONUS.gold} Or, +{PADAWAN_WELCOME_BONUS.fureur} Fureur et 1 Coffre Rare</strong> !
@@ -283,7 +283,7 @@ export const DojoView: React.FC<DojoViewProps> = ({
 
           {/* Barre de lien copiable */}
           <div className="flex flex-col sm:flex-row gap-2">
-            <div className="flex-1 min-w-0 rounded-xl border border-[#3E2C1F] bg-[#140F0B] px-3 py-2.5 font-mono-num text-xs text-[#E6D5BE] truncate select-all">
+            <div className="flex-1 min-w-0 rounded-xl border border-[#3E2C1F] bg-[#140F0B] px-3 py-2.5 font-mono-num text-xs text-[#E6D5BE] break-all select-all">
               {referralUrl}
             </div>
             <button
@@ -304,12 +304,12 @@ export const DojoView: React.FC<DojoViewProps> = ({
                 className="rounded-xl border border-[#33261D] bg-[#16100C] p-2.5 text-center space-y-0.5"
               >
                 <div className="text-[10px] font-extrabold uppercase tracking-wider text-[#E8B54A]">
-                  {m.label} · Niv. {m.minLevel}
+                  {m.label} · niveau {m.minLevel}
                 </div>
                 <div className="text-xs font-bold text-[#FAF1E2]">
-                  +{m.gold} Or
-                  {m.fureur > 0 ? ` · +${m.fureur} Fur.` : ''}
-                  {m.shards > 0 ? ` · +${m.shards} Écl.` : ''}
+                  +{m.gold} or
+                  {m.fureur > 0 ? ` · +${m.fureur} Fureur` : ''}
+                  {m.shards > 0 ? ` · +${m.shards} éclats` : ''}
                 </div>
                 {m.chestRarity && (
                   <div className="text-[10px] font-semibold text-[#7DD3FC]">
@@ -351,7 +351,7 @@ export const DojoView: React.FC<DojoViewProps> = ({
                   </div>
                   <p className="text-xs text-[#A8957D] font-mono-num leading-snug mt-0.5">
                     {masterRecord
-                      ? `${getBruteCombatClass({ originId: masterRecord.originId }).name} · Niv. ${masterRecord.level} · ${masterRecord.elo} ELO`
+                      ? `${getBruteCombatClass({ originId: masterRecord.originId }).name} · niveau ${masterRecord.level} · ${masterRecord.elo} ELO`
                       : 'Votre progression débloque automatiquement ses récompenses de Dojo !'}
                   </p>
                 </div>
@@ -388,7 +388,7 @@ export const DojoView: React.FC<DojoViewProps> = ({
           ) : player.level <= MAX_LEVEL_TO_JOIN_MASTER ? (
             <form onSubmit={handleJoinSubmit} className="space-y-2.5">
               <p className="text-xs text-[#C8B092]">
-                Un ami joue déjà à Baston Club ? Collez son lien de parrainage (jusqu’au Niv. {MAX_LEVEL_TO_JOIN_MASTER}) pour devenir son Padawan et recevoir{' '}
+                Un ami joue déjà à Baston Club ? Collez son lien de parrainage (jusqu’au niveau {MAX_LEVEL_TO_JOIN_MASTER}) pour devenir son Padawan et recevoir{' '}
                 <strong className="text-[#FEF08A]">+{PADAWAN_WELCOME_BONUS.gold} Or, +{PADAWAN_WELCOME_BONUS.fureur} Fureur et 1 Coffre Rare</strong> !
               </p>
               <div className="flex flex-col sm:flex-row gap-2">
@@ -397,7 +397,7 @@ export const DojoView: React.FC<DojoViewProps> = ({
                   value={joinInput}
                   onChange={(e) => setJoinInput(e.target.value)}
                   placeholder="Collez le lien ?parrain=... ou le code du Maître"
-                  className="flex-1 min-h-[42px] rounded-xl border border-[#3E2C1F] bg-[#140F0B] px-3 text-xs sm:text-sm text-[#FAF1E2] placeholder:text-[#6B5A48] focus:border-[#E8B54A] outline-none"
+                  className="flex-1 min-h-[42px] rounded-xl border border-[#3E2C1F] bg-[#140F0B] px-3 text-xs sm:text-sm text-[#FAF1E2] placeholder:text-[#958169] focus:border-[#E8B54A] outline-none"
                 />
                 <Btn kind="gold" size="sm" type="submit" disabled={joinBusy}>
                   <UserPlus className="w-4 h-4" />
@@ -408,7 +408,7 @@ export const DojoView: React.FC<DojoViewProps> = ({
             </form>
           ) : (
             <p className="text-xs text-[#9A8670]">
-              Vous êtes désormais un guerrier indépendant (Niv. {player.level}). Recrutez vos propres Padawans ci-dessous !
+              Vous êtes désormais un guerrier indépendant (niveau {player.level}). Recrutez vos propres Padawans ci-dessous !
             </p>
           )}
         </section>
@@ -476,7 +476,7 @@ export const DojoView: React.FC<DojoViewProps> = ({
                             </span>
                           </div>
                           <p className="text-[11px] text-[#A8957D] font-mono-num">
-                            Niv. {p.padawanLevel} · {p.padawanElo} ELO · {p.padawanWins} V
+                            Niveau {p.padawanLevel} · {p.padawanElo} ELO · {p.padawanWins} V
                           </p>
                         </div>
                       </div>
@@ -519,11 +519,11 @@ export const DojoView: React.FC<DojoViewProps> = ({
                                   ? 'border-[#15803D]/40 bg-[#14532D]/25 text-[#86EFAC] cursor-default'
                                   : unlocked
                                   ? 'border-[#FACC15] bg-[#362614] hover:bg-[#4A3319] text-[#FEF08A] cursor-pointer animate-pulse'
-                                  : 'border-[#2B2018] bg-[#1C140F] text-[#7A6753] cursor-not-allowed'
+                                  : 'border-[#2B2018] bg-[#1C140F] text-[#958169] cursor-not-allowed'
                               }`}
                             >
                               <div className="flex items-center justify-between text-[10px] font-extrabold">
-                                <span>{m.label} (Niv.{m.minLevel})</span>
+                                <span>{m.label} (niveau {m.minLevel})</span>
                                 {claimed ? (
                                   <Check className="w-3.5 h-3.5 text-[#4ADE80]" />
                                 ) : unlocked ? (

@@ -1,12 +1,20 @@
 import React, { useState } from 'react';
-import { Cloud, LogOut, Mail, ShieldCheck, UserCheck, X } from 'lucide-react';
+import { Cloud, CloudOff, LogOut, Mail, ShieldCheck, UserCheck, Users, X } from 'lucide-react';
 import { AuthUserState } from '../game/authService';
+import { getBruteCombatClass } from '../game/balance';
+import { CharacterSlot } from '../game/storage';
+import type { AccountStatus } from '../game/useAccountSync';
+import { BrutePortraitSvg } from './BrutePortraitSvg';
 
 interface AccountModalProps {
   authUser: AuthUserState;
   playerName: string;
   playerLevel: number;
+  status: AccountStatus;
+  roster: CharacterSlot[];
   onSignOut: () => void;
+  /** se déconnecte puis rouvre la fenêtre de connexion */
+  onSwitchAccount: () => void;
   onClose: () => void;
 }
 
@@ -14,7 +22,10 @@ export const AccountModal: React.FC<AccountModalProps> = ({
   authUser,
   playerName,
   playerLevel,
+  status,
+  roster,
   onSignOut,
+  onSwitchAccount,
   onClose,
 }) => {
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -78,17 +89,45 @@ export const AccountModal: React.FC<AccountModalProps> = ({
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-[#9A8670]">Combattant actif</span>
               <span className="text-xs font-bold text-[#FEF08A]">
-                {playerName} · Niv. {playerLevel}
+                {playerName} · niveau {playerLevel}
               </span>
             </div>
           </div>
 
-          <div className="rounded-xl border border-[#15803D]/40 bg-[#14532D]/20 p-3 flex items-start gap-2.5 text-xs text-[#86EFAC]">
-            <Cloud className="w-4 h-4 shrink-0 mt-0.5" />
-            <span>
-              <strong>Sauvegarde Cloud active :</strong> votre progression, votre roster et votre classement ELO sont automatiquement synchronisés entre PC et Mobile.
-            </span>
+          <div className="rounded-xl bg-[#16100C] p-3.5 space-y-2" data-testid="account-roster">
+            <p className="text-xs font-bold text-[#9A8670]">Personnages de ce compte</p>
+            {roster.map((slot) => (
+              <div key={slot.id} className="flex items-center gap-2.5">
+                <BrutePortraitSvg appearance={slot.brute.appearance} equippedGear={slot.brute.equippedGear} size={34} className="shrink-0" />
+                <span className="font-display text-sm font-extrabold text-[#FAF1E2]">{slot.brute.name}</span>
+                <span className="ml-auto text-xs text-[#C8B092]">
+                  {getBruteCombatClass(slot.brute).name}, niveau {slot.brute.level}
+                </span>
+              </div>
+            ))}
           </div>
+
+          {status === 'offline' ? (
+            <div className="rounded-xl bg-[#3B1513] p-3 flex items-start gap-2.5 text-xs text-[#FECACA]">
+              <CloudOff className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>Le compte ne répond pas. Votre progression est gardée sur cet appareil et partira en ligne dès que possible.</span>
+            </div>
+          ) : (
+            <div className="rounded-xl bg-[#14532D]/25 p-3 flex items-start gap-2.5 text-xs text-[#86EFAC]">
+              <Cloud className="w-4 h-4 shrink-0 mt-0.5" />
+              <span>Partie enregistrée en ligne : vous la retrouvez sur vos autres appareils avec ce compte.</span>
+            </div>
+          )}
+
+          <button
+            type="button"
+            data-testid="account-switch"
+            onClick={onSwitchAccount}
+            className="min-h-[44px] w-full inline-flex items-center justify-center gap-2 rounded-xl bg-[#2A1D14] hover:bg-[#3A281C] px-4 text-sm font-bold text-[#FAF1E2] cursor-pointer"
+          >
+            <Users className="w-4 h-4" />
+            Changer de compte
+          </button>
 
           <div className="pt-1 flex items-center justify-between gap-2">
             {!confirmLogout ? (

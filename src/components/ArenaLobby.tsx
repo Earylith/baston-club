@@ -9,6 +9,7 @@ import {
   Flame,
   Gift,
   Globe,
+  Lock,
   RefreshCw,
   Search,
   Share2,
@@ -18,9 +19,11 @@ import {
   Swords,
   Trophy,
   User,
+  X,
   Zap,
 } from 'lucide-react';
 import { getRematchLockStatus } from '../game/antiFarm';
+import { describeRecord } from '../game/describe';
 import { ARENA_LIST, BOSSES, LEAGUES, PETS, SKILLS, WEAPONS } from '../game/catalog';
 import { computeFightRewards, computePowerRating, getBruteCombatClass, getPowerMatchupLabel, RARITY_META } from '../game/balance';
 import {
@@ -82,15 +85,15 @@ function winPreview(player: Brute, opponentLevel: number) {
 /** La ligne des gains : rien, ou XP et or, avec l’écart en pourcentage quand il y en a un. */
 const RewardLine: React.FC<{ xp: number; gold: number; mult: number }> = ({ xp, gold, mult }) => {
   if (mult <= 0) {
-    return <p className="text-[11px] text-[#6B5A48] leading-snug">Trop faible pour vous : ne rapporte plus rien</p>;
+    return <p className="text-[11px] text-[#958169] leading-snug">Trop faible pour vous : ne rapporte plus rien</p>;
   }
   const pct = Math.round((mult - 1) * 100);
   return (
     <p className="text-[11px] text-[#A8957D] font-mono-num leading-snug">
-      Victoire : <span className="text-[#E8B54A]">+{xp} XP · +{gold} or</span>
+      Victoire : <span className="text-[#E8B54A]">+{xp}&nbsp;XP · +{gold}&nbsp;or</span>
       {pct !== 0 && (
         <span className={pct > 0 ? 'text-[#4ADE80]' : 'text-[#F2876A]'}>
-          {' '}· {pct > 0 ? '+' : '−'}{Math.abs(pct)} %
+          {' '}·&nbsp;{`${pct > 0 ? '+' : '−'}${Math.abs(pct)}\u00A0%`}
         </span>
       )}
     </p>
@@ -123,11 +126,8 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
 
   const fallbackOpponents = useMemo(
     () =>
-      generateArenaOpponents(player.level, refreshNonce).map((b) => {
-        const botElo = Math.max(850, Math.round(playerElo + (b.level - player.level) * 35));
-        return { ...b, elo: botElo, onlineElo: botElo, isRealPlayer: false };
-      }),
-    [player.level, playerElo, refreshNonce]
+      generateArenaOpponents(player.level, refreshNonce).map((b) => ({ ...b, onlineElo: b.elo, isRealPlayer: false })),
+    [player.level, refreshNonce]
   );
   const [opponents, setOpponents] = useState<Brute[]>(fallbackOpponents);
   const [realPlayerCount, setRealPlayerCount] = useState(0);
@@ -360,8 +360,8 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
       }
       className="shrink-0"
     >
-      <Swords className="w-4 h-4" />
-      {lockReason ? '🔒 2/2 V' : label}
+      {lockReason ? <Lock className="w-4 h-4 shrink-0" /> : <Swords className="w-4 h-4 shrink-0" />}
+      {lockReason ? 'Battu 2 fois' : label}
     </Btn>
   );
 
@@ -384,7 +384,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                 className={`relative rounded-lg overflow-hidden border text-left cursor-pointer ${sel ? 'border-[#F3E9D8]' : 'border-[#33261D] hover:border-[#5A4535]'}`}
               >
                 <img src={arena.imageUrl} alt="" className="w-full h-14 object-cover" />
-                <span className="block px-2 py-1.5 text-[11px] font-semibold text-[#F3E9D8] truncate bg-[#18120E]">{arena.name}</span>
+                <span className="block px-2 py-1.5 text-[11px] font-semibold text-[#F3E9D8] break-words leading-snug bg-[#18120E]">{arena.name}</span>
               </button>
             );
           })}
@@ -399,7 +399,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
           {playerClass.id === 'arcaniste' ? 'Sorts emportés' : 'Techniques emportées'}
         </PanelTitle>
         {ownedActiveSpells.length === 0 ? (
-          <p className="text-xs text-[#6B5A48]">Aucun pour l’instant : la Boutique et les montées de niveau en donnent.</p>
+          <p className="text-xs text-[#958169]">Aucun pour l’instant : la Boutique et les montées de niveau en donnent.</p>
         ) : (
           <div className="flex flex-col gap-1">
             {ownedActiveSpells.map((sId) => {
@@ -416,7 +416,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                   }`}
                 >
                   <SpellGlyph skill={s} size={28} />
-                  <span className={`flex-1 min-w-0 text-sm truncate ${on ? 'text-[#F3E9D8] font-semibold' : 'text-[#A8957D]'}`}>{s.name}</span>
+                  <span className={`flex-1 min-w-0 text-sm break-words leading-snug ${on ? 'text-[#F3E9D8] font-semibold' : 'text-[#A8957D]'}`}>{s.name}</span>
                   <span className={`w-5 h-5 rounded-md border flex items-center justify-center shrink-0 ${on ? 'bg-[#E2553A] border-[#E2553A]' : 'border-[#5A4535]'}`}>
                     {on && <Check className="w-3.5 h-3.5 text-white" />}
                   </span>
@@ -484,7 +484,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                 soundEngine.playClick();
                 setInspectedProfile({ fighter: rival });
               }}
-              title={`Inspecter le profil et le stuff de ${rival.name}`}
+              title={`Voir le profil et l’équipement de ${rival.name}`}
               className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 basis-[200px] text-left rounded-lg hover:bg-[#2A1F18]/60 -m-1 p-1 transition-colors cursor-pointer"
             >
               <BrutePortraitSvg appearance={rival.appearance} equippedGear={rival.equippedGear} size={46} className="shrink-0" />
@@ -506,11 +506,11 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                   </span>
                 </div>
                 <p className="text-xs text-[#A8957D] leading-snug font-mono-num">
-                  {getBruteCombatClass(rival).name} · niv. {rival.level} · IP {rp} · {rivalElo} ELO
+                  {getBruteCombatClass(rival).name} · niveau&nbsp;{rival.level} · IP&nbsp;{rp} · {rivalElo}&nbsp;ELO
                 </p>
                 <RewardLine xp={gain.xp} gold={gain.gold} mult={gain.mult} />
-                <p className="hidden sm:block text-[11px] text-[#6B5A48] font-mono-num truncate">
-                  {eff.hp} PV · {eff.strength} FOR · {eff.agility} AGI · {eff.speed} RAP
+                <p className="hidden sm:block text-[11px] text-[#958169] font-mono-num break-words leading-snug">
+                  {eff.hp} PV · Force {eff.strength} · Agilité {eff.agility} · Rapidité {eff.speed}
                 </p>
               </div>
             </button>
@@ -534,7 +534,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                   setInspectedProfile({ fighter: rival });
                 }}
                 aria-label={`Voir le profil de ${rival.name}`}
-                title="Voir le skin et le stuff"
+                title="Voir l’allure et l’équipement"
                 className="h-9 w-9 rounded-lg border border-[#33261D] bg-[#18120E] hover:border-[#E8B54A] text-[#C8B092] hover:text-[#FEF08A] flex items-center justify-center shrink-0 cursor-pointer"
               >
                 <Eye className="w-4 h-4" />
@@ -572,19 +572,19 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                 <strong className="text-[#FDBA74]">Phase 2 Enragée à 50 % PV</strong>.
               </p>
               <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-[#C8B092]">
-                <span>🏅 <strong className="text-[#FEF08A]">Sceaux permanents</strong> (actifs même en PvP)</span>
-                <span>💎 <strong className="text-[#7DD3FC]">Gros packs d’Éclats & Coffres</strong></span>
-                <span>★ <strong className="text-[#E9D5FF]">Mode Héroïque</strong> (scale à votre Niv. +2)</span>
+                <span><strong className="text-[#FEF08A]">Sceaux permanents</strong> (actifs aussi contre les joueurs)</span>
+                <span><strong className="text-[#7DD3FC]">Éclats et coffres en quantité</strong></span>
+                <span><strong className="text-[#E9D5FF]">Mode Héroïque</strong> (champion à votre niveau +2)</span>
               </div>
             </div>
           </div>
           <div className="flex items-center gap-1.5 shrink-0 font-mono-num text-xs font-extrabold">
             <span className="rounded-full bg-[#18120E] border border-[#E8B54A]/50 px-2.5 py-1 text-[#FACC15]">
-              👑 {defeatedCount}/{BOSSES.length} Sceaux
+              {defeatedCount}/{BOSSES.length} Sceaux
             </span>
             {heroicDefeatedCount > 0 && (
               <span className="rounded-full bg-[#241432] border border-[#C084FC]/55 px-2.5 py-1 text-[#E9D5FF]">
-                ★ {heroicDefeatedCount}/{BOSSES.length} Héroïques
+                {heroicDefeatedCount}/{BOSSES.length} Héroïques
               </span>
             )}
           </div>
@@ -606,7 +606,6 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                     color: s.color,
                   }}
                 >
-                  {s.awakened ? '★ ' : '◆ '}
                   {s.name} · <span className="text-[#FAF1E2]">{s.desc}</span>
                 </span>
               ))}
@@ -692,12 +691,12 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                     )}
                     {isHeroicMode && !heroicDefeated && (
                       <span className="rounded-full bg-[#7E22CE] border border-[#C084FC]/60 px-2 py-0.5 text-[10px] font-extrabold text-[#F3E8FF]">
-                        ★ Héroïque dispo
+                        Héroïque disponible
                       </span>
                     )}
                     {heroicDefeated && (
                       <span className="rounded-full bg-[#14532D] border border-[#4ADE80]/50 px-2 py-0.5 text-[10px] font-extrabold text-[#86EFAC]">
-                        ✓ Maîtrisé ★
+                        Maîtrisé
                       </span>
                     )}
                   </div>
@@ -708,13 +707,13 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
 
                   <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs font-mono-num">
                     <span className="font-bold text-[#FAF1E2]">
-                      {isHeroicMode ? `★ Niv. ${heroicLevel}` : `Niv. ${boss.level}`}
+                      {isHeroicMode ? `Niveau ${heroicLevel}` : `Niveau ${boss.level}`}
                     </span>
                     <span className="text-[#A8957D]">IP {power}</span>
                     <span className="font-extrabold" style={{ color: MATCH_HEX[matchup.label] }}>
-                      · {matchup.label}
+                      {matchup.label}
                     </span>
-                    <span className="text-[#9A8670]">· {getBruteCombatClass(bossBrute).name}</span>
+                    <span className="text-[#9A8670]">{getBruteCombatClass(bossBrute).name}</span>
                   </div>
                 </div>
 
@@ -732,7 +731,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                     <Eye className="w-4 h-4" />
                   </button>
                   {fightBtn(
-                    isHeroicMode ? '★ Héroïque' : 'Défier',
+                    isHeroicMode ? 'Héroïque' : 'Défier',
                     () => handleChallengeBoss(boss, isHeroicMode),
                     `Défier le champion ${boss.name}${isHeroicMode ? ' en mode Héroïque' : ''}`,
                     isNext || (isHeroicMode && !heroicDefeated) ? 'gold' : 'primary'
@@ -752,7 +751,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                     </p>
                   </div>
                   <p className="text-[#A8957D] leading-snug">
-                    <strong className="text-[#7DD3FC]">💡 Conseil :</strong> {profile.strategyTip}
+                    <strong className="text-[#7DD3FC]">Conseil :</strong> {profile.strategyTip}
                   </p>
                 </div>
               )}
@@ -765,12 +764,12 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                       <Skull className="w-3.5 h-3.5 shrink-0" />
                       {isHeroicMode
                         ? heroicDefeated
-                          ? `${profile.sealName} ★ : ${profile.sealAwakenedDesc}`
-                          : `Éveil Héroïque ★ : ${profile.sealAwakenedDesc}`
-                        : `Sceau Permanent : ${profile.sealName} (${profile.sealDesc})`}
+                          ? `${profile.sealName} éveillé : ${profile.sealAwakenedDesc}`
+                          : `Éveil Héroïque : ${profile.sealAwakenedDesc}`
+                        : `Sceau permanent : ${profile.sealName} (${profile.sealDesc})`}
                     </span>
                     {defeated && !heroicDefeated && (
-                      <span className="text-[10px] font-bold text-[#4ADE80]">Sceau actif ✓</span>
+                      <span className="text-[10px] font-bold text-[#4ADE80]">Sceau actif</span>
                     )}
                   </div>
 
@@ -807,7 +806,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                     ) : null}
                     {loot && (!defeated || !heroicDefeated) && (
                       <span className="rounded bg-[#2A1F18] border border-[#E8B54A]/35 px-1.5 py-0.5 text-[#FEF08A]">
-                        ⚔️ {loot}
+                        {loot}
                       </span>
                     )}
                   </div>
@@ -829,13 +828,13 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
         </p>
         <div className="flex gap-2">
           <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#6B5A48]" />
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-[#958169]" />
             <input
               value={customName}
               onChange={(e) => setCustomName(e.target.value)}
               placeholder="Pseudo ou lien de défi (?defi=…)"
               maxLength={140}
-              className="w-full h-10 rounded-lg bg-[#18120E] border border-[#33261D] pl-9 pr-3 text-sm text-[#F3E9D8] placeholder:text-[#6B5A48] focus:outline-none focus:border-[#E8B54A]"
+              className="w-full h-10 rounded-lg bg-[#18120E] border border-[#33261D] pl-9 pr-3 text-sm text-[#F3E9D8] placeholder:text-[#958169] focus:outline-none focus:border-[#E8B54A]"
             />
           </div>
           <Btn kind="primary" type="submit" disabled={searchLoading}>
@@ -883,7 +882,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                     </span>
                   </div>
                   <p className="text-[11px] text-[#A8957D] font-mono-num">
-                    {getBruteCombatClass({ originId: entry.originId }).name} · niv. {entry.level} · IP {entry.powerRating} · {entry.wins}V/{entry.losses}D
+                    {getBruteCombatClass({ originId: entry.originId }).name} · niveau&nbsp;{entry.level} · IP&nbsp;{entry.powerRating} · {describeRecord(entry.wins, entry.losses)}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 ml-auto shrink-0">
@@ -928,13 +927,13 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
               <span style={{ color: playerTier.color }}>{playerTier.label}</span>
             </p>
             <p className="text-xs text-[#A8957D] font-mono-num">
-              {playerRank ? `Rang #${playerRank}` : 'Classé'} · {playerElo} ELO · {player.wins} V / {player.losses} D
+              {playerRank ? `Rang #${playerRank}` : 'Classé'} · {playerElo} ELO · {describeRecord(player.wins, player.losses)}
             </p>
           </div>
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#18120E] border border-[#33261D] px-2.5 py-1 text-[11px] text-[#C8B092]">
           <Globe className={`w-3.5 h-3.5 ${isOnline ? 'text-[#4ADE80]' : 'text-[#A8957D]'}`} />
-          {isOnline ? 'Ladder En ligne' : 'Ladder Local'}
+          {isOnline ? 'Classement en ligne' : 'Classement local'}
         </span>
       </div>
 
@@ -1002,7 +1001,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                       )}
                     </div>
                     <p className="text-[11px] text-[#A8957D] font-mono-num leading-snug">
-                      {getBruteCombatClass({ originId: entry.originId }).name} · niv. {entry.level} · IP {entry.powerRating} · {entry.wins}V/{entry.losses}D
+                      {getBruteCombatClass({ originId: entry.originId }).name} · niveau&nbsp;{entry.level} · IP&nbsp;{entry.powerRating} · {describeRecord(entry.wins, entry.losses)}
                     </p>
                   </div>
                 </button>
@@ -1082,7 +1081,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
         <p className="text-sm text-[#A8957D] py-6 text-center">Chargement des défenses…</p>
       ) : defenses.length === 0 ? (
         <div className="rounded-xl border border-dashed border-[#3E2C1F] bg-[#1B130E] p-6 text-center space-y-2">
-          <Shield className="w-8 h-8 mx-auto text-[#7A6753]" />
+          <Shield className="w-8 h-8 mx-auto text-[#958169]" />
           <p className="font-display text-sm font-bold text-[#E6D5BE]">
             Aucune attaque reçue pour le moment
           </p>
@@ -1124,16 +1123,14 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                     >
                       {d.defenderWon ? 'Défense réussie' : 'Défaite'}
                     </span>
-                    <span
-                      className={`font-mono-num text-[11px] font-bold ${
-                        d.eloDeltaDefender >= 0 ? 'text-[#4ADE80]' : 'text-[#F87171]'
-                      }`}
-                    >
-                      {d.eloDeltaDefender >= 0 ? `+${d.eloDeltaDefender}` : d.eloDeltaDefender} ELO
-                    </span>
+                    {d.damageDealtByAttacker > 0 && (
+                      <span className="font-mono-num text-[11px] font-bold text-[#C9B59C]">
+                        {d.damageDealtByAttacker} dégâts reçus
+                      </span>
+                    )}
                   </div>
                   <p className="text-[11px] text-[#A8957D] font-mono-num leading-snug mt-0.5">
-                    {cls.name} · niv. {d.attackerLevel} · {d.attackerElo} ELO · {formatAgo(d.timestamp)}
+                    {cls.name} · niveau {d.attackerLevel} · {d.attackerElo} ELO · {formatAgo(d.timestamp)}
                   </p>
                 </div>
 
@@ -1214,7 +1211,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
             onClick={() => setInviteHint(null)}
             className="text-[#A8957D] hover:text-[#FAF1E2] font-bold cursor-pointer shrink-0"
           >
-            ✕
+            <X className="h-4 w-4" aria-hidden="true" />
           </button>
         </div>
       )}

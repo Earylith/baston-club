@@ -1,10 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import { Gem, Recycle, ShoppingBag, Sparkles } from 'lucide-react';
-import { getScaledGearStats, RARITY_META } from '../game/balance';
+import { getBruteCombatClass, RARITY_META } from '../game/balance';
+import { BUILD_CRAFT, buildOf } from '../game/builds';
 import { GEAR } from '../game/catalog';
 import {
   applyEnchantOnGear,
   dismantleGearPiece,
+  describeCraft,
   ENCHANT_LIST,
   ENCHANTS,
   GEM_LIST,
@@ -12,19 +14,13 @@ import {
   getDismantleYield,
   socketGemOnGear,
 } from '../game/crafting';
+import { describeGearBonuses, slotLabel } from '../game/describe';
 import { soundEngine } from '../game/soundEngine';
-import { Brute, EnchantId, GearId, GearSlot, GemId } from '../game/types';
+import { Brute, EnchantId, GearId, GemId } from '../game/types';
 import { GearIconSvg } from './BrutePortraitSvg';
+import { PropertyLines } from './Affinity';
+import { forgedProps } from './ItemFacts';
 import { Btn, DetailPane, useIsDesktop } from './kit';
-
-const SLOT_LABEL: Record<GearSlot, string> = {
-  helm: 'Casque',
-  shoulders: 'Épaulières',
-  armor: 'Plastron',
-  gloves: 'Gantelets',
-  amulet: 'Amulette',
-  shield: 'Bouclier',
-};
 
 interface ForgeCraftingPanelProps {
   brute: Brute;
@@ -85,20 +81,16 @@ export const ForgeCraftingPanel: React.FC<ForgeCraftingPanelProps> = ({ brute, o
     onFeedback(`${ENCHANTS[enchantId].name} gravée`);
   };
 
-  const statLine = (gId: GearId) => {
-    const g = GEAR[gId];
-    const tier = gearUpgrades[gId] ?? 0;
-    const s = getScaledGearStats(g, tier);
-    return [
-      s.hp > 0 && `+${s.hp} PV`,
-      s.strength > 0 && `+${s.strength} FOR`,
-      s.agility > 0 && `+${s.agility} AGI`,
-      s.speed > 0 && `+${s.speed} RAP`,
-      tier > 0 && `+${tier * 5} Posture`,
-    ]
-      .filter(Boolean)
-      .join(' · ');
-  };
+  const classId = getBruteCombatClass(brute).id;
+  const voie = buildOf(classId, brute.build);
+  const craft = BUILD_CRAFT[voie.id];
+  /** gemmes et runes de sa voie en tête de liste, les autres dans l'ordre du catalogue */
+  const first = <T extends { id: string }>(list: T[], wanted: readonly string[]) =>
+    [...list].sort((a, b) => Number(wanted.includes(b.id)) - Number(wanted.includes(a.id)));
+  const gems = first(GEM_LIST, craft.gems);
+  const runes = first(ENCHANT_LIST, craft.runes);
+  const forVoie = <span className="ml-1.5 text-[11px] font-bold text-[#4ADE80]">Voie {voie.name}</span>;
+  const statLine = (gId: GearId) => describeGearBonuses(GEAR[gId], gearUpgrades[gId] ?? 0, classId).join(' · ');
 
   if (owned.length === 0) {
     return (
@@ -124,8 +116,8 @@ export const ForgeCraftingPanel: React.FC<ForgeCraftingPanelProps> = ({ brute, o
       <div className="flex flex-col min-h-0 h-full">
         <div className="flex-1 min-h-0 overflow-y-auto">
         <div className="flex items-center gap-3 p-4 pb-3 pr-12 lg:pr-4">
-          <div className="w-12 h-12 rounded-lg bg-[#18120E] border border-[#33261D] flex items-center justify-center shrink-0">
-            <GearIconSvg slot={g.slot} gearId={g.id} size={34} />
+          <div className="w-16 h-16 self-start rounded-lg bg-[#18120E] border border-[#33261D] flex items-center justify-center shrink-0">
+            <GearIconSvg slot={g.slot} gearId={g.id} size={56} />
           </div>
           <div className="min-w-0">
             <div className="font-display text-[15px] font-bold text-[#F3E9D8] leading-tight">
@@ -133,12 +125,13 @@ export const ForgeCraftingPanel: React.FC<ForgeCraftingPanelProps> = ({ brute, o
               {tier > 0 && <span className="text-[#E8B54A]"> +{tier}</span>}
             </div>
             <div className="text-[11px] mt-0.5" style={{ color: meta.hex }}>
-              {SLOT_LABEL[g.slot]} · {meta.label}
+              {slotLabel(g.slot, classId, g)} · {meta.label}
               {isEquipped && <span className="text-[#E8B54A]"> · portée</span>}
             </div>
-            <div className="font-mono-num text-[11px] text-[#C9B59C] mt-0.5">{statLine(gId)}</div>
+            <div className="text-xs leading-snug text-[#C9B59C] mt-0.5">{statLine(gId)}</div>
           </div>
         </div>
+        <PropertyLines props={forgedProps(g.props, tier)} className="px-4 pb-3" />
 
         <div className="px-4 pb-4 space-y-4">
           <section>
@@ -147,10 +140,10 @@ export const ForgeCraftingPanel: React.FC<ForgeCraftingPanelProps> = ({ brute, o
                 <Gem className="w-3.5 h-3.5 text-[#38BDF8]" />
                 Gemme
               </h4>
-              <span className="text-[11px] text-[#6E5A47]">une par pièce, remplaçable</span>
+              <span className="text-[11px] text-[#958169]">une par pièce, remplaçable</span>
             </div>
             <div className="space-y-1">
-              {GEM_LIST.map((gem) => {
+              {gems.map((gem) => {
                 const already = gemId === gem.id;
                 const can = !already && shards >= gem.shardCost;
                 return (
@@ -170,8 +163,8 @@ export const ForgeCraftingPanel: React.FC<ForgeCraftingPanelProps> = ({ brute, o
                   >
                     <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: gem.color }} />
                     <span className="flex-1 min-w-0">
-                      <span className="block text-xs font-semibold text-[#F3E9D8]">{gem.name}</span>
-                      <span className="block text-[11px] text-[#A8957D] leading-snug">{gem.label}</span>
+                      <span className="block text-xs font-semibold text-[#F3E9D8]">{gem.name}{(craft.gems as string[]).includes(gem.id) && forVoie}</span>
+                      <span className="block text-[11px] text-[#A8957D] leading-snug">{describeCraft(gem, brute.level)}</span>
                     </span>
                     <span className={`font-mono-num text-[11px] shrink-0 ${already ? 'text-[#4CC38A]' : 'text-[#38BDF8]'}`}>
                       {already ? 'Sertie' : `${gem.shardCost} éclats`}
@@ -188,10 +181,10 @@ export const ForgeCraftingPanel: React.FC<ForgeCraftingPanelProps> = ({ brute, o
                 <Sparkles className="w-3.5 h-3.5 text-[#C084FC]" />
                 Rune
               </h4>
-              <span className="text-[11px] text-[#6E5A47]">une par pièce, remplaçable</span>
+              <span className="text-[11px] text-[#958169]">une par pièce, remplaçable</span>
             </div>
             <div className="space-y-1">
-              {ENCHANT_LIST.map((ench) => {
+              {runes.map((ench) => {
                 const already = enchId === ench.id;
                 const can = !already && shards >= ench.shardCost && brute.gold >= ench.goldCost;
                 return (
@@ -211,8 +204,8 @@ export const ForgeCraftingPanel: React.FC<ForgeCraftingPanelProps> = ({ brute, o
                   >
                     <span className="w-2 h-2 rotate-45 shrink-0" style={{ backgroundColor: ench.color }} />
                     <span className="flex-1 min-w-0">
-                      <span className="block text-xs font-semibold text-[#F3E9D8]">{ench.name}</span>
-                      <span className="block text-[11px] text-[#A8957D] leading-snug">{ench.label}</span>
+                      <span className="block text-xs font-semibold text-[#F3E9D8]">{ench.name}{(craft.runes as string[]).includes(ench.id) && forVoie}</span>
+                      <span className="block text-[11px] text-[#A8957D] leading-snug">{describeCraft(ench, brute.level)}</span>
                     </span>
                     <span className={`font-mono-num text-[11px] shrink-0 text-right ${already ? 'text-[#4CC38A]' : 'text-[#E8B54A]'}`}>
                       {already ? 'Gravée' : `${ench.shardCost} éclats · ${ench.goldCost} or`}
@@ -274,16 +267,16 @@ export const ForgeCraftingPanel: React.FC<ForgeCraftingPanelProps> = ({ brute, o
                 }`}
               >
                 <span className="w-0.5 self-stretch rounded-full" style={{ backgroundColor: meta.hex }} />
-                <span className="w-9 h-9 rounded-md bg-[#18120E] flex items-center justify-center shrink-0">
-                  <GearIconSvg slot={g.slot} gearId={g.id} size={26} />
+                <span className="w-12 h-12 rounded-md bg-[#18120E] flex items-center justify-center shrink-0">
+                  <GearIconSvg slot={g.slot} gearId={g.id} size={42} />
                 </span>
                 <span className="flex-1 min-w-0">
-                  <span className="block text-[13px] font-semibold text-[#F3E9D8] truncate">
+                  <span className="block text-[13px] font-semibold text-[#F3E9D8] break-words leading-snug">
                     {g.name}
                     {tier > 0 && <span className="text-[#E8B54A]"> +{tier}</span>}
                   </span>
-                  <span className="block text-[11px] text-[#8A765F] truncate">
-                    {SLOT_LABEL[g.slot]}
+                  <span className="block text-[11px] text-[#8A765F] break-words leading-snug">
+                    {slotLabel(g.slot, classId, g)}
                     {isEquipped && <span className="text-[#E8B54A]"> · portée</span>}
                   </span>
                 </span>
