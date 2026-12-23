@@ -59,7 +59,7 @@ export const MASTERY_TIERS: readonly MasteryTierDef[] = [
     maxRank: 5,
     milestoneRank: 5,
     color: '#A8A29E',
-    milestoneBonusLabel: '+2 % dégâts d’arme',
+    milestoneBonusLabel: '+2 % de dégâts d’arme',
     bonusDamage: 0.02,
     bonusCrit: 0,
     bonusPosture: 0,
@@ -71,9 +71,9 @@ export const MASTERY_TIERS: readonly MasteryTierDef[] = [
     maxRank: 10,
     milestoneRank: 10,
     color: '#22C55E',
-    milestoneBonusLabel: '+4 % dégâts d’arme · +2 % Critique',
+    milestoneBonusLabel: '+4 % de dégâts d’arme · +4 Critique',
     bonusDamage: 0.04,
-    bonusCrit: 0.02,
+    bonusCrit: 0.04,
     bonusPosture: 0,
   },
   {
@@ -83,9 +83,9 @@ export const MASTERY_TIERS: readonly MasteryTierDef[] = [
     maxRank: 15,
     milestoneRank: 15,
     color: '#38BDF8',
-    milestoneBonusLabel: '+6 % dégâts d’arme · +3 % Critique · +10 Posture',
+    milestoneBonusLabel: '+6 % de dégâts d’arme · +7 Critique · +10 Posture',
     bonusDamage: 0.06,
-    bonusCrit: 0.03,
+    bonusCrit: 0.07,
     bonusPosture: 10,
   },
   {
@@ -95,9 +95,9 @@ export const MASTERY_TIERS: readonly MasteryTierDef[] = [
     maxRank: 20,
     milestoneRank: 20,
     color: '#FACC15',
-    milestoneBonusLabel: '+8 % dégâts d’arme · +5 % Critique · +20 Posture',
+    milestoneBonusLabel: '+8 % de dégâts d’arme · +10 Critique · +20 Posture',
     bonusDamage: 0.08,
-    bonusCrit: 0.05,
+    bonusCrit: 0.1,
     bonusPosture: 20,
   },
 ];
@@ -142,11 +142,11 @@ interface MasteryPerk {
 
 /** Ce que chaque rang apporte en plus des dégâts d'arme, selon la classe (sur 20 rangs). */
 export const CLASS_MASTERY_PERKS: Record<BuildClassId, MasteryPerk> = {
-  gladiateur: { counterBonus: 0.0075, blockBonus: 0.005, label: '+0,75 % de contre et +0,5 % de parade' },
-  berserker: { postureBonus: 2, critDamageBonus: 0.011, label: '+2 Posture et +1,1 % de dégâts critiques' },
-  archer: { comboBonus: 0.008, dodgeBonus: 0.005, label: '+0,8 % de combo et +0,5 % d’esquive' },
-  arcaniste: { spellBoost: 0.011, label: '+1,1 % de dégâts des sorts' },
-  assassin: { critBonus: 0.005, comboBonus: 0.008, label: '+0,5 % de critique et +0,8 % de combo' },
+  gladiateur: { counterBonus: 0.0125, blockBonus: 0.01, label: '+1,25 Contre et +1 Parade' },
+  berserker: { postureBonus: 2, critDamageBonus: 0.015, label: '+2 Posture et +1,5 Dégâts critiques' },
+  archer: { comboBonus: 0.01, dodgeBonus: 0.0075, label: '+1 Combo et +0,75 Esquive' },
+  arcaniste: { spellBoost: 0.015, label: '+1,5 Puissance des sorts' },
+  assassin: { critBonus: 0.01, comboBonus: 0.01, label: '+1 Critique et +1 Combo' },
 };
 
 /** Famille d'une arme : ne sert plus qu'à ranger les armes dans les écrans. */

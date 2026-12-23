@@ -132,6 +132,11 @@ export const DROP_QUALITY_WEIGHTS: Record<Rarity, readonly [number, number, numb
   legendaire: [0, 0, 12, 30, 30, 19, 9],
 };
 
+/** Table de la deuxième pièce des coffres à quatre cartes : un rang au-dessous. */
+export const secondLootTable = (chest: Rarity): Rarity => (chest === 'legendaire' ? 'epique' : 'rare');
+/** Une chance sur six que le coffre monte d'un rang à l'ouverture. */
+export const CHEST_UPGRADE_CHANCE = 0.16;
+
 /** Tire la rareté d'une carte selon la table pondérée du coffre. */
 export function rollCardRarity(chestRarity: Rarity, rng: () => number): Rarity {
   const table = CHEST_DROP_RATES[chestRarity];
@@ -181,7 +186,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     woodDark: '#44352B',
     woodLight: '#6E5544',
     metalHex: '#A8A29E',
-    subtitle: 'Tirage RNG : 56 % Commun · 30 % Vert · 11 % Rare · 3 % Épique+',
+    subtitle: 'Une pièce, commune ou inhabituelle le plus souvent.',
   },
   peu_commun: {
     rarity: 'peu_commun',
@@ -194,7 +199,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     woodDark: '#173A26',
     woodLight: '#245E3B',
     metalHex: '#4ADE80',
-    subtitle: 'Tirage RNG : 54 % Vert · 25 % Rare · 7,5 % Épique · 1,5 % Lég.',
+    subtitle: 'Une pièce, inhabituelle le plus souvent, rare une fois sur quatre.',
   },
   rare: {
     rarity: 'rare',
@@ -207,7 +212,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     woodDark: '#142C47',
     woodLight: '#1E4670',
     metalHex: '#38BDF8',
-    subtitle: 'Tirage RNG : 56 % Rare · 25 % Épique · 5 % Légendaire',
+    subtitle: 'Une pièce, rare le plus souvent, épique une fois sur quatre.',
   },
   epique: {
     rarity: 'epique',
@@ -220,7 +225,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     woodDark: '#33174D',
     woodLight: '#54267D',
     metalHex: '#C084FC',
-    subtitle: '4 cartes · Tirage RNG : 66 % Épique · 16 % Légendaire',
+    subtitle: 'Deux pièces, dont une épique deux fois sur trois.',
   },
   legendaire: {
     rarity: 'legendaire',
@@ -233,7 +238,7 @@ export const CHEST_TIERS: Record<Rarity, ChestTierDef> = {
     woodDark: '#4E310A',
     woodLight: '#855312',
     metalHex: '#FACC15',
-    subtitle: '4 cartes · Tirage RNG : 72 % Légendaire · 28 % Épique (qualité boostée)',
+    subtitle: 'Deux pièces, dont une légendaire sept fois sur dix.',
   },
 };
 
@@ -465,7 +470,7 @@ function rollLootCard(
         id: `chest_skill_${s.id}_${Math.floor(rng() * 9999)}`,
         kind: 'skill',
         title: `Sort : ${s.name}`,
-        subtitle: luckyShards > 0 ? `${s.description} (+${luckyShards} Éclats bonus RNG)` : s.description,
+        subtitle: luckyShards > 0 ? `${s.description} (+${luckyShards} Éclats en plus)` : s.description,
         rarity: s.rarity,
         accentColor: s.accentColor,
         skillId: s.id,
@@ -481,7 +486,7 @@ function rollLootCard(
     const nextEquipped = slotEmpty
       ? { ...(brute.equippedGear ?? {}), [g.slot]: g.id }
       : brute.equippedGear ?? {};
-    const luckyNote = luckyShards > 0 ? ` · +${luckyShards} Éclats (coup de chance RNG)` : isLuckyRoll ? ' · Coup de chance RNG !' : '';
+    const luckyNote = luckyShards > 0 ? `, et ${luckyShards} Éclats en plus` : '';
     return {
       updatedBrute: {
         ...brute,
@@ -494,7 +499,7 @@ function rollLootCard(
         kind: 'gear',
         title: g.name,
         subtitle:
-          (slotEmpty ? 'Nouveau Stuff · Équipé automatiquement' : 'Nouveau Stuff ajouté à votre Équipement') +
+          (slotEmpty ? 'Nouvelle pièce, déjà sur vous' : 'Nouvelle pièce, rangée à l’Atelier') +
           luckyNote,
         rarity: g.rarity,
         accentColor: g.accentColor,
@@ -512,9 +517,9 @@ function rollLootCard(
     const pct = Math.round((qInfo.mult - 1) * 100);
     const qualityLabel =
       pct > 0
-        ? ` · Qualité ${qInfo.label} (+${pct} %)`
+        ? `. ${qInfo.label} : +${pct} % de dégâts`
         : pct < 0
-        ? ` · Qualité ${qInfo.label} (${pct} %)`
+        ? `. ${qInfo.label} : −${-pct} % de dégâts`
         : '';
     return {
       updatedBrute: {
@@ -526,7 +531,7 @@ function rollLootCard(
         id: `chest_weapon_${w.id}_${Math.floor(rng() * 9999)}`,
         kind: 'weapon',
         title: w.name,
-        subtitle: `Nouvelle Arme ajoutée à l’Arsenal${qualityLabel}`,
+        subtitle: `Nouvelle arme, rangée à l’Atelier${qualityLabel}`,
         rarity: w.rarity,
         accentColor: w.accentColor,
         weaponId: w.id,
@@ -551,8 +556,8 @@ function rollLootCard(
       reward: {
         id: `chest_upg_w_${upgradableWeapon}_${nextTier}`,
         kind: 'upgrade_token',
-        title: `Renfort ${def.name} +${nextTier}`,
-        subtitle: '+10 % dégâts permanents sur votre arme !',
+        title: `${def.name} : forge +${nextTier}`,
+        subtitle: 'Vous aviez déjà tout : une de vos armes gagne 10 % de dégâts.',
         rarity: 'epique',
         accentColor: '#F59E0B',
         weaponId: upgradableWeapon,
@@ -574,8 +579,8 @@ function rollLootCard(
       reward: {
         id: `chest_upg_g_${upgradableGear}_${nextTier}`,
         kind: 'upgrade_token',
-        title: `Renfort ${def.name} +${nextTier}`,
-        subtitle: '+20 % caractéristiques sur cet équipement !',
+        title: `${def.name} : forge +${nextTier}`,
+        subtitle: 'Vous aviez déjà tout : une de vos pièces gagne 20 % de caractéristiques.',
         rarity: 'epique',
         accentColor: '#FACC15',
         gearId: upgradableGear,
@@ -593,8 +598,8 @@ function rollLootCard(
     reward: {
       id: `chest_jackpot_${jackpotGold}`,
       kind: 'gold_stat',
-      title: `Trésor du Champion (+${jackpotGold} Or)`,
-      subtitle: 'Collection complète — converti en bourse d’Or !',
+      title: `+${jackpotGold} or`,
+      subtitle: 'Vous avez déjà tout : la pièce devient une bourse d’or.',
       rarity: 'legendaire',
       accentColor: '#FACC15',
       goldAmount: jackpotGold,
@@ -632,7 +637,7 @@ export function openColoredChest(
   // Jauge de Chance : chaque 10e coffre ouvert garantit une amélioration de rareté !
   const pityTriggered = (state.totalOpened + 1) % MYTHIC_PITY_EVERY === 0;
   // 16% chance de surprise normale (ou 100% sur le 10e coffre)
-  const didUpgrade = chestRarity !== 'legendaire' && (pityTriggered || rng() < 0.16);
+  const didUpgrade = chestRarity !== 'legendaire' && (pityTriggered || rng() < CHEST_UPGRADE_CHANCE);
   const finalRarity = didUpgrade ? getNextRarityTier(chestRarity) : chestRarity;
   const tierDef = CHEST_TIERS[finalRarity];
   const shopPrice = getChestShopPrice(chestRarity, brute.level);
@@ -667,8 +672,8 @@ export function openColoredChest(
     rewards.push({
       id: `col_gold_${seed}`,
       kind: 'gold_stat',
-      title: `+${goldGain} Or & +${shardGain} Éclats`,
-      subtitle: `${tierDef.name} · Matériaux de forge`,
+      title: `+${goldGain} or, +${shardGain} Éclats`,
+      subtitle: 'De quoi forger',
       rarity: finalRarity,
       accentColor: '#38BDF8',
       goldAmount: goldGain,
@@ -704,8 +709,8 @@ export function openColoredChest(
     rewards.push({
       id: `col_gold_${seed}`,
       kind: 'gold_stat',
-      title: `+${goldGain} Or & +${statAmount} ${statInfo.label}`,
-      subtitle: `${tierDef.name} · Bonus permanent`,
+      title: `+${goldGain} or, +${statAmount} ${statInfo.label}`,
+      subtitle: 'La caractéristique est gagnée pour toujours',
       rarity: finalRarity,
       accentColor: statInfo.color,
       goldAmount: goldGain,
@@ -729,8 +734,7 @@ export function openColoredChest(
 
   // Card 3 (for Epic / Legendary): Bonus second independent RNG Loot or Upgrade!
   if (tierDef.cards >= 4) {
-    const secondChestTable: Rarity = finalRarity === 'legendaire' ? 'epique' : 'rare';
-    const loot2 = rollLootCard(workingBrute, rng, secondChestTable, true, maxShopJackpot);
+    const loot2 = rollLootCard(workingBrute, rng, secondLootTable(finalRarity), true, maxShopJackpot);
     workingBrute = loot2.updatedBrute;
     rewards.push(loot2.reward);
   }
@@ -762,8 +766,8 @@ export function openColoredChest(
     rewards.push({
       id: `col_cons_refund_${seed}`,
       kind: 'gold_stat',
-      title: `Sacoche pleine (+${refundGold} Or)`,
-      subtitle: 'Potions converties en Or',
+      title: `+${refundGold} or`,
+      subtitle: 'Sacoche pleine : la potion est revendue',
       rarity: 'commun',
       accentColor: '#FACC15',
       goldAmount: refundGold,
@@ -836,10 +840,8 @@ export function openDailyChest(
     nextRewards.push({
       id: `daily_streak_bonus_${cycleDay}_${seed}`,
       kind: 'gold_stat',
-      title: `Bonus Série J${cycleDay} : ${parts.join(' & ')}`,
-      subtitle: isMythicDay
-        ? 'Récompense ultime des 7 jours consécutifs !'
-        : `Fidélité ${cycleDay}/7 — revenez demain pour débloquer encore plus gros !`,
+      title: parts.join(', '),
+      subtitle: isMythicDay ? 'Le bonus des sept jours de suite' : `Le bonus du jour ${cycleDay}`,
       rarity: isMythicDay ? 'legendaire' : cycleDay >= 5 ? 'epique' : 'rare',
       accentColor: isMythicDay ? '#FACC15' : '#38BDF8',
       isLuckyRoll: isMythicDay,

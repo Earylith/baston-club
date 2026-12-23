@@ -1,5 +1,6 @@
 import { getScaledGearStats, getWeaponQualityInfo } from './balance';
 import { CLASS_OFFHAND, OFFHAND_LABEL } from './classContent';
+import { pointLines, points } from './points';
 import { RESOURCE_META, resourceKindOf } from './spells';
 import { BuildClassId, GearDef, GearSlot, WeaponDef } from './types';
 
@@ -31,16 +32,9 @@ export function describeGearBonuses(g: GearDef, tier = 0, classId?: BuildClassId
   if (s.agility) out.push(`+${s.agility} Agilité`);
   if (s.speed) out.push(`+${s.speed} Rapidité`);
   if (s.intelligence) out.push(`+${s.intelligence} Intelligence`);
-  if (g.blockBonus) out.push(`+${pc(g.blockBonus)} Parade`);
-  if (g.counterBonus) out.push(`+${pc(g.counterBonus)} Contre`);
-  if (g.dodgeBonus) out.push(`+${pc(g.dodgeBonus)} Esquive`);
-  if (g.critBonus) out.push(`+${pc(g.critBonus)} Critique`);
-  if (g.critDamageBonus) out.push(`+${pc(g.critDamageBonus)} Dégâts critiques`);
-  if (g.spellBoost) out.push(`+${pc(g.spellBoost)} Puissance des sorts`);
-  if (g.damageReduction) out.push(`-${pc(g.damageReduction)} dégâts subis`);
-  if (g.lifestealRatio) out.push(`+${pc(g.lifestealRatio)} Vol de vie`);
-  if (g.reflectRatio) out.push(`+${pc(g.reflectRatio)} Renvoi`);
-  if (g.postureBonus) out.push(`+${g.postureBonus + tier * 5} Posture`);
+  out.push(...pointLines(g));
+  const posture = (g.postureBonus ?? 0) + tier * 5;
+  if (posture) out.push(`+${posture} Posture`);
   if (g.startingRage) out.push(`+${g.startingRage} Furie au départ`);
   if (g.rageGainBonus) out.push(`+${pc(g.rageGainBonus)} gain de Furie`);
   if (g.resourceRegen) {
@@ -48,8 +42,13 @@ export function describeGearBonuses(g: GearDef, tier = 0, classId?: BuildClassId
     const res = cls ? RESOURCE_META[resourceKindOf(cls)].label : 'ressource';
     out.push(`+${g.resourceRegen} ${res} par tour`);
   }
-  if (g.comboPenalty) out.push(`-${pc(g.comboPenalty)} Combo`);
+  if (g.comboPenalty) out.push(`−${points(g.comboPenalty)} Combo`);
   return out;
+}
+
+/** Bilan en toutes lettres : « 12 victoires, 1 défaite ». */
+export function describeRecord(wins: number, losses: number): string {
+  return `${wins}\u00A0victoire${wins > 1 ? 's' : ''}, ${losses}\u00A0défaite${losses > 1 ? 's' : ''}`;
 }
 
 /** Dégâts d'une arme, sa qualité comprise. */
@@ -71,4 +70,9 @@ export function qualityLabel(quality = 0): { label: string; color: string; bonus
     isBad: pct < 0,
     isJackpot: q.id >= 3,
   };
+}
+
+/** « de gladiateur », « d’assassin » : l'article devant une voyelle. */
+export function deNom(nom: string): string {
+  return /^[aeiouyàâéèêîôû]/i.test(nom) ? `d’${nom}` : `de ${nom}`;
 }

@@ -6,7 +6,11 @@ import {
   getWeaponQuality,
   getWeaponQualityInfo,
 } from './balance';
+import { shootsArrows } from './attributes';
+import { computeFullCombatStats } from './combatStats';
 import { computeActiveGearSets } from './gearSets';
+import { pointLines, points } from './points';
+import { PROPERTY_IDS, PropertyId, PropertyMap } from './properties';
 import { RESOURCE_META, resourceKindOf } from './spells';
 import { Brute, BruteStats, GearDef, WeaponDef } from './types';
 
@@ -43,11 +47,25 @@ export interface StatDiffRow {
   direction: 'up' | 'down' | 'same';
 }
 
+/** Une propriété qui change de valeur entre les deux objets (0 : absente). */
+export interface PropChange {
+  id: PropertyId;
+  left: number;
+  right: number;
+}
+
+function propChanges(left: PropertyMap | undefined, right: PropertyMap | undefined, leftMult = 1, rightMult = 1): PropChange[] {
+  return PROPERTY_IDS.map((id) => ({ id, left: (left?.[id] ?? 0) * leftMult, right: (right?.[id] ?? 0) * rightMult }))
+    .filter((c) => Math.abs(c.left - c.right) > 0.0005)
+    .sort((a, b) => b.right - b.left - (a.right - a.left));
+}
+
 export interface GearComparisonResult {
   ipDelta: number;
   leftIp: number;
   rightIp: number;
   rows: StatDiffRow[];
+  props: PropChange[];
   setChanges: { label: string; kind: 'gained' | 'lost' }[];
 }
 
@@ -56,6 +74,7 @@ export interface WeaponComparisonResult {
   leftIp: number;
   rightIp: number;
   rows: StatDiffRow[];
+  props: PropChange[];
   gainedTraits: string[];
   lostTraits: string[];
   sharedTraits: string[];
@@ -89,9 +108,14 @@ function pushNumericDiff(
   label: string,
   leftVal: number,
   rightVal: number,
-  opts?: { isPct?: boolean; invertGood?: boolean; suffix?: string }
+  opts?: { isPct?: boolean; isPts?: boolean; invertGood?: boolean; suffix?: string }
 ) {
   if (Math.abs(leftVal) < 0.0001 && Math.abs(rightVal) < 0.0001) return;
+  // les bonus en points s'écrivent sans « % »
+  if (opts?.isPts) {
+    leftVal *= 100;
+    rightVal *= 100;
+  }
   const diff = rightVal - leftVal;
   const isPct = opts?.isPct ?? false;
   const invert = opts?.invertGood ?? false;
@@ -137,26 +161,26 @@ export function compareGearItems(
   pushNumericDiff(rows, 'speed', 'Rapidité', leftStats.speed ?? 0, rightStats.speed ?? 0);
   pushNumericDiff(rows, 'intelligence', 'Intelligence', leftStats.intelligence ?? 0, rightStats.intelligence ?? 0);
 
-  pushNumericDiff(rows, 'blockBonus', 'Parade', left?.blockBonus ?? 0, right.blockBonus ?? 0, { isPct: true });
-  pushNumericDiff(rows, 'counterBonus', 'Contre', left?.counterBonus ?? 0, right.counterBonus ?? 0, { isPct: true });
-  pushNumericDiff(rows, 'dodgeBonus', 'Esquive', left?.dodgeBonus ?? 0, right.dodgeBonus ?? 0, { isPct: true });
-  pushNumericDiff(rows, 'critBonus', 'Critique', left?.critBonus ?? 0, right.critBonus ?? 0, { isPct: true });
-  pushNumericDiff(rows, 'critDamageBonus', 'Dég. critiques', left?.critDamageBonus ?? 0, right.critDamageBonus ?? 0, { isPct: true });
-  pushNumericDiff(rows, 'spellBoost', 'Puiss. sorts', left?.spellBoost ?? 0, right.spellBoost ?? 0, { isPct: true });
-  pushNumericDiff(rows, 'damageReduction', 'Réduc. dégâts', left?.damageReduction ?? 0, right.damageReduction ?? 0, { isPct: true });
-  pushNumericDiff(rows, 'lifestealRatio', 'Vol de vie', left?.lifestealRatio ?? 0, right.lifestealRatio ?? 0, { isPct: true });
-  pushNumericDiff(rows, 'reflectRatio', 'Renvoi', left?.reflectRatio ?? 0, right.reflectRatio ?? 0, { isPct: true });
+  pushNumericDiff(rows, 'blockBonus', 'Parade', left?.blockBonus ?? 0, right.blockBonus ?? 0, { isPts: true });
+  pushNumericDiff(rows, 'counterBonus', 'Contre', left?.counterBonus ?? 0, right.counterBonus ?? 0, { isPts: true });
+  pushNumericDiff(rows, 'dodgeBonus', 'Esquive', left?.dodgeBonus ?? 0, right.dodgeBonus ?? 0, { isPts: true });
+  pushNumericDiff(rows, 'critBonus', 'Critique', left?.critBonus ?? 0, right.critBonus ?? 0, { isPts: true });
+  pushNumericDiff(rows, 'critDamageBonus', 'Dégâts critiques', left?.critDamageBonus ?? 0, right.critDamageBonus ?? 0, { isPts: true });
+  pushNumericDiff(rows, 'spellBoost', 'Puissance des sorts', left?.spellBoost ?? 0, right.spellBoost ?? 0, { isPts: true });
+  pushNumericDiff(rows, 'damageReduction', 'Armure', left?.damageReduction ?? 0, right.damageReduction ?? 0, { isPts: true });
+  pushNumericDiff(rows, 'lifestealRatio', 'Vol de vie', left?.lifestealRatio ?? 0, right.lifestealRatio ?? 0, { isPts: true });
+  pushNumericDiff(rows, 'reflectRatio', 'Renvoi', left?.reflectRatio ?? 0, right.reflectRatio ?? 0, { isPts: true });
 
-  const leftPosture = left?.postureBonus ? left.postureBonus + leftTier * 5 : 0;
-  const rightPosture = right.postureBonus ? right.postureBonus + rightTier * 5 : 0;
+  const leftPosture = left ? (left.postureBonus ?? 0) + leftTier * 5 : 0;
+  const rightPosture = (right.postureBonus ?? 0) + rightTier * 5;
   pushNumericDiff(rows, 'postureBonus', 'Posture', leftPosture, rightPosture);
-  pushNumericDiff(rows, 'startingRage', 'Furie initiale', left?.startingRage ?? 0, right.startingRage ?? 0);
-  pushNumericDiff(rows, 'rageGainBonus', 'Gain Furie', left?.rageGainBonus ?? 0, right.rageGainBonus ?? 0, { isPct: true });
+  pushNumericDiff(rows, 'startingRage', 'Furie au départ', left?.startingRage ?? 0, right.startingRage ?? 0);
+  pushNumericDiff(rows, 'rageGainBonus', 'Gain de Furie', left?.rageGainBonus ?? 0, right.rageGainBonus ?? 0, { isPct: true });
 
   const resLabel = RESOURCE_META[resourceKindOf(cls.id)].label;
   pushNumericDiff(rows, 'resourceRegen', `${resLabel} / tour`, left?.resourceRegen ?? 0, right.resourceRegen ?? 0);
   pushNumericDiff(rows, 'comboPenalty', 'Malus Combo', left?.comboPenalty ?? 0, right.comboPenalty ?? 0, {
-    isPct: true,
+    isPts: true,
     invertGood: true,
   });
 
@@ -215,22 +239,39 @@ export function compareGearItems(
     leftIp,
     rightIp,
     rows,
+    props: propChanges(
+      left?.props,
+      right.props,
+      1 + leftTier * COMBAT_CAPS.propertyBonusPerTier,
+      1 + rightTier * COMBAT_CAPS.propertyBonusPerTier
+    ),
     setChanges,
   };
 }
 
-function getWeaponTraits(w: WeaponDef): string[] {
+/** Chiffres d'une arme au-delà de ses dégâts : « +26 Contre », « +4 Rapidité »… */
+export function weaponNumbers(w: WeaponDef): string[] {
+  const out = pointLines({ comboBonus: w.comboChance, counterBonus: w.counterBonus, blockBonus: w.blockBonus });
+  if (w.speedBonus) out.push(`${w.speedBonus > 0 ? '+' : '−'}${Math.abs(w.speedBonus)} Rapidité`);
+  if (w.extraPostureDmg) out.push(`+${w.extraPostureDmg} dégâts de posture`);
+  if (w.disarmChance) out.push(`Désarme : ${Math.round(w.disarmChance * 100)} %`);
+  return out;
+}
+
+/** Particularités d'une arme, sans ses propriétés. */
+export function weaponTraits(w: WeaponDef): string[] {
   const traits: string[] = [];
   if (w.guaranteedDouble) traits.push('Double coup garanti');
   if (w.guardBreak) traits.push('Brise-Garde');
   if (w.inflictsBleed) traits.push('Saignement');
   if (w.inflictsPoison) traits.push('Poison');
+  if (w.inflictsBurn) traits.push('Brûlure');
   if (w.inflictsFrost) traits.push('Givre');
   if (w.inflictsStun) traits.push('Étourdissement');
   if (w.lifestealRatio && w.lifestealRatio > 0) {
-    traits.push(`Vol de vie ${Math.round(w.lifestealRatio * 100)} %`);
+    traits.push(`+${points(w.lifestealRatio)} Vol de vie`);
   }
-  if (w.throwable) traits.push('Distance / Lancer');
+  if (w.throwable && !shootsArrows(w)) traits.push('Se lance');
   return traits;
 }
 
@@ -273,10 +314,37 @@ export function compareWeaponItems(
   const rightDmg = getEffectiveWeaponDamageRange(right, rightQuality, rightTier);
 
   const rows: StatDiffRow[] = [];
+  const leftBrute: Brute = left
+    ? {
+        ...brute,
+        weapons: leftOwned ? brute.weapons : [...brute.weapons, left.id],
+        favoriteWeapon: left.id,
+        weaponUpgrades: { ...wUp, [left.id]: leftTier },
+      }
+    : brute;
+  const rightBrute: Brute = {
+    ...brute,
+    weapons: rightOwned ? brute.weapons : [...brute.weapons, right.id],
+    favoriteWeapon: right.id,
+    weaponUpgrades: { ...wUp, [right.id]: rightTier },
+  };
+  // Le chiffre qui compte : les dégâts de CE combattant, affinités comprises.
+  const lHit = computeFullCombatStats(leftBrute).hitDmg;
+  const rHit = computeFullCombatStats(rightBrute).hitDmg;
+  const lTotal = lHit.avg * (left?.guaranteedDouble ? 2 : 1);
+  const rTotal = rHit.avg * (right.guaranteedDouble ? 2 : 1);
+  rows.push({
+    key: 'yours',
+    label: 'Vos dégâts par coup',
+    leftText: left ? `${lHit.min} à ${lHit.max}${left.guaranteedDouble ? ' ×2' : ''}` : '—',
+    rightText: `${rHit.min} à ${rHit.max}${right.guaranteedDouble ? ' ×2' : ''}`,
+    deltaText: `${fmtSignedOneDecimal(rTotal - lTotal)} moy.`,
+    direction: Math.abs(rTotal - lTotal) < 0.5 ? 'same' : rTotal > lTotal ? 'up' : 'down',
+  });
   const dptDiff = rightDmg.dpt - leftDmg.dpt;
   rows.push({
     key: 'damage',
-    label: left?.guaranteedDouble || right.guaranteedDouble ? 'Dégâts / attaque' : 'Dégâts',
+    label: 'Dégâts de l’arme seule',
     leftText: left
       ? `${leftDmg.lo}–${leftDmg.hi}${left.guaranteedDouble ? ' ×2' : ''}`
       : '—',
@@ -286,19 +354,19 @@ export function compareWeaponItems(
   });
 
   pushNumericDiff(rows, 'speedBonus', 'Rapidité', left?.speedBonus ?? 0, right.speedBonus);
-  pushNumericDiff(rows, 'comboChance', 'Combo', left?.comboChance ?? 0, right.comboChance, { isPct: true });
-  pushNumericDiff(rows, 'blockBonus', 'Parade', left?.blockBonus ?? 0, right.blockBonus ?? 0, { isPct: true });
-  pushNumericDiff(rows, 'counterBonus', 'Contre', left?.counterBonus ?? 0, right.counterBonus ?? 0, { isPct: true });
+  pushNumericDiff(rows, 'comboChance', 'Combo', left?.comboChance ?? 0, right.comboChance, { isPts: true });
+  pushNumericDiff(rows, 'blockBonus', 'Parade', left?.blockBonus ?? 0, right.blockBonus ?? 0, { isPts: true });
+  pushNumericDiff(rows, 'counterBonus', 'Contre', left?.counterBonus ?? 0, right.counterBonus ?? 0, { isPts: true });
   pushNumericDiff(rows, 'disarmChance', 'Désarmement', left?.disarmChance ?? 0, right.disarmChance ?? 0, { isPct: true });
-  pushNumericDiff(rows, 'extraPostureDmg', 'Dég. Posture', left?.extraPostureDmg ?? 0, right.extraPostureDmg ?? 0);
+  pushNumericDiff(rows, 'extraPostureDmg', 'Dégâts de posture', left?.extraPostureDmg ?? 0, right.extraPostureDmg ?? 0);
 
   if (left && Math.abs(right.reach - left.reach) >= 0.05) {
     const rDiff = right.reach - left.reach;
     rows.push({
       key: 'reach',
       label: 'Portée',
-      leftText: `${left.reach.toFixed(1)}`,
-      rightText: `${right.reach.toFixed(1)}`,
+      leftText: left.reach.toFixed(1).replace('.', ','),
+      rightText: right.reach.toFixed(1).replace('.', ','),
       deltaText: fmtSignedOneDecimal(rDiff),
       direction: rDiff > 0 ? 'up' : 'down',
     });
@@ -307,36 +375,20 @@ export function compareWeaponItems(
       key: 'reach',
       label: 'Portée',
       leftText: '—',
-      rightText: `${right.reach.toFixed(1)}`,
-      deltaText: `+${right.reach.toFixed(1)}`,
+      rightText: right.reach.toFixed(1).replace('.', ','),
+      deltaText: `+${right.reach.toFixed(1).replace('.', ',')}`,
       direction: 'up',
     });
   }
 
-  const leftTraits = left ? getWeaponTraits(left) : [];
-  const rightTraits = getWeaponTraits(right);
+  const leftTraits = left ? weaponTraits(left) : [];
+  const rightTraits = weaponTraits(right);
   const leftSet = new Set(leftTraits);
   const rightSet = new Set(rightTraits);
 
   const gainedTraits = rightTraits.filter((t) => !leftSet.has(t));
   const lostTraits = leftTraits.filter((t) => !rightSet.has(t));
   const sharedTraits = rightTraits.filter((t) => leftSet.has(t));
-
-  const leftBrute: Brute = left
-    ? {
-        ...brute,
-        weapons: leftOwned ? brute.weapons : [...brute.weapons, left.id],
-        favoriteWeapon: left.id,
-        weaponUpgrades: { ...wUp, [left.id]: leftTier },
-      }
-    : brute;
-
-  const rightBrute: Brute = {
-    ...brute,
-    weapons: rightOwned ? brute.weapons : [...brute.weapons, right.id],
-    favoriteWeapon: right.id,
-    weaponUpgrades: { ...wUp, [right.id]: rightTier },
-  };
 
   const leftIp = computePowerRating(leftBrute);
   const rightIp = computePowerRating(rightBrute);
@@ -346,6 +398,7 @@ export function compareWeaponItems(
     leftIp,
     rightIp,
     rows,
+    props: propChanges(left?.props, right.props),
     gainedTraits,
     lostTraits,
     sharedTraits,

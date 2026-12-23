@@ -1,7 +1,7 @@
 import { BuildClassId, BruteStats, GearDef, GearId, GearSlot, OffhandKind, Rarity, WeaponDef, WeaponId } from './types';
 
 /**
- * Extension massive du catalogue Niv. 1 -> 75 :
+ * Extension massive du catalogue de niveau 1 -> 75 :
  * - 45 nouvelles armes (9 par classe, couvrant toutes les raretés Commun -> Légendaire)
  *   exploitant les 16 nouveaux skins Canvas2D (glaive_romain, cimeterre_sable, hache_double,
  *   morgenstern, lance_soleil, arbalete, arc_composite, arc_cristal, grimoire_astral,
@@ -30,14 +30,14 @@ export const EXPANDED_WEAPONS: Record<WeaponId, WeaponDef> = {
     minLevel: 2, allowedClasses: ['gladiateur'],
     minDmg: 13, maxDmg: 19, speedBonus: 2, reach: 1.35, comboChance: 0.24, blockBonus: 0.16, counterBonus: 0.15,
     rarity: 'commun', price: 95, accentColor: '#C8703D',
-    description: 'Glaive romain en bronze forgé pour les premiers duels (+16 % Parade, +15 % Contre).',
+    description: 'Glaive romain en bronze forgé pour les premiers duels.',
   }),
   lance_milice: w('lance_milice', {
     name: 'Pique de la Milice', type: 'polearm', visualKey: 'lance', masteryFamily: 'polearm',
     minLevel: 6, allowedClasses: ['gladiateur'],
     minDmg: 16, maxDmg: 24, speedBonus: 1, reach: 1.95, comboChance: 0.2, blockBonus: 0.15, counterBonus: 0.22,
     rarity: 'peu_commun', price: 145, accentColor: '#22C55E',
-    description: 'Pique d’arène à longue allonge (+22 % Contre).',
+    description: 'Pique d’arène à longue allonge.',
   }),
   cimeterre_gladiateur: w('cimeterre_gladiateur', {
     name: 'Sabre des Sables', type: 'blade', visualKey: 'cimeterre_sable', masteryFamily: 'blade',
@@ -51,7 +51,7 @@ export const EXPANDED_WEAPONS: Record<WeaponId, WeaponDef> = {
     minLevel: 16, allowedClasses: ['gladiateur'],
     minDmg: 20, maxDmg: 30, speedBonus: 2, reach: 1.4, comboChance: 0.26, blockBonus: 0.2, counterBonus: 0.2,
     extraPostureDmg: 8, rarity: 'rare', price: 280, accentColor: '#38BDF8',
-    description: 'Glaive d’élite de la garde (+20 % Parade & Contre, +8 dégâts Posture).',
+    description: 'Glaive d’élite de la garde.',
   }),
   morgenstern_legion: w('morgenstern_legion', {
     name: 'Morgenstern de Légion', type: 'blunt', visualKey: 'morgenstern', masteryFamily: 'blunt',
@@ -65,7 +65,7 @@ export const EXPANDED_WEAPONS: Record<WeaponId, WeaponDef> = {
     minLevel: 30, allowedClasses: ['gladiateur'],
     minDmg: 24, maxDmg: 34, speedBonus: 2, reach: 1.55, comboChance: 0.24, blockBonus: 0.2, counterBonus: 0.22,
     inflictsFrost: true, rarity: 'rare', price: 470, accentColor: '#7DD3FC',
-    description: 'Épée gravée de runes de givre (+20 % Parade, +22 % Contre · Givre).',
+    description: 'Épée gravée de runes de givre.',
   }),
   hallebarde_imperiale: w('hallebarde_imperiale', {
     name: 'Hallebarde Impériale', type: 'polearm', visualKey: 'hallebarde', masteryFamily: 'polearm',
@@ -79,14 +79,14 @@ export const EXPANDED_WEAPONS: Record<WeaponId, WeaponDef> = {
     minLevel: 52, allowedClasses: ['gladiateur'],
     minDmg: 28, maxDmg: 39, speedBonus: 2, reach: 1.95, comboChance: 0.25, disarmChance: 0.15, blockBonus: 0.2, counterBonus: 0.25,
     inflictsBurn: true, rarity: 'legendaire', price: 820, accentColor: '#FACC15',
-    description: 'Lance ailée forgée dans l’or solaire (+25 % Contre · Brûlure).',
+    description: 'Lance ailée forgée dans l’or solaire.',
   }),
   glaive_immortel_olympe: w('glaive_immortel_olympe', {
     name: 'Épée Runique de l’Olympe', type: 'blade', visualKey: 'lame_runique', masteryFamily: 'blade',
     minLevel: 72, allowedClasses: ['gladiateur'],
     minDmg: 30, maxDmg: 42, speedBonus: 3, reach: 1.6, comboChance: 0.28, disarmChance: 0.16, blockBonus: 0.22, counterBonus: 0.26,
     guardBreak: true, rarity: 'legendaire', price: 1180, accentColor: '#FACC15',
-    description: 'Chef-d’œuvre runique Niv. 72 : brise la garde et domine les échanges.',
+    description: 'Chef-d’œuvre runique : il brise la garde et domine les échanges.',
   }),
 
   /* ==================== BERSERKER (9 nouvelles armes) ==================== */
@@ -109,7 +109,7 @@ export const EXPANDED_WEAPONS: Record<WeaponId, WeaponDef> = {
     minLevel: 9, allowedClasses: ['berserker'],
     minDmg: 20, maxDmg: 30, speedBonus: -2, reach: 1.45, comboChance: 0.14, disarmChance: 0.16, extraPostureDmg: 14,
     rarity: 'peu_commun', price: 190, accentColor: '#22C55E',
-    description: 'Masse hérissée de pointes : +14 dégâts de Posture.',
+    description: 'Masse hérissée de pointes, prise à bord d’un drakkar.',
   }),
   hache_double_fer: w('hache_double_fer', {
     name: 'Hache Double de Guerre', type: 'blade', visualKey: 'hache_double', masteryFamily: 'axe',
@@ -137,21 +137,21 @@ export const EXPANDED_WEAPONS: Record<WeaponId, WeaponDef> = {
     minLevel: 44, allowedClasses: ['berserker'],
     minDmg: 29, maxDmg: 41, speedBonus: -2, reach: 1.6, comboChance: 0.18, disarmChance: 0.16, inflictsBleed: true, lifestealRatio: 0.14,
     rarity: 'epique', price: 680, accentColor: '#E11D48',
-    description: 'Double hache vampirique (+14 % Vol de vie · Saignement).',
+    description: 'Double hache vampirique.',
   }),
   marteau_volcan_titan: w('marteau_volcan_titan', {
     name: 'Enclume de Muspelheim', type: 'blunt', visualKey: 'marteau_forge', masteryFamily: 'blunt',
     minLevel: 62, allowedClasses: ['berserker'],
     minDmg: 32, maxDmg: 44, speedBonus: -3, reach: 1.65, comboChance: 0.14, disarmChance: 0.2, guardBreak: true, inflictsBurn: true, extraPostureDmg: 20,
     rarity: 'legendaire', price: 960, accentColor: '#F97316',
-    description: 'Marteau volcanique légendaire : Brûlure, Brise-Garde et +20 Posture.',
+    description: 'Une enclume de géant, encore rouge. Elle vide les Postures et brûle ce qui reste.',
   }),
   lame_ragnarok: w('lame_ragnarok', {
     name: 'Lame du Ragnarök', type: 'blade', visualKey: 'lame_runique', masteryFamily: 'blade',
     minLevel: 74, allowedClasses: ['berserker'],
     minDmg: 33, maxDmg: 46, speedBonus: -1, reach: 1.7, comboChance: 0.18, disarmChance: 0.18, guardBreak: true, inflictsBleed: true, lifestealRatio: 0.14,
     rarity: 'legendaire', price: 1240, accentColor: '#FACC15',
-    description: 'Espadon runique ultime Niv. 74 : Brise-Garde, Saignement et +14 % Vol de vie.',
+    description: 'Ses runes s’allument au premier sang et boivent le reste.',
   }),
 
   /* ==================== RÔDEUR / ARCHER (9 nouvelles armes) ==================== */
@@ -216,7 +216,7 @@ export const EXPANDED_WEAPONS: Record<WeaponId, WeaponDef> = {
     minLevel: 73, allowedClasses: ['archer'],
     minDmg: 31, maxDmg: 44, speedBonus: 1, reach: 3, comboChance: 0.24, blockBonus: 0, throwable: true, guardBreak: true, inflictsBurn: true, extraPostureDmg: 14,
     rarity: 'legendaire', price: 1220, accentColor: '#FACC15',
-    description: 'Arbalète astrale Niv. 73 : carreaux solaires qui brisent la Garde et brûlent.',
+    description: 'Arbalète astrale : ses carreaux solaires brisent la garde et brûlent.',
   }),
 
   /* ==================== ARCANISTE (9 nouvelles armes) ==================== */
@@ -260,7 +260,7 @@ export const EXPANDED_WEAPONS: Record<WeaponId, WeaponDef> = {
     minLevel: 32, allowedClasses: ['arcaniste'],
     minDmg: 23, maxDmg: 33, speedBonus: 4, reach: 3, comboChance: 0.28, throwable: true, lifestealRatio: 0.14,
     rarity: 'rare', price: 485, accentColor: '#A855F7',
-    description: 'Croissant d’améthyste qui siphonne la vitalité ennemie (+14 % Vol de vie).',
+    description: 'Croissant d’améthyste qui siphonne la vitalité ennemie.',
   }),
   grimoire_eclipse: w('grimoire_eclipse', {
     name: 'Codex de l’Éclipse', type: 'arcane', visualKey: 'grimoire_astral', masteryFamily: 'arcane',
@@ -281,7 +281,7 @@ export const EXPANDED_WEAPONS: Record<WeaponId, WeaponDef> = {
     minLevel: 74, allowedClasses: ['arcaniste'],
     minDmg: 30, maxDmg: 42, speedBonus: 5, reach: 3, comboChance: 0.32, throwable: true, lifestealRatio: 0.15, inflictsFrost: true,
     rarity: 'legendaire', price: 1240, accentColor: '#C084FC',
-    description: 'Bâton cosmique Niv. 74 : Givre et +15 % Vol de vie sur chaque tir.',
+    description: 'Un bout de nuit sans étoiles. Il gèle, et il garde ce qu’il prend.',
   }),
 
   /* ==================== ASSASSIN (9 nouvelles armes) ==================== */
@@ -311,7 +311,7 @@ export const EXPANDED_WEAPONS: Record<WeaponId, WeaponDef> = {
     minLevel: 16, allowedClasses: ['assassin'],
     minDmg: 18, maxDmg: 26, speedBonus: 4, reach: 1.35, comboChance: 0.38, blockBonus: 0.1, counterBonus: 0.2, inflictsBleed: true,
     rarity: 'rare', price: 280, accentColor: '#38BDF8',
-    description: 'Lame courbe affûtée (+20 % Contre · Saignement).',
+    description: 'Lame courbe affûtée.',
   }),
   kusarigama_venin: w('kusarigama_venin', {
     name: 'Kusarigama Vipère', type: 'exotic', visualKey: 'kusarigama', masteryFamily: 'blade',
@@ -339,14 +339,14 @@ export const EXPANDED_WEAPONS: Record<WeaponId, WeaponDef> = {
     minLevel: 62, allowedClasses: ['assassin'],
     minDmg: 28, maxDmg: 40, speedBonus: 5, reach: 1.6, comboChance: 0.38, disarmChance: 0.16, counterBonus: 0.22, inflictsFrost: true, lifestealRatio: 0.14,
     rarity: 'legendaire', price: 960, accentColor: '#FACC15',
-    description: 'Faux cristalline mythique : Givre et +14 % Vol de vie.',
+    description: 'Faux de cristal noir : elle gèle la plaie et en boit la chaleur.',
   }),
   griffe_neant_ultime: w('griffe_neant_ultime', {
     name: 'Griffes du Néant', type: 'blade', visualKey: 'griffe_ombre', masteryFamily: 'blade',
     minLevel: 74, allowedClasses: ['assassin'],
     minDmg: 24, maxDmg: 34, speedBonus: 6, reach: 1.25, comboChance: 0.52, counterBonus: 0.2, guaranteedDouble: true, inflictsBleed: true,
     rarity: 'legendaire', price: 1240, accentColor: '#FACC15',
-    description: 'Double frappe mortelle Niv. 74 · vitesse maximale et Saignement.',
+    description: 'Deux lames, deux plaies, avant même que la cible ait vu la première.',
   }),
 };
 
@@ -468,9 +468,19 @@ const LINE_THEME: Record<BuildClassId, {
   palettes: [string, string][];
   models: Record<GearSlot, [GearId, GearId, GearId, GearId, GearId, GearId]>;
   nouns: Record<GearSlot, string>;
+  /** une phrase par collection, dans l'ordre des suffixes */
+  lore: string[];
 }> = {
   gladiateur: {
     suffixes: ['d’Acier Brut', 'du Chevalier', 'de Mithril', 'de Valkyrie', 'du Paladin', 'Solaire'],
+    lore: [
+      'Acier sorti du feu, à peine limé : l’équipement des premiers combats.',
+      'Bleu et argent, aux armes d’une maison qui n’a jamais reculé.',
+      'Un métal clair et léger, qui sonne à chaque coup paré.',
+      'Or rose et plumes blanches. Une valkyrie choisit qui tombe.',
+      'Bleu profond, filets d’or : la foi d’abord, la lame ensuite.',
+      'Or poli et rubis, forgés à midi. On vous voit venir de loin.',
+    ],
     palettes: [
       ['copper', 'iron'],
       ['cobalt', 'silver'],
@@ -491,6 +501,14 @@ const LINE_THEME: Record<BuildClassId, {
   },
   berserker: {
     suffixes: ['du Barbare', 'du Loup Gris', 'de la Forge', 'du Dragon', 'du Volcan', 'de Muspelheim'],
+    lore: [
+      'Cuivre et fourrure, pris sur une bête qui n’était pas d’accord.',
+      'Fer et fourrure claire : la meute reconnaît les siens.',
+      'Acier rouge et laiton, encore chauds de l’enclume.',
+      'Écailles rouges bordées d’or. Le dragon, lui, n’a pas survécu.',
+      'Obsidienne et braise : ça fume dès que la rage monte.',
+      'Acier sang et feu, rapportés du royaume des géants.',
+    ],
     palettes: [
       ['copper', 'fur'],
       ['iron', 'furWhite'],
@@ -511,6 +529,14 @@ const LINE_THEME: Record<BuildClassId, {
   },
   archer: {
     suffixes: ['du Guetteur', 'd’Émeraude', 'des Neiges', 'du Loup Blanc', 'de l’Aigle Royal', 'Boréal'],
+    lore: [
+      'Cuir discret des veilleurs de remparts.',
+      'Vert profond, pour disparaître entre les feuilles.',
+      'Cristal et argent : on ne voit le tireur qu’après la flèche.',
+      'Fourrure blanche des longues traques d’hiver.',
+      'Or rose et plumes de rapace : l’œil qui ne rate pas.',
+      'Mithril et or, aux couleurs des nuits du Nord.',
+    ],
     palettes: [
       ['leather', 'copper'],
       ['emeraldSteel', 'jade'],
@@ -530,7 +556,15 @@ const LINE_THEME: Record<BuildClassId, {
     },
   },
   arcaniste: {
-    suffixes: ['du Scribe', 'de Cobalt', 'd’Améthyste', 'du Cosmos', 'de l’Oracle', 'Céleste'],
+    suffixes: ['du Scribe', 'de Cobalt', 'd’Améthyste', 'des Astres', 'de l’Oracle', 'Céleste'],
+    lore: [
+      'Toile simple tachée d’encre : tous les maîtres ont commencé là.',
+      'Bleu de cobalt et gemmes froides : le mana y coule droit.',
+      'Violet et argent, pour les esprits qui veillent tard.',
+      'Un ciel de nuit cousu d’or.',
+      'Améthyste et givre. L’Oracle sait déjà comment ce combat finit.',
+      'Or et cristal de givre, taillés pour parler aux étoiles.',
+    ],
     palettes: [
       ['cloth', 'copper'],
       ['cobalt', 'gemB'],
@@ -551,6 +585,14 @@ const LINE_THEME: Record<BuildClassId, {
   },
   assassin: {
     suffixes: ['des Ruelles', 'de Jade', 'd’Oni', 'du Shogun', 'du Lotus Noir', 'de l’Oni Éternel'],
+    lore: [
+      'Cuir noir et fer terne : rien qui brille, rien qui sonne.',
+      'Jade et obsidienne, signes d’une guilde dont on tait le nom.',
+      'Rouge et noir : la dernière grimace que voient les victimes.',
+      'Acier sombre et or : l’ombre officielle du palais.',
+      'Violet profond. Le lotus noir ne fleurit que la nuit.',
+      'L’Oni ne s’enlève plus. Son porteur ne le demande pas.',
+    ],
     palettes: [
       ['darkLeather', 'iron'],
       ['jade', 'obsidian'],
@@ -570,6 +612,18 @@ const LINE_THEME: Record<BuildClassId, {
     },
   },
 };
+
+/** « Gants Célestes », « Capuche Boréale » : l'adjectif s'accorde avec la pièce. */
+const FEMININE = new Set(['Cuirasse', 'Médaille', 'Griffe', 'Capuche', 'Tunique', 'Mantille', 'Robe', 'Veste', 'Main-gauche']);
+const FEMININE_PLURAL = new Set(['Spalières', 'Épaulières', 'Épaulettes', 'Griffes']);
+const PLURAL = new Set(['Gantelets', 'Cestes', 'Gants']);
+function agree(noun: string, suffix: string): string {
+  if (suffix !== 'Solaire' && suffix !== 'Boréal' && suffix !== 'Céleste') return suffix;
+  if (FEMININE_PLURAL.has(noun)) return suffix === 'Boréal' ? 'Boréales' : `${suffix}s`;
+  if (PLURAL.has(noun)) return suffix === 'Boréal' ? 'Boréaux' : `${suffix}s`;
+  if (FEMININE.has(noun)) return suffix === 'Boréal' ? 'Boréale' : suffix;
+  return suffix;
+}
 
 const CLASS_SHORT: Record<BuildClassId, string> = {
   gladiateur: 'glad',
@@ -635,13 +689,13 @@ export function buildExpandedGear(): Record<GearId, GearDef> {
         const id = `${CLASS_SHORT[classId]}_${slot}_${spec.key}`;
         const g: GearDef = {
           id,
-          name: `${noun} ${suffix}`,
+          name: `${noun} ${agree(noun, suffix)}`,
           slot,
           rarity: spec.rarity,
           minLevel: spec.baseLevel + SLOT_OFFSET[slot],
           allowedClasses: [classId],
           price: Math.round((spec.price * wgt.price) / 5) * 5,
-          description: `Variante ${suffix} (${spec.rarity === 'commun' ? 'Commun' : spec.rarity === 'peu_commun' ? 'Inhabituel' : spec.rarity === 'rare' ? 'Rare' : spec.rarity === 'epique' ? 'Épique' : 'Légendaire'}) — coupe alternative pour affiner votre build.`,
+          description: theme.lore[li],
           accentColor: RARITY_COLOR[spec.rarity],
           statBonuses: stats,
           offhand,

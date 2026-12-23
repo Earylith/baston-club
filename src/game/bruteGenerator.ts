@@ -1,4 +1,6 @@
 import { getStatAffinity } from './statAffinity';
+import { DEFAULT_ELO, ELO_REV, getBotElo, type Care } from './elo';
+import { getRivalPetLevel } from './pets';
 import {
   ACCESSORY_STYLES,
   BEARD_STYLES,
@@ -25,6 +27,7 @@ import {
   BASE_VITALITY,
   getPassiveStatScale,
   VITALITY_MULT,
+  settleHp,
   canClassUseItem,
   COMBAT_CAPS,
   COMBAT_CLASSES,
@@ -42,6 +45,10 @@ import {
 } from './balance';
 import { MASTERY_RANK_XP, MAX_MASTERY_RANK } from './weaponMastery';
 import { KIT_REV } from './classContent';
+import { scalingValue, weaponScaling } from './attributes';
+import { BUILD_CRAFT, BuildDef, buildOf, getClassBuilds, standardBuild } from './builds';
+import { THEME_AGES, themePieceId } from './themeGear';
+import { addProperties, PropertyMap } from './properties';
 import { computeAggregatedSetBonuses } from './gearSets';
 import { computeTalentBonuses, getAvailableTalents, getClassTalentTree, getOwnedTalentIds } from './talents';
 import { computeCraftingBonuses } from './crafting';
@@ -103,6 +110,21 @@ export function randomAppearance(seed: number): BruteAppearance {
   };
 }
 
+/** Niveaux déjà gagnés mais pas encore pris : l'expérience reste, on peut les rattraper tous d'affilée. */
+export function countPendingLevelUps(brute: Pick<Brute, 'level' | 'xp'>, untilLevel = MAX_LEVEL): number {
+  let level = brute.level;
+  let xp = brute.xp;
+  let count = 0;
+  while (level < Math.min(MAX_LEVEL, untilLevel)) {
+    const need = getXpForNextLevel(level);
+    if (xp < need) break;
+    xp -= need;
+    level++;
+    count++;
+  }
+  return count;
+}
+
 export function getXpForNextLevel(level: number): number {
   if (level >= MAX_LEVEL) return 0;
   const lv = Math.max(1, Math.floor(level));
@@ -131,7 +153,7 @@ export function getTrainingCost(
   _classId?: BuildClassId
 ): number {
   if (stat === 'hp') {
-    return Math.round((55 + Math.max(0, currentVal - 75) * 2.0) / 5) * 5;
+    return Math.round((35 + Math.max(0, currentVal - 75) * 1.0) / 5) * 5;
   }
   return Math.round((60 + Math.max(0, currentVal - 4) * 20) / 5) * 5;
 }
@@ -141,7 +163,7 @@ export function trainBruteStat(brute: Brute, stat: keyof BruteStats): Brute | nu
   const classId = getBruteCombatClass(brute).id;
   const cost = getTrainingCost(stat, brute.stats[stat], classId);
   if (brute.gold < cost) return null;
-  const delta = stat === 'hp' ? 10 : 1;
+  const delta = stat === 'hp' ? LEVEL_UP_TUNING.trainHpPerPoint : 1;
   return {
     ...brute,
     gold: brute.gold - cost,
@@ -151,6 +173,23 @@ export function trainBruteStat(brute: Brute, stat: keyof BruteStats): Brute | nu
       [stat]: brute.stats[stat] + delta,
     },
   };
+}
+
+/** Plusieurs séances d'affilée : combien l'or et le niveau en permettent, leur prix total et le résultat. */
+export function planTraining(
+  brute: Brute,
+  stat: keyof BruteStats,
+  sessions: number
+): { brute: Brute; sessions: number; cost: number; gain: number } {
+  let out = brute;
+  let done = 0;
+  while (done < sessions) {
+    const next = trainBruteStat(out, stat);
+    if (!next) break;
+    out = next;
+    done++;
+  }
+  return { brute: out, sessions: done, cost: brute.gold - out.gold, gain: out.stats[stat] - brute.stats[stat] };
 }
 
 export interface AggregatedGearBonuses {
@@ -171,6 +210,8 @@ export interface AggregatedGearBonuses {
   resourceRegen: number;
   /** un vrai bouclier en main gauche (carquois, grimoire, main-gauche et trophée n'en sont pas) */
   hasShield: boolean;
+  /** propriétés uniques des pièces, ensembles, gemmes et runes (celles de l'arme s'y ajoutent en combat) */
+  props: PropertyMap;
 }
 
 export const MAX_EQUIPPED_SPELLS = 4;
@@ -201,6 +242,7 @@ export function computeGearBonuses(brute: Brute): AggregatedGearBonuses {
     rageGainBonus: 0,
     resourceRegen: 0,
     hasShield: false,
+    props: {},
   };
   const eq = brute.equippedGear;
   if (eq) {
@@ -226,6 +268,8 @@ export function computeGearBonuses(brute: Brute): AggregatedGearBonuses {
       result.postureBonus += (def.postureBonus ?? 0) + tier * 5;
       result.startingRage += (def.startingRage ?? 0) + (def.startingRage ? tier * 4 : 0);
       result.rageGainBonus += (def.rageGainBonus ?? 0) + (def.rageGainBonus ? tier * 0.03 : 0);
+      // La forge renforce aussi les propriétés uniques : +10 % de leur valeur par niveau.
+      addProperties(result.props, def.props, 1 + tier * COMBAT_CAPS.propertyBonusPerTier);
     }
 
     // Add unlocked Armor Set (Panoplie) bonuses before applying PvP combat caps
@@ -241,6 +285,9 @@ export function computeGearBonuses(brute: Brute): AggregatedGearBonuses {
     result.spellBoost += setBonuses.spellBoost;
     result.postureBonus += setBonuses.postureBonus;
     result.startingRage += setBonuses.startingRage;
+    result.rageGainBonus += setBonuses.rageGainBonus;
+    result.resourceRegen += setBonuses.resourceRegen;
+    addProperties(result.props, setBonuses.props);
 
     // Add socketed Gems & Forge Enchantments
     const craftBonuses = computeCraftingBonuses(brute);
@@ -255,6 +302,7 @@ export function computeGearBonuses(brute: Brute): AggregatedGearBonuses {
     result.spellBoost += craftBonuses.spellBoost;
     result.postureBonus += craftBonuses.postureBonus;
     result.startingRage += craftBonuses.startingRage;
+    addProperties(result.props, craftBonuses.props);
   }
 
   // Add Class Talent Tree combat bonuses (applies even without gear equipped)
@@ -285,10 +333,7 @@ export function computeGearBonuses(brute: Brute): AggregatedGearBonuses {
   result.postureBonus += sealBonuses.postureBonus;
   result.startingRage += sealBonuses.startingRage;
 
-  result.damageReduction = Math.min(COMBAT_CAPS.maxDamageReduction, result.damageReduction);
-  result.reflectRatio = Math.min(COMBAT_CAPS.maxReflectRatio, result.reflectRatio);
-  result.lifestealRatio = Math.min(COMBAT_CAPS.maxLifestealRatio, result.lifestealRatio);
-  result.spellBoost = Math.min(COMBAT_CAPS.maxGearSpellBoost, result.spellBoost);
+  // Des points, pas des parts : la règle share() (attributes.ts) les convertit en combat.
   return result;
 }
 
@@ -353,7 +398,8 @@ export function computeEffectiveStats(brute: Brute): BruteStats {
 
   // Permanent PvE Champion Seal HP bonus (Gorgon & Kronos)
   const sealBonuses = computeChampionSealBonuses(brute);
-  const finalHp = Math.round(hp * VITALITY_MULT * (1 + sealBonuses.hpPct));
+  const fullHp = hp * VITALITY_MULT * (1 + sealBonuses.hpPct);
+  const finalHp = Math.round(brute.bossId ? fullHp : settleHp(fullHp, getBruteCombatClass(brute).id, brute.level));
 
   return { hp: finalHp, strength, agility, speed, intelligence };
 }
@@ -408,6 +454,9 @@ export function createStarterBrute(
     seed,
     kitRev: KIT_REV,
     socleRev: SOCLE_REV,
+    statRev: STAT_REV,
+    elo: DEFAULT_ELO,
+    eloRev: ELO_REV,
   };
 }
 
@@ -429,7 +478,7 @@ const BOSS_CLASS: Record<string, BuildClassId> = {
  * véritable défi PvE supérieur aux rivaux classiques (1.12x -> 1.33x).
  */
 export const BOSS_POWER: Record<string, number> = {
-  boss_gorgon: 1.12,
+  boss_gorgon: 1,
   boss_sylla: 1.14,
   boss_pyrrhos: 1.16,
   boss_kurokage: 1.18,
@@ -459,10 +508,12 @@ export function createBossBrute(
   const effectiveLevel = isHeroic ? Math.max(boss.level + 4, Math.min(MAX_LEVEL, opts.heroicLevel!)) : boss.level;
   const cls = BOSS_CLASS[boss.id] ?? 'gladiateur';
   const profile = getChampionProfile(boss.id);
-  const base = generateRivalBrute(boss.name, effectiveLevel, isHeroic ? 8484 : 4242, cls);
+  // Un champion suit toujours la voie classique de sa classe : ses armes sont faites pour elle.
+  const base = generateRivalBrute(boss.name, effectiveLevel, isHeroic ? 8484 : 4242, cls, standardBuild(cls).id);
   const basePower = opts.powerOverride ?? profile?.powerMult ?? BOSS_POWER[boss.id] ?? 1.16;
   const m = isHeroic ? basePower * 1.08 : basePower;
   const hpMult = (profile?.hpMult ?? 1.26) * (isHeroic ? 1.12 : 1);
+  const novice = !isHeroic && profile?.novice === true;
   const stats: BruteStats = {
     hp: Math.round(base.stats.hp * hpMult),
     strength: Math.round(base.stats.strength * m),
@@ -474,10 +525,10 @@ export function createBossBrute(
   // Ses armes emblématiques d'abord, forgées selon son rang + qualité Exceptionnelle/Mythique
   const weapons = Array.from(new Set([...boss.weapons, ...base.weapons])).slice(0, Math.max(boss.weapons.length, base.weapons.length));
   const { weapon: wTier, gear: gTier } = getExpectedUpgradeTiers(effectiveLevel);
-  const bossWeaponTier = Math.min(COMBAT_CAPS.maxUpgradeTier, Math.max(1, wTier + (isHeroic ? 1 : 0)));
+  const bossWeaponTier = novice ? 0 : Math.min(COMBAT_CAPS.maxUpgradeTier, Math.max(1, wTier + (isHeroic ? 1 : 0)));
   const weaponUpgrades: Partial<Record<WeaponId, number>> = {};
-  if (weapons[0]) weaponUpgrades[weapons[0]] = bossWeaponTier;
-  if (weapons[1]) weaponUpgrades[weapons[1]] = Math.max(1, bossWeaponTier - 1);
+  if (weapons[0] && !novice) weaponUpgrades[weapons[0]] = bossWeaponTier;
+  if (weapons[1] && !novice) weaponUpgrades[weapons[1]] = Math.max(1, bossWeaponTier - 1);
   const masteryRank = Math.min(MAX_MASTERY_RANK, 2 + Math.floor(effectiveLevel / 3.5));
 
   // Équipement visuel iconique du Champion (en Héroïque, garde le stuff scalé au niveau Héroïque)
@@ -488,7 +539,7 @@ export function createBossBrute(
     }
   }
   const equippedGear: EquippedGear = {
-    ...(base.equippedGear ?? {}),
+    ...(novice ? {} : base.equippedGear ?? {}),
     ...validIconic,
   };
   const ownedGear = Array.from(
@@ -497,10 +548,10 @@ export function createBossBrute(
       ...Object.values(equippedGear).filter((id): id is GearId => Boolean(id && GEAR[id])),
     ])
   );
-  const gearUpgrades: Partial<Record<GearId, number>> = { ...(base.gearUpgrades ?? {}) };
-  const bossGearTier = Math.min(COMBAT_CAPS.maxUpgradeTier, Math.max(1, gTier + (isHeroic ? 1 : 0)));
+  const gearUpgrades: Partial<Record<GearId, number>> = novice ? {} : { ...(base.gearUpgrades ?? {}) };
+  const bossGearTier = novice ? 0 : Math.min(COMBAT_CAPS.maxUpgradeTier, Math.max(1, gTier + (isHeroic ? 1 : 0)));
   for (const gId of Object.values(equippedGear)) {
-    if (gId && GEAR[gId]) gearUpgrades[gId] = bossGearTier;
+    if (gId && GEAR[gId] && !novice) gearUpgrades[gId] = bossGearTier;
   }
 
   // Ses sorts d'abord (équipés en priorité), complétés par ceux de sa classe.
@@ -523,8 +574,8 @@ export function createBossBrute(
     stats,
     weapons,
     weaponUpgrades,
-    masteryXp: MASTERY_RANK_XP[masteryRank - 1] ?? 0,
-    weaponQuality: weapons[0] ? { [weapons[0]]: isHeroic ? 3 : 2 } : {},
+    masteryXp: novice ? 0 : MASTERY_RANK_XP[masteryRank - 1] ?? 0,
+    weaponQuality: weapons[0] && !novice ? { [weapons[0]]: isHeroic ? 3 : 2 } : {},
     favoriteWeapon: weapons[0] ?? null,
     ownedGear,
     equippedGear,
@@ -540,82 +591,32 @@ export function createBossBrute(
 }
 
 /**
- * Profils des rivaux. Chaque classe reçoit le même budget de points de stats par niveau
- * (calé sur la progression d'un joueur : départ de classe + montées de niveau) ; les poids
- * ne font que répartir ce budget. Les PV suivent le même rythme que ceux du joueur.
+ * Silhouette et main gauche des rivaux de chaque classe. Leurs caractéristiques viennent de leur voie (builds.ts).
  */
 const ARCHETYPES: {
   id: BuildClassId;
   name: string;
-  strW: number;
-  agiW: number;
-  spdW: number;
-  /** part d'Intelligence : la stat maîtresse de l'arcaniste, un appoint pour les autres */
-  intW: number;
   build: BruteAppearance['build'];
   /** chance de porter l'objet de main gauche de sa classe (bouclier, trophée, carquois, grimoire, main-gauche) */
   usesShieldChance: number;
 }[] = [
-  {
-    id: 'berserker',
-    name: 'Berserker',
-    strW: 1.7,
-    agiW: 0.8,
-    spdW: 0.9,
-    intW: 0.4,
-    build: 'heavy',
-    usesShieldChance: 0.8,
-  },
-  {
-    id: 'assassin',
-    name: 'Assassin',
-    strW: 0.9,
-    agiW: 1.55,
-    spdW: 1.25,
-    intW: 0.5,
-    build: 'agile',
-    usesShieldChance: 0.8,
-  },
-  {
-    id: 'arcaniste',
-    name: 'Arcaniste',
-    strW: 0.4,
-    agiW: 0.95,
-    spdW: 1.0,
-    intW: 1.85,
-    build: 'balanced',
-    usesShieldChance: 0.8,
-  },
-  {
-    id: 'gladiateur',
-    name: 'Gladiateur',
-    strW: 1.5,
-    agiW: 1.0,
-    spdW: 0.9,
-    intW: 0.46,
-    build: 'heavy',
-    usesShieldChance: 0.7,
-  },
-  {
-    id: 'archer',
-    name: 'Rôdeur',
-    strW: 0.8,
-    agiW: 1.6,
-    spdW: 1.1,
-    intW: 0.47,
-    build: 'agile',
-    usesShieldChance: 0.8,
-  },
+  { id: 'berserker', name: 'Berserker', build: 'heavy', usesShieldChance: 0.8 },
+  { id: 'assassin', name: 'Assassin', build: 'agile', usesShieldChance: 0.8 },
+  { id: 'arcaniste', name: 'Arcaniste', build: 'balanced', usesShieldChance: 0.8 },
+  { id: 'gladiateur', name: 'Gladiateur', build: 'heavy', usesShieldChance: 0.7 },
+  { id: 'archer', name: 'Rôdeur', build: 'agile', usesShieldChance: 0.8 },
 ];
 
 /** Points de caractéristique par niveau d’un ancien barème : sert encore à donner l’Intelligence aux sauvegardes d’avant cette caractéristique. */
 export const RIVAL_STAT_POINTS_PER_LEVEL = 4.2;
 
-/** Armes de la classe accessibles à ce niveau, des plus récentes aux plus anciennes. */
-export function getPreferredWeaponsForClass(classId: BuildClassId, level: number): WeaponId[] {
-  return WEAPON_LIST.filter((w) => w.allowedClasses?.includes(classId) && level >= getItemMinLevel(w))
-    .sort((a, b) => getItemMinLevel(b) - getItemMinLevel(a))
-    .map((w) => w.id);
+/** Armes de la voie accessibles à ce niveau, des plus récentes aux plus anciennes (voie classique par défaut). */
+export function getPreferredWeaponsForClass(classId: BuildClassId, level: number, build?: string): WeaponId[] {
+  const voie = buildOf(classId, build);
+  const ready = WEAPON_LIST.filter((w) => w.allowedClasses?.includes(classId) && level >= getItemMinLevel(w))
+    .sort((a, b) => getItemMinLevel(b) - getItemMinLevel(a));
+  const own = ready.filter((w) => (voie.standard ? !w.build : w.build === voie.id));
+  return (own.length > 0 ? own : ready.filter((w) => !w.build)).map((w) => w.id);
 }
 
 /** Nombre de pièces de stuff (hors bouclier) qu'un joueur porte en général à ce niveau. */
@@ -637,6 +638,64 @@ export function getExpectedUpgradeTiers(level: number): { weapon: number; gear: 
 }
 
 /**
+ * Ce qu'un joueur de cette voie prend dans les ensembles à thème : quatre pièces d'un ensemble, deux et
+ * deux, deux seulement, ou aucune. Les voies classiques s'en servent moins : la panoplie de classe leur va bien.
+ */
+function themePlan(build: BuildDef, level: number, rng: () => number): [string, GearId][] {
+  const r = rng();
+  const wanted: [string, number][] = build.standard
+    ? r < 0.5 ? [] : r < 0.75 ? [[pick(rng, build.sets), 2]] : r < 0.92 ? [[build.sets[0], 4]] : build.sets.slice(0, 2).map((t) => [t, 2])
+    : r < 0.12 ? [] : r < 0.3 ? [[pick(rng, build.sets), 2]] : r < 0.82 ? [[build.sets[0], 4]] : build.sets.slice(0, 2).map((t) => [t, 2]);
+  const taken = new Set<string>();
+  const out: [string, GearId][] = [];
+  for (const [theme, count] of wanted) {
+    for (let a = THEME_AGES.length - 1; a >= 0; a--) {
+      const ready = ['armor', 'helm', 'amulet', 'shoulders', 'gloves'].filter((slot) => {
+        const g = GEAR[themePieceId(theme, slot, THEME_AGES[a].age)];
+        return !taken.has(slot) && g && getItemMinLevel(g) <= level;
+      });
+      if (ready.length < count) continue;
+      while (ready.length > count) ready.splice(Math.floor(rng() * ready.length), 1);
+      for (const slot of ready) {
+        taken.add(slot);
+        out.push([slot, themePieceId(theme, slot, THEME_AGES[a].age)]);
+      }
+      break;
+    }
+  }
+  return out;
+}
+
+/** Les six adversaires d'un tableau : deux peu soigneux, trois ordinaires, un appliqué, dans le désordre. */
+const BOARD_CARE: readonly Care[] = [0, 0, 1, 1, 1, 2];
+
+/** Gemmes et runes qu'un joueur de ce niveau a serties, celles de sa voie. */
+export function getExpectedCraft(level: number): { gems: number; runes: number } {
+  return {
+    gems: level >= 60 ? 6 : level >= 45 ? 5 : level >= 32 ? 3 : level >= 18 ? 2 : level >= 10 ? 1 : 0,
+    runes: level >= 65 ? 5 : level >= 50 ? 4 : level >= 38 ? 2 : level >= 24 ? 1 : 0,
+  };
+}
+
+export function craftForLevel(
+  build: BuildDef,
+  level: number,
+  gear: GearId[],
+  rng: () => number,
+  care: Care = 2
+): Pick<Brute, 'gearGems' | 'gearEnchants'> {
+  const kit = BUILD_CRAFT[build.id];
+  const full = getExpectedCraft(level);
+  const gems = Math.ceil((full.gems * care) / 2);
+  const runes = Math.floor((full.runes * care) / 2);
+  const gearGems: Brute['gearGems'] = {};
+  const gearEnchants: Brute['gearEnchants'] = {};
+  gear.slice(0, gems).forEach((id) => (gearGems[id] = kit.gems[rng() < 0.65 ? 0 : 1]));
+  gear.slice(0, runes).forEach((id) => (gearEnchants[id] = kit.runes[rng() < 0.65 ? 0 : 1]));
+  return { gearGems, gearEnchants };
+}
+
+/**
  * Stuff d'un combattant de cette classe à ce niveau : le meilleur accessible, en nombre de
  * pièces croissant avec le niveau. Sert aux rivaux et, dans les tests, au « joueur type ».
  */
@@ -644,10 +703,17 @@ export function outfitForLevel(
   classId: BuildClassId,
   level: number,
   rng: () => number,
-  shieldChance: number
+  shieldChance: number,
+  build: BuildDef = standardBuild(classId),
+  care: Care = 2
 ): Pick<Brute, 'equippedGear' | 'ownedGear' | 'gearUpgrades'> {
+  // Les pièces à thème se choisissent par ensemble (themePlan) ; les pièces uniques, si elles servent la voie.
   const eligibleGear = GEAR_LIST.filter(
-    (g) => canClassUseItem(g, classId) && getItemMinLevel(g) <= level
+    (g) =>
+      canClassUseItem(g, classId) &&
+      getItemMinLevel(g) <= level &&
+      !g.theme &&
+      (!g.unique || Object.keys(g.props ?? {}).some((p) => build.props.includes(p as never)))
   );
   const pickBestGear = (slot: GearId) => {
     const pool = eligibleGear
@@ -667,7 +733,9 @@ export function outfitForLevel(
   const equippedGear: EquippedGear = {};
   const slotOrder: GearId[] = ['armor', 'helm', 'gloves', 'shoulders', 'amulet'];
   const slots = getExpectedGearSlotsForLevel(level);
+  if (care > 0) for (const [slot, id] of themePlan(build, level, rng)) equippedGear[slot as keyof EquippedGear] = id as never;
   for (const slot of slotOrder.slice(0, slots)) {
+    if (equippedGear[slot as keyof EquippedGear]) continue;
     const id = pickBestGear(slot);
     if (id) equippedGear[slot as keyof EquippedGear] = id as never;
   }
@@ -675,44 +743,61 @@ export function outfitForLevel(
 
   const ownedGear = Object.values(equippedGear).filter(Boolean) as GearId[];
   const gearUpgrades: Partial<Record<GearId, number>> = {};
-  const { gear: gTier } = getExpectedUpgradeTiers(level);
+  const gTier = getExpectedUpgradeTiers(level).gear - (care === 0 ? 1 : 0);
   if (gTier > 0) for (const gId of ownedGear) gearUpgrades[gId] = gTier;
   return { equippedGear, ownedGear, gearUpgrades };
 }
 
 /**
- * Doublure d'une classe : la montée de niveau d'un joueur type (moyenne de DOUBLURE_RUNS parties), du niveau 1
- * au niveau maximum. Les bots prennent ses caractéristiques et ses talents : ils se construisent comme les
- * joueurs, qui les remplaceront en face à face. Calculée une fois par classe, au premier bot (environ 15 ms).
+ * Doublure d'une voie : la montée de niveau d'un joueur type (moyenne de DOUBLURE_RUNS parties), du niveau 1
+ * au niveau demandé. Les bots prennent ses caractéristiques et ses talents : ils se construisent comme les
+ * joueurs, qui les remplaceront en face à face. Gardée en mémoire : la partie reprend là où elle s'était arrêtée.
  */
 const DOUBLURE_RUNS = 4;
-const DOUBLURE = new Map<BuildClassId, { stats: BruteStats; talents: string[] }[]>();
-function doublureOf(cls: BuildClassId): { stats: BruteStats; talents: string[] }[] {
-  const known = DOUBLURE.get(cls);
-  if (known) return known;
-  const sums: BruteStats[] = [];
-  const talents: string[][] = [];
-  for (let run = 0; run < DOUBLURE_RUNS; run++) {
-    let b = createStarterBrute('Doublure', hashString(`doublure_${cls}_${run}`), cls);
-    const note = () => {
-      const sum = (sums[b.level] ??= { hp: 0, strength: 0, agility: 0, speed: 0, intelligence: 0 });
-      sum.hp += b.stats.hp / DOUBLURE_RUNS;
-      sum.strength += b.stats.strength / DOUBLURE_RUNS;
-      sum.agility += b.stats.agility / DOUBLURE_RUNS;
-      sum.speed += b.stats.speed / DOUBLURE_RUNS;
-      sum.intelligence += (b.stats.intelligence ?? 0) / DOUBLURE_RUNS;
-      if (run === 0) talents[b.level] = [...(b.talents ?? [])];
-    };
-    note();
-    while (b.level < MAX_LEVEL) {
-      b = { ...b, xp: getXpForNextLevel(b.level) };
-      b = applyLevelUpChoice(b, autoPickLevelUp(b, generateLevelUpChoices(b)));
-      note();
-    }
+interface Doublure {
+  runs: Brute[];
+  /** par niveau (rien au rang 0) */
+  path: { stats: BruteStats; talents: string[] }[];
+}
+const DOUBLURE = new Map<string, Doublure>();
+function doublureOf(cls: BuildClassId, build: BuildDef, level: number): { stats: BruteStats; talents: string[] } {
+  let d = DOUBLURE.get(build.id);
+  if (!d) {
+    const runs = Array.from({ length: DOUBLURE_RUNS }, (_, run): Brute => ({ ...createStarterBrute('Doublure', hashString(`doublure_${cls}_${run}`), cls), build: build.id }));
+    DOUBLURE.set(build.id, (d = { runs, path: [] }));
   }
-  const path = sums.map((stats, lvl) => ({ stats, talents: talents[lvl] ?? [] }));
-  DOUBLURE.set(cls, path);
-  return path;
+  while (!d.path[level]) {
+    if (d.path.length > 0) d.runs = d.runs.map((b) => applyLevelUpChoice({ ...b, xp: getXpForNextLevel(b.level) }, autoPickLevelUp(b, generateLevelUpChoices(b))));
+    const stats: BruteStats = { hp: 0, strength: 0, agility: 0, speed: 0, intelligence: 0 };
+    for (const b of d.runs) {
+      stats.hp += b.stats.hp / DOUBLURE_RUNS;
+      stats.strength += b.stats.strength / DOUBLURE_RUNS;
+      stats.agility += b.stats.agility / DOUBLURE_RUNS;
+      stats.speed += b.stats.speed / DOUBLURE_RUNS;
+      stats.intelligence += (b.stats.intelligence ?? 0) / DOUBLURE_RUNS;
+    }
+    d.path[d.runs[0].level] = { stats, talents: [...(d.runs[0].talents ?? [])] };
+  }
+  return d.path[level];
+}
+
+type Butin = { id: string; rarity: Rarity; minLevel?: number; allowedClasses?: BuildClassId[] };
+/** Ce qu'une classe peut trouver, avec le niveau et l'attrait de chaque objet pour sa voie. */
+interface Vivier<T> {
+  items: readonly T[];
+  niveau: number[];
+  attrait: number[];
+}
+/** Préparé une fois par voie : le catalogue ne change pas en cours de partie. */
+const VIVIERS = new Map<string, Vivier<unknown>>();
+function vivier<T extends Butin>(nom: string, liste: readonly T[], cls: BuildClassId, build: BuildDef, fit: (x: T) => number): Vivier<T> {
+  const cle = `${nom}|${cls}|${build.id}`;
+  let v = VIVIERS.get(cle) as Vivier<T> | undefined;
+  if (!v) {
+    const items = liste.filter((x) => canClassUseItem(x, cls));
+    VIVIERS.set(cle, (v = { items, niveau: items.map((x) => getItemMinLevel(x)), attrait: items.map(fit) }));
+  }
+  return v;
 }
 
 /** Talents de la doublure, chaque palier pris dans la voie préférée du bot (ou l’autre, une fois sur cinq). */
@@ -731,7 +816,9 @@ export function generateRivalBrute(
   name: string,
   targetLevel: number,
   salt = 0,
-  forcedClass?: BuildClassId
+  forcedClass?: BuildClassId,
+  forcedBuild?: string,
+  care: Care = 2
 ): Brute {
   const cleanName = name.trim() || 'Brutus';
   const lvl = Math.max(1, Math.min(MAX_LEVEL, targetLevel));
@@ -742,8 +829,12 @@ export function generateRivalBrute(
   const arch = forcedClass ? ARCHETYPES.find((a) => a.id === forcedClass) ?? rolled : rolled;
   const origin = STARTER_ORIGINS.find((o) => o.id === arch.id) ?? STARTER_ORIGINS[0];
 
-  // Caractéristiques et talents d'un joueur de sa classe arrivé à ce niveau par les mêmes montées de niveau.
-  const doublure = doublureOf(arch.id)[lvl] ?? { stats: origin.stats, talents: [] };
+  // Sa voie : la classique quatre fois sur dix, sinon l'une des trois autres.
+  const voies = getClassBuilds(arch.id);
+  const build = forcedBuild ? buildOf(arch.id, forcedBuild) : rng() < 0.4 ? voies[0] : voies[1 + Math.floor(rng() * (voies.length - 1))];
+
+  // Caractéristiques et talents d'un joueur de cette voie arrivé à ce niveau par les mêmes montées de niveau.
+  const doublure = doublureOf(arch.id, build, lvl);
   const jitter = () => rng() * 2 - 1;
   const stats: BruteStats = {
     hp: Math.round(doublure.stats.hp + jitter() * 5),
@@ -755,15 +846,20 @@ export function generateRivalBrute(
 
   const weaponCount = Math.min(5, 2 + Math.floor(lvl / 5));
   const weapons: WeaponId[] = [];
+  // Les armes d'une autre voie que la sienne ne l'intéressent pas.
   const allowedWeapons = WEAPON_LIST.filter(
-    (w) => canClassUseItem(w, arch.id) && lvl >= getItemMinLevel(w)
+    (w) => canClassUseItem(w, arch.id) && lvl >= getItemMinLevel(w) && (!w.build || w.build === build.id)
   );
-  const preferredAllowed = getPreferredWeaponsForClass(arch.id, lvl);
+  const preferredAllowed = getPreferredWeaponsForClass(arch.id, lvl, build.id);
 
   for (let i = 0; i < weaponCount * 3 && weapons.length < weaponCount; i++) {
     let candidate: WeaponId;
-    if (weapons.length === 0 && preferredAllowed.length > 0) {
-      candidate = pick(rng, preferredAllowed.slice(0, Math.min(3, preferredAllowed.length)));
+    if (weapons.length === 0 && care === 0 && preferredAllowed.length > 1) {
+      // Peu soigneux : il se bat encore avec une arme d'avant.
+      candidate = preferredAllowed[Math.min(build.standard ? 2 : 1, preferredAllowed.length - 1)];
+    } else if (weapons.length === 0 && preferredAllowed.length > 0) {
+      // Une voie n'a que quatre armes, bien espacées : on garde la dernière en main.
+      candidate = build.standard ? pick(rng, preferredAllowed.slice(0, Math.min(3, preferredAllowed.length))) : preferredAllowed[0];
     } else if (preferredAllowed.length > 0 && rng() < 0.7) {
       candidate = pick(rng, preferredAllowed);
     } else {
@@ -794,10 +890,11 @@ export function generateRivalBrute(
   const appearance = randomAppearance(seed ^ 0x5f3759df);
   appearance.build = arch.build;
 
-  const { equippedGear, ownedGear, gearUpgrades } = outfitForLevel(arch.id, lvl, rng, arch.usesShieldChance);
+  const { equippedGear, ownedGear, gearUpgrades } = outfitForLevel(arch.id, lvl, rng, arch.usesShieldChance, build, care);
+  const { gearGems, gearEnchants } = craftForLevel(build, lvl, ownedGear ?? [], rng, care);
 
   const weaponUpgrades: Partial<Record<WeaponId, number>> = {};
-  const { weapon: wTier } = getExpectedUpgradeTiers(lvl);
+  const wTier = getExpectedUpgradeTiers(lvl).weapon - (care === 0 ? 1 : 0);
   if (weapons[0] && wTier > 0) {
     weaponUpgrades[weapons[0]] = wTier;
   }
@@ -805,13 +902,14 @@ export function generateRivalBrute(
   const rivalMasteryRank = Math.min(MAX_MASTERY_RANK, 1 + Math.floor(lvl / 4));
   // Son arme principale a pu sortir meilleure que la normale, comme celles du joueur.
   const weaponQuality: Partial<Record<WeaponId, number>> = {};
-  if (weapons[0] && lvl >= 4) weaponQuality[weapons[0]] = rollWeaponQuality(rng);
+  if (weapons[0] && lvl >= 4 && care > 0) weaponQuality[weapons[0]] = rollWeaponQuality(rng);
 
   return {
     id: `rival_${seed.toString(16)}`,
     name: cleanName,
     originId: arch.id,
     archetype: arch.name,
+    build: build.id,
     level: lvl,
     xp: 0,
     gold: 0,
@@ -828,14 +926,19 @@ export function generateRivalBrute(
     ownedGear,
     equippedGear,
     gearUpgrades,
+    gearGems,
+    gearEnchants,
     selectedTalents: {},
     talents: rivalTalents(arch.id, doublure.talents, rng),
     skills,
     equippedSpells: skills.filter((s) => SKILLS[s]?.kind === 'active').slice(0, MAX_EQUIPPED_SPELLS),
     pets,
+    petLevels: pets.length > 0 ? { [pets[0]]: Math.max(1, Math.round((getRivalPetLevel(lvl) * (care + 1)) / 3)) } : undefined,
     defeatedBosses: [],
     appearance,
     seed,
+    elo: getBotElo(lvl, seed, care),
+    eloRev: ELO_REV,
   };
 }
 
@@ -857,17 +960,28 @@ export function generateArenaOpponents(playerLevel: number, refreshNonce = 0): B
   }
   classes.push(pick(rng, ARCHETYPES).id);
 
+  // Tirage à part, pour que les noms et les classes d'un tableau restent ceux d'avant.
+  const careRng = createRng(hashString(`arena_care_${playerLevel}_${refreshNonce}`));
+  const cares = [...BOARD_CARE];
+  for (let i = cares.length - 1; i > 0; i--) {
+    const j = Math.floor(careRng() * (i + 1));
+    [cares[i], cares[j]] = [cares[j], cares[i]];
+  }
+
   const levelOffsets = [-1, 0, 0, 1, 1, 2];
   return chosenNames.map((name, i) => {
     const lvl = Math.max(1, Math.min(MAX_LEVEL, playerLevel + levelOffsets[i]));
-    return generateRivalBrute(name, lvl, refreshNonce * 17 + i, classes[i]);
+    return generateRivalBrute(name, lvl, refreshNonce * 17 + i, classes[i], undefined, cares[i]);
   });
 }
 
-/** Réglages de la montée de niveau (voir EQUILIBRAGE.md, réglés par simulation). */
 /** Version du socle de niveau : une sauvegarde plus ancienne reçoit au chargement les PV de classe déjà mérités. */
 export const SOCLE_REV = 1;
+/** Version du barème d'entraînement des PV : 1 depuis qu'un point vaut 4 PV (9 avant). */
+export const STAT_REV = 1;
+export const LEGACY_HP_PER_POINT = 9;
 
+/** Réglages de la montée de niveau (voir EQUILIBRAGE.md, réglés par simulation). */
 export const LEVEL_UP_TUNING = {
   /** socle gagné à chaque niveau, quel que soit le choix */
   baseHp: 8,
@@ -880,7 +994,7 @@ export const LEVEL_UP_TUNING = {
   trainPoints: 3,
   trainStep: 20,
   /** PV par point d'entraînement quand on choisit « Vie » */
-  trainHpPerPoint: 9,
+  trainHpPerPoint: 4,
   /**
    * PV de socle en plus par niveau pour une classe fragile. L’arcaniste monté niveau par niveau restait loin
    * derrière l’arcaniste rival de même niveau (30 à 38 % de victoires contre les classes, 25 % vers le niveau 10).
@@ -895,30 +1009,29 @@ export function getTrainingPoints(nextLevel: number): number {
 
 export type TrainStat = 'strength' | 'agility' | 'speed' | 'intelligence' | 'hp';
 export const TRAIN_STATS: { stat: TrainStat; label: string; short: string }[] = [
-  { stat: 'strength', label: 'Force', short: 'FOR' },
-  { stat: 'agility', label: 'Agilité', short: 'AGI' },
-  { stat: 'speed', label: 'Rapidité', short: 'RAP' },
-  { stat: 'intelligence', label: 'Intelligence', short: 'INT' },
+  { stat: 'strength', label: 'Force', short: 'Force' },
+  { stat: 'agility', label: 'Agilité', short: 'Agilité' },
+  { stat: 'speed', label: 'Rapidité', short: 'Rapidité' },
+  { stat: 'intelligence', label: 'Intelligence', short: 'Intelligence' },
   { stat: 'hp', label: 'Vie', short: 'PV' },
 ];
 
-/** Poids de chaque caractéristique dans le profil d'une classe. */
-export function getClassStatWeights(classId: BuildClassId): Record<'strength' | 'agility' | 'speed' | 'intelligence', number> {
-  const arch = ARCHETYPES.find((a) => a.id === classId) ?? ARCHETYPES[0];
-  return { strength: arch.strW, agility: arch.agiW, speed: arch.spdW, intelligence: arch.intW };
+/** Poids de chaque caractéristique dans une voie (la classique par défaut). */
+export function getClassStatWeights(classId: BuildClassId, build?: string): Record<'strength' | 'agility' | 'speed' | 'intelligence', number> {
+  return buildOf(classId, build).weights;
 }
 
-/** Caractéristique la plus en retard sur le profil de la classe. */
+/** Caractéristique la plus en retard sur le profil de la voie choisie. */
 export function laggingStat(brute: Brute): 'strength' | 'agility' | 'speed' | 'intelligence' {
-  const w = getClassStatWeights(getBruteCombatClass(brute).id);
+  const w = getClassStatWeights(getBruteCombatClass(brute).id, brute.build);
   return (['strength', 'agility', 'speed', 'intelligence'] as const)
     .map((k) => ({ k, r: (brute.stats[k] ?? 0) / w[k] }))
     .sort((a, b) => a.r - b.r)[0].k;
 }
 
-/** Caractéristique maîtresse de la classe (celle que son profil privilégie). */
-export function mainStat(classId: BuildClassId): 'strength' | 'agility' | 'speed' | 'intelligence' {
-  const w = getClassStatWeights(classId);
+/** Caractéristique maîtresse de la voie (celle que son profil privilégie). */
+export function mainStat(classId: BuildClassId, build?: string): 'strength' | 'agility' | 'speed' | 'intelligence' {
+  const w = getClassStatWeights(classId, build);
   return (['strength', 'agility', 'speed', 'intelligence'] as const).slice().sort((a, b) => w[b] - w[a])[0];
 }
 
@@ -929,14 +1042,15 @@ export function getLevelBaseGrowth(brute: Brute, nextLevel: number): Partial<Bru
   return { hp: LEVEL_UP_TUNING.baseHp + (LEVEL_UP_TUNING.classHp[cls] ?? 0), [laggingStat(brute)]: pts };
 }
 
-/** Carte Entraînement une fois la caractéristique choisie (+1 pt bonus si stat ★ Optimisée pour la classe). */
+/** Carte Entraînement une fois la caractéristique choisie (+1 point sur les deux caractéristiques de la voie). */
 export function makeTrainingChoice(
   nextLevel: number,
   stat: TrainStat,
-  classId?: BuildClassId
+  classId?: BuildClassId,
+  build?: string
 ): LevelUpChoice {
   const meta = TRAIN_STATS.find((t) => t.stat === stat)!;
-  const affinity = classId ? getStatAffinity(classId, stat) : null;
+  const affinity = classId ? getStatAffinity(classId, stat, build) : null;
   const pts = getTrainingPoints(nextLevel) + (affinity?.levelUpBonusPts ?? 0);
   return {
     id: `lvl_${nextLevel}_train_${stat}`,
@@ -944,8 +1058,8 @@ export function makeTrainingChoice(
     title: `Entraînement · ${meta.label}`,
     subtitle:
       stat === 'hp'
-        ? `Endurance : +${pts * LEVEL_UP_TUNING.trainHpPerPoint} PV${affinity?.levelUpBonusPts ? ' (affinité de classe !)' : ''}.`
-        : `+${pts} en ${meta.label}${affinity?.levelUpBonusPts ? ' (affinité de classe !)' : ''}.`,
+        ? `Endurance : +${pts * LEVEL_UP_TUNING.trainHpPerPoint} PV${affinity?.levelUpBonusPts ? ' (votre voie : +1 point)' : ''}.`
+        : `+${pts} en ${meta.label}${affinity?.levelUpBonusPts ? ' (votre voie : +1 point)' : ''}.`,
     statDeltas:
       stat === 'hp'
         ? { hp: pts * LEVEL_UP_TUNING.trainHpPerPoint }
@@ -961,8 +1075,9 @@ export const FIND_CHANCE = 0.08;
 export const FIND_LEVEL_SPAN = 12;
 
 function weightedPick<T>(rng: () => number, list: readonly T[], weight: (x: T) => number): T | null {
-  const ws = list.map((x) => Math.max(0, weight(x)));
-  const total = ws.reduce((a, b) => a + b, 0);
+  const ws = new Array<number>(list.length);
+  let total = 0;
+  for (let i = 0; i < list.length; i++) total += ws[i] = Math.max(0, weight(list[i]));
   if (total <= 0) return null;
   let roll = rng() * total;
   for (let i = 0; i < list.length; i++) {
@@ -982,19 +1097,30 @@ export function rollWeaponQuality(rng: () => number, minQuality = MIN_WEAPON_QUA
  * Tire un objet dans une liste : à son niveau le plus souvent (les plus récents d'abord, les plus rares
  * moins souvent), et parfois au-dessus de son niveau : c'est une « trouvaille ».
  */
-function drawLoot<T extends { rarity: Rarity; minLevel?: number }>(
-  rng: () => number,
-  pool: readonly T[],
-  level: number
-): { item: T; isFind: boolean } | null {
-  const above = pool.filter((x) => getItemMinLevel(x) > level && getItemMinLevel(x) <= level + FIND_LEVEL_SPAN);
+function drawLoot<T extends Butin>(rng: () => number, { items, niveau, attrait }: Vivier<T>, level: number, owned: readonly string[]): { item: T; isFind: boolean } | null {
+  const pris = new Set(owned);
+  const above: number[] = [];
+  const inReach: number[] = [];
+  for (let i = 0; i < items.length; i++) if (niveau[i] <= level + FIND_LEVEL_SPAN && !pris.has(items[i].id)) (niveau[i] > level ? above : inReach).push(i);
   if (above.length > 0 && rng() < FIND_CHANCE) {
-    const item = weightedPick(rng, above, (x) => DROP_RARITY_WEIGHT[x.rarity]);
-    if (item) return { item, isFind: true };
+    const i = weightedPick(rng, above, (i) => DROP_RARITY_WEIGHT[items[i].rarity] * attrait[i]);
+    if (i !== null) return { item: items[i], isFind: true };
   }
-  const inReach = pool.filter((x) => getItemMinLevel(x) <= level);
-  const item = weightedPick(rng, inReach, (x) => DROP_RARITY_WEIGHT[x.rarity] * (getItemMinLevel(x) >= level - 10 ? 1 : 0.3));
-  return item ? { item, isFind: false } : null;
+  const i = weightedPick(rng, inReach, (i) => DROP_RARITY_WEIGHT[items[i].rarity] * (niveau[i] >= level - 10 ? 1 : 0.3) * attrait[i]);
+  return i === null ? null : { item: items[i], isFind: false };
+}
+
+/** Une arme de sa voie sort plus souvent ; celle d'une autre voie reste possible. */
+export function weaponLootFit(w: { build?: string }, build: BuildDef): number {
+  if (build.standard) return w.build ? 0.45 : 1;
+  return w.build === build.id ? 3.2 : w.build ? 0.35 : 0.6;
+}
+
+/** Pareil pour les pièces : les ensembles et les propriétés conseillés à sa voie. */
+export function gearLootFit(g: { theme?: string; unique?: boolean; props?: PropertyMap }, build: BuildDef): number {
+  if (g.theme) return build.sets.includes(g.theme) ? (build.standard ? 1.1 : 2.4) : 0.3;
+  if (g.unique) return Object.keys(g.props ?? {}).some((p) => build.props.includes(p as never)) ? 3 : 0.8;
+  return build.standard ? 1 : 0.7;
 }
 
 const GEAR_SLOT_LABEL: Record<string, string> = {
@@ -1024,7 +1150,7 @@ export function rerollArsenal(brute: Brute): Brute | null {
 /**
  * Les cartes de la montée de niveau : Entraînement (la caractéristique au choix), un Talent de la
  * classe aux paliers, et l'Arsenal : des objets tirés au hasard dans ce que sa classe peut porter
- * (arme de qualité variable, pièce d'équipement, sort, passif ou compagnon).
+ * (arme de qualité variable, pièce d'équipement, sort, passif ou familier).
  * Une seule carte se prend ; le socle du niveau s'ajoute toujours.
  */
 export function generateLevelUpChoices(brute: Brute): LevelUpChoice[] {
@@ -1032,6 +1158,7 @@ export function generateLevelUpChoices(brute: Brute): LevelUpChoice[] {
   const rerolled = brute.rerollLevel === nextLvl;
   const rng = createRng(hashString(`${brute.id}_lvlup_${nextLvl}_${brute.wins}${rerolled ? '_relance' : ''}`));
   const cls = getBruteCombatClass(brute);
+  const voie = buildOf(cls.id, brute.build);
   const choices: LevelUpChoice[] = [makeTrainingChoice(nextLvl, 'strength')];
 
   // Talent : au palier atteint, les deux voies (une seule se prend ; sinon elles reviennent au niveau suivant).
@@ -1049,18 +1176,16 @@ export function generateLevelUpChoices(brute: Brute): LevelUpChoice[] {
 
   const arsenal: LevelUpChoice[] = [];
 
-  // Compagnon : surtout en début de carrière, tant qu'il n'en a pas.
+  // Familier : surtout en début de carrière, tant qu'il n'en a pas.
   const unownedPets = PET_LIST.filter((p) => !brute.pets.includes(p.id));
   if (unownedPets.length > 0 && brute.pets.length === 0 && (nextLvl <= 6 || rng() < 0.3)) {
     const pool = nextLvl >= 4 ? unownedPets : unownedPets.filter((p) => p.id !== 'ours');
     const p = pick(rng, pool.length > 0 ? pool : unownedPets);
-    arsenal.push({ id: `lvl_${nextLvl}_pet_${p.id}`, kind: 'arsenal', title: p.name, subtitle: `Compagnon d’arène · ${p.description}`, statDeltas: {}, pet: p.id });
+    arsenal.push({ id: `lvl_${nextLvl}_pet_${p.id}`, kind: 'arsenal', title: p.name, subtitle: `Familier · ${p.description}`, statDeltas: {}, pet: p.id });
   }
 
   // Sort ou passif de sa classe, parmi ceux que son niveau ouvre.
-  const unownedSkills = SKILL_LIST.filter(
-    (sk) => !brute.skills.includes(sk.id) && canClassUseItem(sk, cls.id) && getItemMinLevel(sk) <= nextLvl
-  );
+  const unownedSkills = vivier('sorts', SKILL_LIST, cls.id, voie, () => 1).items.filter((sk) => getItemMinLevel(sk) <= nextLvl && !brute.skills.includes(sk.id));
   if (unownedSkills.length > 0) {
     const sk = weightedPick(rng, unownedSkills, (s) => (s.allowedClasses ? 3 : 1)) ?? unownedSkills[0];
     arsenal.push({
@@ -1075,8 +1200,7 @@ export function generateLevelUpChoices(brute: Brute): LevelUpChoice[] {
   }
 
   // Arme de sa classe, de qualité totalement aléatoire (-2 Rouillée à +4 Divine !).
-  const classWeapons = WEAPON_LIST.filter((w) => canClassUseItem(w, cls.id));
-  const weaponDraw = drawLoot(rng, classWeapons.filter((w) => !brute.weapons.includes(w.id)), nextLvl);
+  const weaponDraw = drawLoot(rng, vivier('armes', WEAPON_LIST, cls.id, voie, (w) => weaponLootFit(w, voie)), nextLvl, brute.weapons);
   if (weaponDraw) {
     const w = weaponDraw.item;
     const quality = rollWeaponQuality(rng, MIN_WEAPON_QUALITY);
@@ -1087,9 +1211,9 @@ export function generateLevelUpChoices(brute: Brute): LevelUpChoice[] {
         : quality === -1
         ? `Lame émoussée (-8 % dégâts) : pas la plus affûtée, mais reste utilisable.`
         : quality === 4
-        ? `⚡ TIRAGE DIVIN (+35 % dégâts) ! Relique ultra-rare — ${w.description}`
+        ? `Tirage divin (+35 % de dégâts), très rare. ${w.description}`
         : quality === 3
-        ? `★ TIRAGE MYTHIQUE (+25 % dégâts) ! ${w.description}`
+        ? `Tirage mythique (+25 % de dégâts). ${w.description}`
         : w.description;
     arsenal.push({
       id: `lvl_${nextLvl}_weapon_${w.id}`,
@@ -1126,20 +1250,16 @@ export function generateLevelUpChoices(brute: Brute): LevelUpChoice[] {
   }
 
   // Pièce d'équipement de sa classe — peut tomber déjà pré-forgée en +1 ou +2 !
-  const gearDraw = drawLoot(
-    rng,
-    GEAR_LIST.filter((g) => canClassUseItem(g, cls.id) && !(brute.ownedGear ?? []).includes(g.id)),
-    nextLvl
-  );
+  const gearDraw = drawLoot(rng, vivier('pieces', GEAR_LIST, cls.id, voie, (g) => gearLootFit(g, voie)), nextLvl, brute.ownedGear ?? []);
   if (gearDraw) {
     const g = gearDraw.item;
     const forgeRoll = rng();
     const gearUpgradeBonus = forgeRoll < 0.07 ? 2 : forgeRoll < 0.3 ? 1 : 0;
     const forgeNote =
       gearUpgradeBonus === 2
-        ? ' · 🔥 Déjà forgé +2 !'
+        ? ' · Déjà forgé +2'
         : gearUpgradeBonus === 1
-        ? ' · ⚡ Déjà forgé +1 !'
+        ? ' · Déjà forgé +1'
         : '';
     arsenal.push({
       id: `lvl_${nextLvl}_gear_${g.id}`,
@@ -1202,7 +1322,7 @@ export function generateLevelUpChoices(brute: Brute): LevelUpChoice[] {
   }
 
   // Deux cartes d'arsenal, une seule les niveaux où un talent se propose.
-  // Sans compagnon en début de carrière, le compagnon passe devant.
+  // Sans familier en début de carrière, le familier passe devant.
   const order = arsenal
     .map((c) => ({ c, k: rng() }))
     .sort((a, b) => a.k - b.k)
@@ -1213,10 +1333,12 @@ export function generateLevelUpChoices(brute: Brute): LevelUpChoice[] {
   return choices;
 }
 
-/** Dégâts moyens d'une arme pour ce combattant, qualité comprise (sert à choisir l'arme favorite). */
-function weaponWorth(brute: Pick<Brute, 'weaponQuality'>, id: WeaponId | null | undefined): number {
+/** Ce que frappe une arme entre les mains de ce combattant : dégâts, affinité et qualité (sert à choisir l'arme favorite). */
+export function weaponWorth(brute: Pick<Brute, 'weaponQuality' | 'stats'>, id: WeaponId | null | undefined): number {
   if (!id || !WEAPONS[id]) return 0;
-  return ((WEAPONS[id].minDmg + WEAPONS[id].maxDmg) / 2) * (WEAPONS[id].guaranteedDouble ? 1.5 : 1) * getWeaponQualityMult(brute, id);
+  const w = WEAPONS[id];
+  const hit = ((w.minDmg + w.maxDmg) / 2) * getWeaponQualityMult(brute, id) + scalingValue(weaponScaling(w), brute.stats);
+  return hit * (w.guaranteedDouble ? 1.5 : 1);
 }
 
 export function applyLevelUpChoice(brute: Brute, choice: LevelUpChoice): Brute {
@@ -1263,7 +1385,7 @@ export function applyLevelUpChoice(brute: Brute, choice: LevelUpChoice): Brute {
   if (
     choice.weapon &&
     ((choice.quality ?? 0) >= 0 ||
-      weaponWorth({ weaponQuality }, choice.weapon) > weaponWorth({ weaponQuality }, favoriteWeapon))
+      weaponWorth({ weaponQuality, stats: brute.stats }, choice.weapon) > weaponWorth({ weaponQuality, stats: brute.stats }, favoriteWeapon))
   ) {
     favoriteWeapon = choice.weapon;
   }
@@ -1312,7 +1434,7 @@ export function applyLevelUpChoice(brute: Brute, choice: LevelUpChoice): Brute {
 
 /**
  * Choix d'un joueur « type » (outil ?niveau et simulations) : armes et sorts au rythme d'un rival,
- * un compagnon tôt, les talents quand ils sortent, sinon l'entraînement de sa caractéristique en retard.
+ * un familier tôt, les talents quand ils sortent, sinon l'entraînement de sa caractéristique en retard.
  */
 export function autoPickLevelUp(brute: Brute, choices: LevelUpChoice[]): LevelUpChoice {
   const nextLvl = brute.level + 1;
@@ -1327,7 +1449,10 @@ export function autoPickLevelUp(brute: Brute, choices: LevelUpChoice[]): LevelUp
   if (weapon && brute.weapons.length < weaponTarget) return weapon;
   if (skill && brute.skills.length < skillTarget) return skill;
   if (talent) return talent;
-  return makeTrainingChoice(nextLvl, nextLvl % 5 === 0 ? 'hp' : laggingStat(brute));
+  const cls = getBruteCombatClass(brute).id;
+  const share = buildOf(cls, brute.build).hpShare;
+  const vie = Math.floor(nextLvl * share + 1e-6) > Math.floor((nextLvl - 1) * share + 1e-6);
+  return makeTrainingChoice(nextLvl, vie ? 'hp' : laggingStat(brute), cls, brute.build);
 }
 
 /* ============================================================================
@@ -1378,7 +1503,7 @@ export function applyBossLoot(brute: Brute, loot: BossLoot): Brute {
     [loot.weapon]: Math.max(getWeaponQuality(brute, loot.weapon), loot.quality),
   };
   const favoriteWeapon =
-    weaponWorth({ weaponQuality }, loot.weapon) > weaponWorth({ weaponQuality }, brute.favoriteWeapon)
+    weaponWorth({ weaponQuality, stats: brute.stats }, loot.weapon) > weaponWorth({ weaponQuality, stats: brute.stats }, brute.favoriteWeapon)
       ? loot.weapon
       : brute.favoriteWeapon;
   return { ...brute, weapons, weaponQuality, favoriteWeapon };

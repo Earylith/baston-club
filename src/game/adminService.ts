@@ -17,7 +17,8 @@ import { AuthUserState, getSharedFirebaseApp, getSharedFirebaseAuth } from './au
 import { getBruteCombatClass, MAX_LEVEL } from './balance';
 import { awardColoredChest } from './dailyChest';
 import { grantFureur } from './fureur';
-import { DEFAULT_ELO, OnlineFighterRecord, releasePseudo } from './pvpService';
+import { ELO_REV, readOnlineElo } from './elo';
+import { DEFAULT_ELO, OnlineFighterRecord, readFighterRecord, releasePseudo } from './pvpService';
 import { SaveData, syncActiveSlot } from './storage';
 import { ArenaId, Brute, BuildClassId, CombatMode, Rarity } from './types';
 
@@ -384,7 +385,7 @@ export async function fetchAdminDashboardData(): Promise<AdminDashboardSnapshot>
   fightersSnap.forEach((d) => {
     const data = d.data() as OnlineFighterRecord;
     if (data && data.snapshot) {
-      fighters.push({ ...data, id: data.id || d.id });
+      fighters.push(readFighterRecord(data, d.id));
     }
   });
   fighters.sort((a, b) => (b.elo ?? DEFAULT_ELO) - (a.elo ?? DEFAULT_ELO));
@@ -427,7 +428,7 @@ export async function adminUpdateFighter(
     const nextLevel =
       patch.level !== undefined ? Math.max(1, Math.min(75, Math.round(patch.level))) : cur.level;
     const nextElo =
-      patch.elo !== undefined ? Math.max(600, Math.min(4500, Math.round(patch.elo))) : cur.elo;
+      patch.elo !== undefined ? Math.max(600, Math.min(4500, Math.round(patch.elo))) : readOnlineElo(cur);
     const nextName =
       patch.name !== undefined && patch.name.trim().length > 0
         ? patch.name.trim().slice(0, 24)
@@ -442,6 +443,7 @@ export async function adminUpdateFighter(
       name: nextName,
       level: nextLevel,
       elo: nextElo,
+      eloRev: ELO_REV,
       wins: nextWins,
       losses: nextLosses,
       updatedAt: Date.now(),

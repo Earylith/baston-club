@@ -1,4 +1,5 @@
 import { getBruteCombatClass } from './balance';
+import { pointLines } from './points';
 import { Brute, BruteStats, BuildClassId } from './types';
 
 export type TalentTier = 1 | 2 | 3 | 4 | 5;
@@ -61,7 +62,7 @@ export interface ClassTalentTreeDef {
   nodes: TalentNodeDef[];
 }
 
-export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
+const RAW_TREES: Record<BuildClassId, Omit<ClassTalentTreeDef, 'nodes'> & { nodes: Omit<TalentNodeDef, 'effectLabel'>[] }> = {
   gladiateur: {
     classId: 'gladiateur',
     branches: [
@@ -85,7 +86,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 1,
         name: 'Peau de Bronze',
-        effectLabel: '+24 PV · +5 % Parade · +10 Posture',
         description: 'Renforce immédiatement votre garde et votre endurance.',
         statBonuses: { hp: 24 },
         blockBonus: 0.05,
@@ -97,7 +97,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 1,
         name: 'Estocade Vive',
-        effectLabel: '+2 Force · +2 Rapidité · +4 % Contre',
         description: 'Accélère vos enchaînements et vos contre-attaques.',
         statBonuses: { strength: 2, speed: 2 },
         counterBonus: 0.04,
@@ -108,7 +107,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 2,
         name: 'Bouclier d’Épines',
-        effectLabel: '+26 PV · +6 % Renvoi · -3 % dégâts subis',
         description: 'Chaque assaut adverse se brise sur votre pavois.',
         statBonuses: { hp: 26 },
         reflectRatio: 0.06,
@@ -120,7 +118,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 2,
         name: 'Fente Critique',
-        effectLabel: '+4 % Crit · +6 % Dég. Mêlée · +10 % Brise-Garde',
         description: 'Ouvre des brèches dans les armures lourdes.',
         critBonus: 0.04,
         meleeDmgMult: 0.06,
@@ -132,7 +129,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 3,
         name: 'Rempart Anti-Magie',
-        effectLabel: '+34 PV · +8 % Résist. Sorts · +14 Posture',
         description: 'Dévie les projectiles arcaniques avec votre bouclier.',
         statBonuses: { hp: 34 },
         spellResist: 0.08,
@@ -144,7 +140,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 3,
         name: 'Maître de la Riposte',
-        effectLabel: '+4 Agilité · +7 % Contre · +12 % Dég. Crit',
         description: 'Transforme chaque parade en contre mortel.',
         statBonuses: { agility: 4 },
         counterBonus: 0.07,
@@ -156,7 +151,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 4,
         name: 'Forteresse Vivante',
-        effectLabel: '+50 PV · -4 % dégâts subis · +5 % Parade',
         description: 'Vous rend quasiment inébranlable sur le sable.',
         statBonuses: { hp: 50 },
         damageReduction: 0.04,
@@ -168,7 +162,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 4,
         name: 'Sang du Champion',
-        effectLabel: '+5 Force · +5 % Vol de vie · +14 Furie initiale',
         description: 'La ferveur du public nourrit vos coups décisifs.',
         statBonuses: { strength: 5 },
         lifestealRatio: 0.05,
@@ -180,7 +173,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 5,
         name: 'Garde Prétorienne',
-        effectLabel: 'Débute en Garde · +1 Bastion · +90 PV',
         description: 'Démarre chaque combat en posture de fer prête à charger.',
         statBonuses: { hp: 90 },
         startingGuard: true,
@@ -192,7 +184,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 5,
         name: 'Fureur du Colisée',
-        effectLabel: '+10 % Dég. Mêlée · +6 % Crit · +1 Bastion',
         description: 'Transforme le Gladiateur en bourreau impitoyable.',
         meleeDmgMult: 0.1,
         critBonus: 0.06,
@@ -224,7 +215,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 1,
         name: 'Soif Vitale',
-        effectLabel: '+14 PV · +4 % Vol de vie · +8 Furie initiale',
         description: 'Chaque entaille vous régénère dans la mêlée.',
         statBonuses: { hp: 14 },
         lifestealRatio: 0.04,
@@ -236,7 +226,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 1,
         name: 'Brise-Bouclier',
-        effectLabel: '+3 Force · +12 % Brise-Garde',
         description: 'Fend les défenses et fait voler la posture ennemie.',
         statBonuses: { strength: 3 },
         guardBreakBonus: 0.12,
@@ -247,7 +236,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 2,
         name: 'Rage Déchaînée',
-        effectLabel: '+24 PV · +15 % gain Furie · +8 % dég. sous 50 % PV',
         description: 'Plus vous êtes blessé, plus vous frappez fort.',
         statBonuses: { hp: 24 },
         rageGainBonus: 0.15,
@@ -259,7 +247,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 2,
         name: 'Lame Saignante',
-        effectLabel: '+6 % Dég. Mêlée · +20 % Dég. Saignement/DoT',
         description: 'Amplifie gravement vos hémorragies et brûlures.',
         meleeDmgMult: 0.06,
         dotDamageMult: 0.2,
@@ -270,7 +257,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 3,
         name: 'Cœur Indomptable',
-        effectLabel: '+42 PV · +5 % Vol de vie · +6 % Résist. Sorts',
         description: 'Encaisse la magie et reste debout dans la tempête.',
         statBonuses: { hp: 42 },
         lifestealRatio: 0.05,
@@ -282,7 +268,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 3,
         name: 'Impact Sismique',
-        effectLabel: '+5 Force · +5 % Crit · +14 % Dég. Crit',
         description: 'Vos frappes critiques écrasent tout sur leur passage.',
         statBonuses: { strength: 5 },
         critBonus: 0.05,
@@ -294,7 +279,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 4,
         name: 'Bain de Sang',
-        effectLabel: '+48 PV · +6 % Vol de vie · +12 % dég. sous 50 % PV',
         description: 'Renverse les duels désespérés en un éclair.',
         statBonuses: { hp: 48 },
         lifestealRatio: 0.06,
@@ -306,7 +290,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 4,
         name: 'Cataclysme',
-        effectLabel: '+8 Force · +10 % Dég. Mêlée · +15 % Brise-Garde',
         description: 'Aucune posture ne résiste à votre assaut.',
         statBonuses: { strength: 8 },
         meleeDmgMult: 0.1,
@@ -318,7 +301,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 5,
         name: 'Avatar de Frénésie',
-        effectLabel: 'Débute avec +2 Frénésie · +15 Furie · +45 PV',
         description: 'Entre directement en transe sanguinaire dès le Tour 1.',
         statBonuses: { hp: 45 },
         startingClassCharges: 2,
@@ -330,7 +312,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 5,
         name: 'Bourreau des Titans',
-        effectLabel: '+12 % Dég. Mêlée · +8 % Crit · +1 Frénésie',
         description: 'Puissance de frappe ultime du seigneur de guerre.',
         meleeDmgMult: 0.12,
         critBonus: 0.08,
@@ -362,7 +343,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 1,
         name: 'Œil Perçant',
-        effectLabel: '+3 Agilité · +6 % Crit · +10 % Perce-Parade',
         description: 'Trouve le défaut de chaque bouclier adverse.',
         statBonuses: { agility: 3 },
         critBonus: 0.06,
@@ -374,7 +354,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 1,
         name: 'Pas du Vent',
-        effectLabel: '+2 Rapidité · +4 % Esquive · +12 PV',
         description: 'Glisse hors de portée des frappes de mêlée.',
         statBonuses: { speed: 2, hp: 12 },
         dodgeBonus: 0.04,
@@ -385,7 +364,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 2,
         name: 'Pointes Barbelées',
-        effectLabel: '+7 % Dég. Distance · +10 % Dég. Crit',
         description: 'Chaque flèche critique inflige des blessures profondes.',
         rangedDmgMult: 0.07,
         critDamageBonus: 0.1,
@@ -396,7 +374,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 2,
         name: 'Flèches Empoisonnées',
-        effectLabel: '+3 Agilité · +20 % Dég. DoT · +4 % Esquive',
         description: 'Submerge la cible sous le poison et le saignement.',
         statBonuses: { agility: 3 },
         dotDamageMult: 0.2,
@@ -408,7 +385,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 3,
         name: 'Tir Chirurgical',
-        effectLabel: '+6 Agilité · +14 % Perce-Parade · +7 % Crit · +16 PV',
         description: 'Traverse presque totalement les défenses adverses.',
         statBonuses: { agility: 6, hp: 16 },
         rangedArmorPierce: 0.14,
@@ -420,7 +396,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 3,
         name: 'Réflexes de Lynx',
-        effectLabel: '+4 Rapidité · +6 % Contre · +28 PV',
         description: 'Décoche une riposte instantanée en pleine esquive.',
         statBonuses: { speed: 4, hp: 28 },
         counterBonus: 0.06,
@@ -431,7 +406,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 4,
         name: 'Arc des Cimes',
-        effectLabel: '+6 Agilité · +9 % Dég. Distance · +12 % Dég. Crit',
         description: 'Fait pleuvoir des tirs d’une puissance létale.',
         statBonuses: { agility: 6 },
         rangedDmgMult: 0.09,
@@ -443,7 +417,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 4,
         name: 'Ombre de la Forêt',
-        effectLabel: '+5 Rapidité · +5 % Esquive · +5 % Vol de vie',
         description: 'Intouchable et endurant sur les longs duels.',
         statBonuses: { speed: 5 },
         dodgeBonus: 0.05,
@@ -455,7 +428,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 5,
         name: 'Marque du Prédateur',
-        effectLabel: 'Pose +1 Marque T1 · +10 % Dég. Distance · +5 % Crit',
         description: 'Verrouille votre proie avant même la première flèche.',
         startingHunterMarks: 1,
         rangedDmgMult: 0.1,
@@ -467,7 +439,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 5,
         name: 'Tempête Sylvestre',
-        effectLabel: 'Venin 2 tours T1 · +6 % Esquive · +1 Marque · +40 PV',
         description: 'Empoisonne vos flèches dès le départ et esquive tout.',
         statBonuses: { hp: 40 },
         startingVenomTurns: 2,
@@ -500,7 +471,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 1,
         name: 'Étincelle Vive',
-        effectLabel: '+2 Rapidité · +10 % Puiss. Sorts · +15 Furie',
         description: 'Amplifie vos flammes et accélère votre Furie.',
         statBonuses: { speed: 2 },
         spellDmgMult: 0.1,
@@ -512,7 +482,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 1,
         name: 'Voile Astral',
-        effectLabel: '+18 PV · Barrière de Mana 8 % PV · +5 % Résist. Sorts',
         description: 'Vous enveloppe d’un bouclier arcanique dès le Tour 1.',
         statBonuses: { hp: 18 },
         startingManaShieldRatio: 0.08,
@@ -524,7 +493,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 2,
         name: 'Brasier Persistant',
-        effectLabel: '+6 % Crit · +30 % Dég. Brûlure/DoT',
         description: 'Vos brûlures consument l’adversaire tour après tour.',
         critBonus: 0.06,
         dotDamageMult: 0.3,
@@ -535,7 +503,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 2,
         name: 'Distorsion Temporelle',
-        effectLabel: '+4 Rapidité · +4 % Esquive · +10 Posture',
         description: 'Plie le temps pour esquiver les assauts ennemis.',
         statBonuses: { speed: 4 },
         dodgeBonus: 0.04,
@@ -547,7 +514,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 3,
         name: 'Supernova',
-        effectLabel: '+13 % Puiss. Sorts · +14 % Dég. Crit · +20 Furie',
         description: 'Vos météores et boules de feu deviennent cataclysmiques.',
         spellDmgMult: 0.13,
         critDamageBonus: 0.14,
@@ -559,7 +525,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 3,
         name: 'Égide du Savoir',
-        effectLabel: '+36 PV · -4 % dégâts subis · +6 % Vol de vie',
         description: 'Convertit l’énergie des arcanes en vitalité pure.',
         statBonuses: { hp: 36 },
         damageReduction: 0.04,
@@ -571,7 +536,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 4,
         name: 'Cœur Solaire',
-        effectLabel: '+6 Rapidité · +9 % Puiss. Sorts · +16 % gain Furie',
         description: 'Enchaîne les incantations et les Furies sans relâche.',
         statBonuses: { speed: 6 },
         spellDmgMult: 0.09,
@@ -583,7 +547,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 4,
         name: 'Paradoxe Astral',
-        effectLabel: '+46 PV · +8 % Résist. Sorts · +6 % Renvoi',
         description: 'Renvoie la force des coups reçus contre l’attaquant.',
         statBonuses: { hp: 46 },
         spellResist: 0.08,
@@ -595,7 +558,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 5,
         name: 'Cataclysme Cosmique',
-        effectLabel: '+1 Orbe T1 · +16 % Puiss. Sorts · +6 % Crit',
         description: 'Charge votre Surcharge Cosmique presque instantanément.',
         startingClassCharges: 1,
         spellDmgMult: 0.16,
@@ -607,7 +569,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 5,
         name: 'Maître du Temps',
-        effectLabel: 'Barrière +12 % PV · +1 Orbe T1 · +45 PV',
         description: 'Une forteresse arcanique presque impossible à percer.',
         statBonuses: { hp: 45 },
         startingManaShieldRatio: 0.12,
@@ -639,7 +600,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 1,
         name: 'Lames Enduites',
-        effectLabel: 'Venin 2 tours T1 · +2 Agilité · +15 % Dég. DoT',
         description: 'Vos armes empoisonnent la cible dès le début du combat.',
         statBonuses: { agility: 2 },
         startingVenomTurns: 2,
@@ -651,7 +611,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 1,
         name: 'Pas Fantôme',
-        effectLabel: '+3 Rapidité · +5 % Esquive · +6 % Crit',
         description: 'Frappe dans l’angle mort avant que l’ennemi ne réagisse.',
         statBonuses: { speed: 3 },
         dodgeBonus: 0.05,
@@ -663,7 +622,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 2,
         name: 'Venin Corrosif',
-        effectLabel: '+6 % Dég. Mêlée · +12 % Dég. Crit · +20 % DoT',
         description: 'Vos poisons rongent les armures et amplifient vos crits.',
         meleeDmgMult: 0.06,
         critDamageBonus: 0.12,
@@ -675,7 +633,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 2,
         name: 'Danse des Lames',
-        effectLabel: '+4 Agilité · +6 % Contre · +4 % Esquive',
         description: 'Chaque esquive ouvre une contre-entaille éclair.',
         statBonuses: { agility: 4 },
         counterBonus: 0.06,
@@ -687,7 +644,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 3,
         name: 'Sang Noir',
-        effectLabel: '+30 PV · +6 % Vol de vie · +5 % Crit',
         description: 'Draine la force vitale des cibles empoisonnées.',
         statBonuses: { hp: 30 },
         lifestealRatio: 0.06,
@@ -699,7 +655,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 3,
         name: 'Mirage Nocturne',
-        effectLabel: '+5 Rapidité · +5 % Esquive · +8 % Résist. Sorts',
         description: 'Disparaît dans les ombres face aux sorts adverses.',
         statBonuses: { speed: 5 },
         dodgeBonus: 0.05,
@@ -711,7 +666,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 4,
         name: 'Coup de Grâce',
-        effectLabel: '+6 Agilité · +16 % Dég. Crit · +10 % Brise-Garde',
         description: 'Perce les gardes pour porter des coups mortels.',
         statBonuses: { agility: 6 },
         critDamageBonus: 0.16,
@@ -723,7 +677,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 4,
         name: 'Vitesse d’Éclipse',
-        effectLabel: '+6 Rapidité · +8 % Dég. Mêlée · +14 Furie',
         description: 'Déchaîne une tempête de coups critiques.',
         statBonuses: { speed: 6 },
         meleeDmgMult: 0.08,
@@ -735,7 +688,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 0,
         tier: 5,
         name: 'Seigneur des Poisons',
-        effectLabel: 'Venin +3 tours T1 · +1 Ombre · +25 % Dég. DoT',
         description: 'Transforme chaque attaque en condamnation fatale.',
         startingVenomTurns: 3,
         startingClassCharges: 1,
@@ -747,7 +699,6 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
         branchIndex: 1,
         tier: 5,
         name: 'Spectre Suprême',
-        effectLabel: '+1 Ombre T1 · +6 % Crit · +5 % Esquive · +38 PV',
         description: 'Prêt à déclencher Éviscération Fantôme dès le Tour 1.',
         statBonuses: { hp: 38 },
         startingClassCharges: 1,
@@ -757,6 +708,69 @@ export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = {
     ],
   },
 };
+
+/** Remise au prix de la règle des points (voir points.ts) des bonus écrits avant elle. */
+const TALENT_PRICE: Partial<Record<keyof TalentNodeDef, number>> = {
+  damageReduction: 1.3,
+  blockBonus: 1.8,
+  counterBonus: 1.8,
+  critBonus: 1.8,
+  critDamageBonus: 1.4,
+  dodgeBonus: 1.6,
+  lifestealRatio: 1.6,
+  reflectRatio: 1.3,
+  spellDmgMult: 1.3,
+};
+const CHARGE_LABEL: Record<BuildClassId, string> = {
+  gladiateur: 'Bastion',
+  berserker: 'Frénésie',
+  archer: 'Marque',
+  arcaniste: 'Orbe',
+  assassin: 'Ombre',
+};
+const pc = (v: number) => `${Math.round(v * 100)} %`;
+
+/** Ce qu'un talent apporte, écrit depuis ses valeurs. */
+function describeTalent(n: Omit<TalentNodeDef, 'effectLabel'>): string {
+  const out: string[] = [];
+  if (n.startingGuard) out.push('Débute en Garde');
+  if (n.startingClassCharges) out.push(`+${n.startingClassCharges} ${CHARGE_LABEL[n.classId]} au départ`);
+  if (n.startingHunterMarks) out.push(`pose ${n.startingHunterMarks} Marque${n.startingHunterMarks > 1 ? 's' : ''} au premier tour`);
+  if (n.startingVenomTurns) out.push(`lames empoisonnées ${n.startingVenomTurns} tours`);
+  if (n.startingManaShieldRatio) out.push(`barrière de ${pc(n.startingManaShieldRatio)} des PV au départ`);
+  const s = n.statBonuses ?? {};
+  if (s.hp) out.push(`+${s.hp} PV`);
+  if (s.strength) out.push(`+${s.strength} Force`);
+  if (s.agility) out.push(`+${s.agility} Agilité`);
+  if (s.speed) out.push(`+${s.speed} Rapidité`);
+  if (s.intelligence) out.push(`+${s.intelligence} Intelligence`);
+  if (n.meleeDmgMult) out.push(`+${pc(n.meleeDmgMult)} de dégâts en mêlée`);
+  if (n.rangedDmgMult) out.push(`+${pc(n.rangedDmgMult)} de dégâts à distance`);
+  if (n.dotDamageMult) out.push(`+${pc(n.dotDamageMult)} de dégâts pour brûlures, poisons et saignements`);
+  if (n.lowHpDmgBonus) out.push(`+${pc(n.lowHpDmgBonus)} de dégâts sous 50 % de ses PV`);
+  out.push(...pointLines({ ...n, spellBoost: n.spellDmgMult }));
+  if (n.guardBreakBonus) out.push(`+${pc(n.guardBreakBonus)} Brise-Garde`);
+  if (n.rangedArmorPierce) out.push(`perce ${pc(n.rangedArmorPierce)} des parades au tir`);
+  if (n.spellResist) out.push(`${pc(n.spellResist)} de dégâts de sorts en moins`);
+  if (n.postureBonus) out.push(`+${n.postureBonus} Posture`);
+  if (n.startingRage) out.push(`+${n.startingRage} Furie au départ`);
+  if (n.rageGainBonus) out.push(`+${pc(n.rageGainBonus)} gain de Furie`);
+  const t = out.join(' · ');
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
+function readyTalent(raw: Omit<TalentNodeDef, 'effectLabel'>): TalentNodeDef {
+  const n: Omit<TalentNodeDef, 'effectLabel'> & Record<string, unknown> = { ...raw };
+  for (const [k, m] of Object.entries(TALENT_PRICE)) {
+    const v = n[k];
+    if (typeof v === 'number' && v) n[k] = Math.round(v * m * 100) / 100;
+  }
+  return { ...n, effectLabel: describeTalent(n) };
+}
+
+export const CLASS_TALENT_TREES: Record<BuildClassId, ClassTalentTreeDef> = Object.fromEntries(
+  Object.values(RAW_TREES).map((t) => [t.classId, { ...t, nodes: t.nodes.map(readyTalent) }])
+) as Record<BuildClassId, ClassTalentTreeDef>;
 
 export interface AggregatedTalentBonuses {
   statBonuses: BruteStats;
@@ -815,6 +829,28 @@ export function getAvailableTalents(brute: Brute, level = brute.level): TalentNo
   const open = TALENT_TIERS.filter((tier) => level >= TALENT_TIER_LEVELS[tier] && !takenTiers.has(tier));
   if (open.length === 0) return [];
   return tree.nodes.filter((n) => n.tier === open[0]);
+}
+
+/** Prix pour échanger un talent contre l'autre du même palier. */
+export function getTalentSwapCost(brute: Pick<Brute, 'level'>): number {
+  return 60 + brute.level * 10;
+}
+
+/** Échange le talent pris à ce palier contre l'autre voie. Un palier encore vide se prend à la montée de niveau. */
+export function swapTalent(brute: Brute, nodeId: string): Brute | null {
+  const tree = getClassTalentTree(getBruteCombatClass(brute).id);
+  const node = tree.nodes.find((n) => n.id === nodeId);
+  if (!node) return null;
+  const owned = getOwnedTalentIds(brute);
+  const current = tree.nodes.find((n) => n.tier === node.tier && owned.includes(n.id));
+  const cost = getTalentSwapCost(brute);
+  if (!current || current.id === node.id || brute.gold < cost) return null;
+  return {
+    ...brute,
+    gold: brute.gold - cost,
+    talents: owned.map((id) => (id === current.id ? node.id : id)),
+    selectedTalents: undefined,
+  };
 }
 
 export function computeTalentBonuses(brute: Brute): AggregatedTalentBonuses {

@@ -1,3 +1,6 @@
+import type { WeaponScaling } from './attributes';
+import type { PropertyId, PropertyMap } from './properties';
+
 export type HairStyle =
   | 'spiky'
   | 'topknot'
@@ -102,6 +105,12 @@ export interface GearDef {
   lookTrim?: string;
   /** rang dans l'échelle de sa classe (1 à 7) */
   tier?: number;
+  /** propriétés uniques (Exécution, Riposte, Contagion…), voir properties.ts */
+  props?: PropertyMap;
+  /** ensemble à thème dont elle fait partie (themeGear.ts) */
+  theme?: string;
+  /** pièce unique : hors ensemble, peu de caractéristiques, une propriété très forte */
+  unique?: boolean;
 }
 
 export type OffhandKind = 'shield' | 'focus' | 'quiver' | 'blade' | 'trophy';
@@ -135,6 +144,8 @@ export type PetId = 'chien' | 'loup' | 'ours';
 export type ArenaId = 'colosseum' | 'canyon' | 'dojo';
 
 export interface WeaponDef {
+  /** arc ou arbalète : elle tire et reste en main */
+  bow?: boolean;
   id: WeaponId;
   name: string;
   type: 'blade' | 'blunt' | 'polearm' | 'ranged' | 'whip' | 'exotic' | 'shield' | 'arcane';
@@ -161,6 +172,14 @@ export interface WeaponDef {
   extraPostureDmg?: number;
   reflectsDamage?: boolean;
   guaranteedDouble?: boolean;
+  /** affinité : part de chaque caractéristique dans les dégâts (sinon celle de sa famille, voir attributes.ts) */
+  scaling?: WeaponScaling;
+  /** propriétés uniques, actives tant que l'arme est en main (voir properties.ts) */
+  props?: PropertyMap;
+  /** arme arcanique de contact : elle frappe comme une épée, sans projectile */
+  melee?: boolean;
+  /** voie qu'elle sert (voir builds.ts) */
+  build?: string;
   rarity: Rarity;
   price: number;
   description: string;
@@ -249,7 +268,13 @@ export type GemId =
   | 'saphir_rempart'
   | 'amethyste_arcane'
   | 'onyx_vampire'
-  | 'topaze_execution';
+  | 'topaze_execution'
+  | 'diamant_esprit'
+  | 'grenat_execution'
+  | 'jade_contagion'
+  | 'opale_elan'
+  | 'ambre_fauve'
+  | 'perle_riposte';
 
 export type EnchantId =
   | 'rune_titan'
@@ -257,7 +282,13 @@ export type EnchantId =
   | 'rune_lame'
   | 'rune_ombre'
   | 'rune_epines'
-  | 'rune_surcharge';
+  | 'rune_surcharge'
+  | 'rune_sagesse'
+  | 'rune_colosse'
+  | 'rune_lame_sort'
+  | 'rune_rempart'
+  | 'rune_siphon'
+  | 'rune_breche';
 
 export interface RematchWinLock {
   wins: number;
@@ -314,7 +345,7 @@ export interface Brute {
   skills: SkillId[];
   equippedSpells?: SkillId[];
   pets: PetId[];
-  /** Niveau d'entraînement de chaque compagnon (1 à 10). */
+  /** Niveau d'entraînement de chaque familier (1 à 10). */
   petLevels?: Partial<Record<PetId, number>>;
   defeatedBosses: string[];
   /** Champions déjà vaincus en mode Héroïque (Sceaux Éveillés ★) */
@@ -325,10 +356,20 @@ export interface Brute {
   kitRev?: number;
   /** version du socle de niveau (PV par niveau propres à la classe) */
   socleRev?: number;
+  /** voie choisie par le joueur (builds.ts) ; absente : la voie classique de sa classe */
+  build?: string;
+  /** version du barème d'entraînement des PV (1 : un point = 5 PV) */
+  statRev?: number;
+  /** PV entraînés sous l'ancien barème (9 PV le point) : la redistribution les reprend à ce taux */
+  legacyHp?: number;
+  /** redistributions de points déjà faites (la première est gratuite) */
+  respecs?: number;
   /** message à montrer une fois au joueur (après une mise à jour qui a touché son combattant) */
   notice?: string;
   /** Classement ELO PvP asynchrone (1000 par défaut). */
   elo?: number;
+  /** version du calcul de classement avec laquelle ces points ont été gagnés (voir elo.ts) */
+  eloRev?: number;
   /** Indique en combat / matchmaking que cet adversaire provient d'un vrai joueur. */
   isRealPlayer?: boolean;
   /** ELO affiché pour un adversaire en ligne ou du ladder. */
@@ -414,6 +455,8 @@ export interface PvpBruteSnapshot {
   equippedSpells?: SkillId[];
   pets: PetId[];
   petLevels?: Partial<Record<PetId, number>>;
+  /** voie du combattant (builds.ts) */
+  build?: string;
   appearance: BruteAppearance;
 }
 
@@ -555,6 +598,8 @@ export interface StatusSnapshot {
   silenced?: boolean;
   marked?: boolean;
   unstoppable?: boolean;
+  /** posture de combat tenue jusqu'à son prochain tour */
+  stance?: CombatStance;
 }
 
 export type ResourceKind = 'mana' | 'energy';
@@ -580,9 +625,13 @@ export interface CombatEvent {
   fxColor?: string;
   /** un contrôle a été tenté et la cible y a résisté */
   isResisted?: boolean;
+  /** propriétés uniques qui viennent de se déclencher (Contretemps, Lame-sort…) */
+  procs?: PropertyId[];
   weaponId?: WeaponId | null;
   consumableId?: ConsumableId;
   damage: number;
+  /** part de `damage` encaissée par la barrière de la cible, et non par ses PV */
+  absorbed?: number;
   heal?: number;
   reflectDamage?: number;
   statusApplied?: 'burn' | 'bleed' | 'poison' | 'frost' | 'stun' | 'net' | 'guard' | 'silence' | 'mark';
@@ -618,6 +667,8 @@ export interface CombatEvent {
 export interface CombatSummary {
   winner: Side;
   totalTurns: number;
+  /** PV des deux camps au fil du combat, en % : la courbe et le récit de l'écran de résultat (fightStory.ts) */
+  film?: { left: number; right: number }[];
   playerDamageDealt: number;
   opponentDamageDealt: number;
   playerCrits: number;

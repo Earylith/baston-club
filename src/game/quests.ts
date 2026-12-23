@@ -22,7 +22,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     target: 3,
     rewardGold: 55,
     rewardXp: 4,
-    tierLabel: 'Niv. 1–12',
+    tierLabel: 'Niveau 1–12',
     metric: 'wins',
   },
   {
@@ -33,7 +33,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 65,
     rewardXp: 5,
     rewardShards: 4,
-    tierLabel: 'Niv. 1–12',
+    tierLabel: 'Niveau 1–12',
     metric: 'level',
   },
   {
@@ -43,7 +43,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     target: 5,
     rewardGold: 80,
     rewardXp: 6,
-    tierLabel: 'Niv. 1–12',
+    tierLabel: 'Niveau 1–12',
     metric: 'manualWins',
   },
   {
@@ -54,7 +54,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 100,
     rewardXp: 7,
     rewardShards: 6,
-    tierLabel: 'Niv. 1–12',
+    tierLabel: 'Niveau 1–12',
     metric: 'defeatedBosses',
   },
   {
@@ -64,7 +64,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     target: 4,
     rewardGold: 75,
     rewardXp: 5,
-    tierLabel: 'Niv. 1–12',
+    tierLabel: 'Niveau 1–12',
     metric: 'weaponsCount',
   },
   {
@@ -75,7 +75,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 75,
     rewardXp: 6,
     rewardShards: 4,
-    tierLabel: 'Niv. 1–12',
+    tierLabel: 'Niveau 1–12',
     metric: 'gearCount',
   },
   {
@@ -85,7 +85,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     target: 4,
     rewardGold: 95,
     rewardXp: 8,
-    tierLabel: 'Niv. 1–12',
+    tierLabel: 'Niveau 1–12',
     metric: 'bestStreak',
   },
   {
@@ -95,17 +95,17 @@ export const ARENA_QUESTS: QuestDef[] = ([
     target: 15,
     rewardGold: 90,
     rewardXp: 7,
-    tierLabel: 'Niv. 1–12',
+    tierLabel: 'Niveau 1–12',
     metric: 'totalCrits',
   },
   {
     id: 'quest_beast_tamer',
     title: 'Maître des Bêtes',
-    description: 'Dompter un compagnon de combat.',
+    description: 'Dompter un familier.',
     target: 1,
     rewardGold: 95,
     rewardXp: 8,
-    tierLabel: 'Niv. 1–12',
+    tierLabel: 'Niveau 1–12',
     metric: 'petsCount',
   },
   {
@@ -116,7 +116,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 105,
     rewardXp: 8,
     rewardShards: 5,
-    tierLabel: 'Niv. 1–12',
+    tierLabel: 'Niveau 1–12',
     metric: 'perfectParries',
   },
   {
@@ -126,7 +126,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     target: 6,
     rewardGold: 95,
     rewardXp: 7,
-    tierLabel: 'Niv. 1–12',
+    tierLabel: 'Niveau 1–12',
     metric: 'postureBreaks',
   },
 
@@ -141,7 +141,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 115,
     rewardXp: 12,
     rewardShards: 8,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'level',
   },
   {
@@ -152,7 +152,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 150,
     rewardXp: 18,
     rewardShards: 10,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'level',
   },
   {
@@ -163,7 +163,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 110,
     rewardXp: 12,
     rewardShards: 6,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'elo',
   },
   {
@@ -174,7 +174,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 155,
     rewardXp: 18,
     rewardShards: 10,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'elo',
   },
   {
@@ -184,7 +184,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     target: 15,
     rewardGold: 120,
     rewardXp: 12,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'wins',
   },
   {
@@ -195,7 +195,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 135,
     rewardXp: 14,
     rewardShards: 6,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'manualWins',
   },
   {
@@ -206,7 +206,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 145,
     rewardXp: 14,
     rewardShards: 6,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'bestStreak',
   },
   {
@@ -216,7 +216,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     target: 40,
     rewardGold: 130,
     rewardXp: 12,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'totalCrits',
   },
   {
@@ -227,7 +227,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 150,
     rewardXp: 15,
     rewardShards: 8,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'perfectParries',
   },
   {
@@ -237,7 +237,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     target: 18,
     rewardGold: 135,
     rewardXp: 13,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'postureBreaks',
   },
   {
@@ -247,7 +247,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     target: 20,
     rewardGold: 120,
     rewardXp: 12,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'dodges',
   },
   {
@@ -258,7 +258,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 130,
     rewardXp: 14,
     rewardShards: 6,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'totalDamage',
   },
   {
@@ -269,18 +269,18 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 115,
     rewardXp: 12,
     rewardShards: 6,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'masteryRank',
   },
   {
     id: 'quest_pet_lv3',
     title: 'Crocs Acérés',
-    description: 'Entraîner un compagnon jusqu’au niveau 3.',
+    description: 'Entraîner un familier jusqu’au niveau 3.',
     target: 3,
     rewardGold: 125,
     rewardXp: 12,
     rewardShards: 8,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'petMaxLevel',
   },
   {
@@ -291,7 +291,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 175,
     rewardXp: 18,
     rewardShards: 12,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'defeatedBosses',
   },
   {
@@ -301,7 +301,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     target: 8,
     rewardGold: 140,
     rewardXp: 14,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'weaponsCount',
   },
   {
@@ -312,18 +312,18 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 145,
     rewardXp: 15,
     rewardShards: 8,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'gearCount',
   },
   {
     id: 'quest_pack_leader',
     title: 'Chef de Meute',
-    description: 'Posséder les 3 compagnons (Chien, Loup et Ours).',
+    description: 'Posséder les 3 familiers : molosse, loup et ours.',
     target: 3,
     rewardGold: 180,
     rewardXp: 18,
     rewardShards: 10,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'petsCount',
   },
   {
@@ -334,7 +334,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 155,
     rewardXp: 16,
     rewardShards: 8,
-    tierLabel: 'Niv. 12–35',
+    tierLabel: 'Niveau 12–35',
     metric: 'talentsCount',
   },
 
@@ -349,7 +349,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 190,
     rewardXp: 24,
     rewardShards: 14,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'level',
   },
   {
@@ -360,7 +360,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 230,
     rewardXp: 32,
     rewardShards: 18,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'level',
   },
   {
@@ -371,7 +371,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 265,
     rewardXp: 40,
     rewardShards: 24,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'level',
   },
   {
@@ -382,7 +382,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 300,
     rewardXp: 0,
     rewardShards: 35,
-    tierLabel: 'Niv. 75',
+    tierLabel: 'Niveau 75',
     metric: 'level',
   },
   {
@@ -393,7 +393,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 200,
     rewardXp: 24,
     rewardShards: 14,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'elo',
   },
   {
@@ -404,18 +404,18 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 250,
     rewardXp: 32,
     rewardShards: 20,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'elo',
   },
   {
     id: 'quest_elo_legende',
-    title: 'Légende du Ladder',
+    title: 'Légende du classement',
     description: 'Atteindre 2 100 ELO et le rang Légende.',
     target: 2100,
     rewardGold: 300,
     rewardXp: 45,
     rewardShards: 30,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'elo',
   },
   {
@@ -426,7 +426,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 190,
     rewardXp: 24,
     rewardShards: 10,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'wins',
   },
   {
@@ -437,7 +437,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 260,
     rewardXp: 36,
     rewardShards: 18,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'wins',
   },
   {
@@ -448,7 +448,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 300,
     rewardXp: 50,
     rewardShards: 30,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'wins',
   },
   {
@@ -459,7 +459,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 220,
     rewardXp: 28,
     rewardShards: 15,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'manualWins',
   },
   {
@@ -470,7 +470,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 240,
     rewardXp: 30,
     rewardShards: 16,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'bestStreak',
   },
   {
@@ -481,7 +481,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 210,
     rewardXp: 26,
     rewardShards: 12,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'totalCrits',
   },
   {
@@ -492,7 +492,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 230,
     rewardXp: 28,
     rewardShards: 16,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'perfectParries',
   },
   {
@@ -503,7 +503,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 220,
     rewardXp: 26,
     rewardShards: 14,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'postureBreaks',
   },
   {
@@ -514,7 +514,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 210,
     rewardXp: 24,
     rewardShards: 14,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'dodges',
   },
   {
@@ -525,7 +525,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 240,
     rewardXp: 30,
     rewardShards: 18,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'totalDamage',
   },
   {
@@ -536,7 +536,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 210,
     rewardXp: 26,
     rewardShards: 15,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'masteryRank',
   },
   {
@@ -547,7 +547,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 260,
     rewardXp: 36,
     rewardShards: 22,
-    tierLabel: 'Niv. 25–50',
+    tierLabel: 'Niveau 25–50',
     metric: 'masteryRank',
   },
   {
@@ -558,7 +558,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 380,
     rewardXp: 50,
     rewardShards: 32,
-    tierLabel: 'Niv. 45–75',
+    tierLabel: 'Niveau 45–75',
     metric: 'masteryRank',
   },
   {
@@ -569,29 +569,29 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 520,
     rewardXp: 65,
     rewardShards: 48,
-    tierLabel: 'Niv. 60–75',
+    tierLabel: 'Niveau 60–75',
     metric: 'masteryRank',
   },
   {
     id: 'quest_pet_lv6',
     title: 'Cuir Robuste',
-    description: 'Entraîner un compagnon jusqu’au niveau 6.',
+    description: 'Entraîner un familier jusqu’au niveau 6.',
     target: 6,
     rewardGold: 195,
     rewardXp: 22,
     rewardShards: 14,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'petMaxLevel',
   },
   {
     id: 'quest_pet_lv10',
     title: 'Alpha Légendaire',
-    description: 'Entraîner un compagnon au niveau maximal 10.',
+    description: 'Entraîner un familier au niveau maximal, 10.',
     target: 10,
     rewardGold: 275,
     rewardXp: 38,
     rewardShards: 25,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'petMaxLevel',
   },
   {
@@ -602,7 +602,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 255,
     rewardXp: 34,
     rewardShards: 20,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'talentsCount',
   },
   {
@@ -613,7 +613,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 280,
     rewardXp: 40,
     rewardShards: 22,
-    tierLabel: 'Niv. 35–75',
+    tierLabel: 'Niveau 35–75',
     metric: 'defeatedBosses',
   },
   {
@@ -624,7 +624,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     rewardGold: 300,
     rewardXp: 55,
     rewardShards: 35,
-    tierLabel: 'Niv. 75',
+    tierLabel: 'Niveau 75',
     metric: 'defeatedBosses',
   },
 
@@ -756,7 +756,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     metric: 'level',
   },
 
-  // --- RÔDEUR (Critiques, Esquives, Compagnon, Précision) ---
+  // --- RÔDEUR (Critiques, Esquives, Familier, Précision) ---
   {
     id: 'quest_cls_arch_1',
     classId: 'archer',
@@ -786,7 +786,7 @@ export const ARENA_QUESTS: QuestDef[] = ([
     classId: 'archer',
     tierLabel: 'Rôdeur',
     title: 'Lien de la Meute',
-    description: 'Monter un compagnon au niveau 5 en Rôdeur.',
+    description: 'Monter un familier au niveau 5 en Rôdeur.',
     target: 5,
     rewardGold: 185,
     rewardXp: 22,

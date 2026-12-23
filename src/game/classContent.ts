@@ -1,6 +1,9 @@
 import { BuildClassId, BruteStats, GearDef, GearId, GearSlot, OffhandKind, Rarity, SkillDef, SkillId, WeaponDef, WeaponId } from './types';
 import { describeSpell, SPELL_SPECS } from './spells';
 import { buildExpandedGear, EXPANDED_WEAPONS } from './lootExpansion';
+import { BUILD_WEAPONS, WEAPON_PROPS } from './buildWeapons';
+import { applyEffect, GearEffect, RARITY_COLOR, repriceHandmade, round2, SLOT_WEIGHT } from './gearRecipes';
+import { THEME_GEAR, UNIQUE_GEAR } from './themeGear';
 
 /**
  * Ce qui appartient en propre à chaque classe : ses armes, ses sorts et passifs, son équipement.
@@ -157,7 +160,7 @@ export const NEW_WEAPONS: Record<WeaponId, WeaponDef> = {
   }),
   dagues_lune: weapon('dagues_lune', {
     name: 'Dagues de Lune', type: 'blade', visualKey: 'lames_doubles', masteryFamily: 'blade', minLevel: 56, allowedClasses: ['assassin'],
-    minDmg: 22, maxDmg: 31, speedBonus: 6, reach: 1.2, comboChance: 0.5, blockBonus: 0.1, counterBonus: 0.18, disarmChance: 0.12, guaranteedDouble: true, inflictsFrost: true,
+    minDmg: 19, maxDmg: 27, speedBonus: 6, reach: 1.2, comboChance: 0.5, blockBonus: 0.1, counterBonus: 0.12, disarmChance: 0.12, guaranteedDouble: true, inflictsFrost: true,
     rarity: 'legendaire', price: 880, accentColor: '#7DD3FC',
     description: 'Deux lames froides : toujours deux coups, et la cible gèle.',
   }),
@@ -227,8 +230,9 @@ const WEAPON_PATCH: Record<WeaponId, Partial<WeaponDef>> = {
 /** Armes de base et armes ajoutées, chacune rendue à sa classe. Le couteau reste à tous. */
 export function buildWeapons(base: Record<WeaponId, WeaponDef>): Record<WeaponId, WeaponDef> {
   const out: Record<WeaponId, WeaponDef> = {};
-  for (const raw of [...Object.values(base), ...Object.values(NEW_WEAPONS), ...Object.values(EXPANDED_WEAPONS)]) {
+  for (const raw of [...Object.values(base), ...Object.values(NEW_WEAPONS), ...Object.values(EXPANDED_WEAPONS), ...Object.values(BUILD_WEAPONS)]) {
     const w: WeaponDef = { ...raw, ...(WEAPON_PATCH[raw.id] ?? {}) };
+    if (!w.props && WEAPON_PROPS[w.id]) w.props = WEAPON_PROPS[w.id];
     const home = WEAPON_HOME[w.id];
     const scaledPrice = calibrateItemPrice(w.price, w.rarity);
     out[w.id] = home
@@ -333,35 +337,35 @@ const GROW = '(qui grandissent avec le niveau)';
 /** Les 25 passifs : cinq par classe. Les chiffres sont ceux que le moteur applique. */
 const PASSIVES: Record<SkillId, PassiveSpec> = {
   /* Gladiateur */
-  sixieme_sens: { name: 'Instinct de Riposte', description: '+18 % de chances de contre-attaquer.', accentColor: '#8B5CF6' },
-  peau_renforcee: { name: 'Peau de Bronze', description: '+24 PV et 12 % de dégâts subis en moins.', statBonuses: { hp: 24 }, accentColor: '#22C55E' },
-  mur_acier: { name: 'Mur d’Acier', description: `+32 PV, +3 Force ${GROWS}, +8 % de parade et +22 de Posture.`, statBonuses: { hp: 32, strength: 3 }, accentColor: '#94A3B8' },
+  sixieme_sens: { name: 'Instinct de Riposte', description: '+30 Contre.', accentColor: '#8B5CF6' },
+  peau_renforcee: { name: 'Peau de Bronze', description: '+24 PV, +14 Armure et 8 % de dégâts de sorts en moins.', statBonuses: { hp: 24 }, accentColor: '#22C55E' },
+  mur_acier: { name: 'Mur d’Acier', description: `+32 PV, +3 Force ${GROWS}, +15 Parade et +22 Posture.`, statBonuses: { hp: 32, strength: 3 }, accentColor: '#94A3B8' },
   maitre_armes: { name: 'Fine Lame', description: '+22 % de dégâts aux armes, et il lâche son arme deux fois moins souvent.', accentColor: '#D97706' },
   second_souffle: { name: 'Second Souffle', description: 'Une fois par combat, sous 30 % de PV : rend 18 % des PV et 30 de Posture.', accentColor: '#34D399' },
   /* Berserker */
   force_herculeenne: { name: 'Force du Colosse', description: `+4 Force ${GROWS} et +12 % de dégâts aux armes.`, statBonuses: { strength: 4 }, accentColor: '#DC2626' },
-  soif_sang: { name: 'Soif de Sang', description: `+24 PV, +5 Force ${GROWS} et 10 % de vol de vie.`, statBonuses: { hp: 24, strength: 5 }, accentColor: '#EF4444' },
+  soif_sang: { name: 'Soif de Sang', description: `+24 PV, +5 Force ${GROWS} et +16 Vol de vie.`, statBonuses: { hp: 24, strength: 5 }, accentColor: '#EF4444' },
   cuir_tanne: { name: 'Cuir Tanné', description: '+16 PV. Brûlure, poison et saignement lui font 40 % de dégâts en moins.', statBonuses: { hp: 16 }, accentColor: '#B45309' },
-  vampirisme: { name: 'Lame Sanguine', description: 'Rend en PV 18 % des dégâts infligés à l’arme.', accentColor: '#BE123C' },
+  vampirisme: { name: 'Lame Sanguine', description: '+30 Vol de vie sur les coups d’arme.', accentColor: '#BE123C' },
   rage_berserk: { name: 'Rage du Berserker', description: 'Plus ses PV baissent, plus ses coups d’arme frappent fort : jusqu’à +35 %.', accentColor: '#DC2626' },
   /* Rôdeur */
-  instinct_chasseur: { name: 'Instinct du Chasseur', description: `+2 Agilité et +2 Rapidité ${GROW}, +8 % de critique, +12 % de dégâts critiques et +15 % de dégâts de Posture.`, statBonuses: { agility: 2, speed: 2 }, accentColor: '#10B981' },
-  maitre_betes: { name: 'Maître des Bêtes', description: 'Son compagnon a 25 % de PV en plus et frappe 30 % plus fort.', accentColor: '#A16207' },
-  felin: { name: 'Pas de Velours', description: `+4 Agilité ${GROWS} et +3 % d’esquive.`, statBonuses: { agility: 4 }, accentColor: '#16A34A' },
-  oeil_lynx: { name: 'Œil de Lynx', description: `+4 Agilité et +3 Rapidité ${GROW}, +8 % de critique.`, statBonuses: { agility: 4, speed: 3 }, accentColor: '#34D399' },
-  tir_jumele: { name: 'Tir Jumelé', description: '+18 % de chances de tirer une deuxième fois avec une arme à distance.', accentColor: '#059669' },
+  instinct_chasseur: { name: 'Instinct du Chasseur', description: `+2 Agilité et +2 Rapidité ${GROW}, +12 Critique, +20 Dégâts critiques et +15 % de dégâts de posture.`, statBonuses: { agility: 2, speed: 2 }, accentColor: '#10B981' },
+  maitre_betes: { name: 'Maître des Bêtes', description: 'Son familier a 25 % de PV en plus et frappe 30 % plus fort.', accentColor: '#A16207' },
+  felin: { name: 'Pas de Velours', description: `+4 Agilité ${GROWS} et +7 Esquive.`, statBonuses: { agility: 4 }, accentColor: '#16A34A' },
+  oeil_lynx: { name: 'Œil de Lynx', description: `+4 Agilité et +3 Rapidité ${GROW}, +15 Critique.`, statBonuses: { agility: 4, speed: 3 }, accentColor: '#34D399' },
+  tir_jumele: { name: 'Tir Jumelé', description: '+30 Combo avec une arme à distance.', accentColor: '#059669' },
   /* Arcaniste */
-  maitrise_arcanes: { name: 'Maîtrise des Arcanes', description: `+5 Intelligence et +2 Rapidité ${GROW}, +10 % de dégâts des sorts.`, statBonuses: { intelligence: 5, speed: 2 }, accentColor: '#C084FC' },
+  maitrise_arcanes: { name: 'Maîtrise des Arcanes', description: `+5 Intelligence et +2 Rapidité ${GROW}, +15 Puissance des sorts.`, statBonuses: { intelligence: 5, speed: 2 }, accentColor: '#C084FC' },
   esprit_vif: { name: 'Esprit Vif', description: `+4 Intelligence ${GROWS} et +4 de mana rendu à chaque tour.`, statBonuses: { intelligence: 4 }, accentColor: '#3B82F6' },
   orbe_gardien: { name: 'Orbe Gardien', description: 'Commence le combat avec une barrière de 10 % de ses PV et 1 Orbe de plus.', accentColor: '#38BDF8' },
   embrasement: { name: 'Embrasement', description: '+12 % de dégâts des sorts sur une cible qui brûle, et ses brûlures durent 1 tour de plus.', accentColor: '#F97316' },
   echo_arcanique: { name: 'Écho Arcanique', description: 'Chaque sort a 22 % de chances de frapper 40 % plus fort.', accentColor: '#A855F7' },
   /* Assassin */
   frappe_eclair: { name: 'Frappe Vive', description: `+4 Rapidité ${GROWS} et de l’avance sur le premier tour.`, statBonuses: { speed: 4 }, accentColor: '#EAB308' },
-  ombre_mortelle: { name: 'Ombre Mortelle', description: `+4 Agilité et +4 Rapidité ${GROW}, +7 % de critique et +16 % de dégâts critiques.`, statBonuses: { agility: 4, speed: 4 }, accentColor: '#38BDF8' },
+  ombre_mortelle: { name: 'Ombre Mortelle', description: `+4 Agilité et +4 Rapidité ${GROW}, +12 Critique et +25 Dégâts critiques.`, statBonuses: { agility: 4, speed: 4 }, accentColor: '#38BDF8' },
   venin_persistant: { name: 'Venin Persistant', description: 'Ses poisons durent 1 tour de plus et font 25 % de dégâts en plus.', accentColor: '#84CC16' },
-  tornade: { name: 'Rafale de Coups', description: '+25 % de chances d’enchaîner un combo.', accentColor: '#E11D48' },
-  ombre_fuyante: { name: 'Ombre Fuyante', description: '+4 % d’esquive. Après une esquive, son prochain coup frappe 35 % plus fort.', accentColor: '#0EA5E9' },
+  tornade: { name: 'Rafale de Coups', description: '+35 Combo.', accentColor: '#E11D48' },
+  ombre_fuyante: { name: 'Ombre Fuyante', description: '+8 Esquive. Après une esquive, son prochain coup frappe 35 % plus fort.', accentColor: '#0EA5E9' },
 };
 
 /** Rareté d'un sort ou d'un passif selon le niveau où il s'ouvre. */
@@ -522,8 +526,6 @@ const GEAR_PATCH: Record<GearId, Partial<GearDef>> = {
   armure_olympe: { minLevel: 66 },
 };
 
-const round2 = (v: number) => Math.round(v * 100) / 100;
-
 /** L'arcaniste vit d'Intelligence : sur ses pièces, la Rapidité devient Intelligence et l'Agilité devient Rapidité. */
 function toArcaneStats(stats: Partial<BruteStats>): Partial<BruteStats> {
   if (stats.intelligence) return stats;
@@ -566,22 +568,13 @@ const TIER_LEVELS: Record<GearSlot, number[]> = {
   armor: [5, 10, 16, 25, 35, 50, 66],
   shield: [5, 10, 16, 26, 36, 52, 68],
 };
-const SLOT_WEIGHT: Record<GearSlot, { hp: number; pts: number; price: number }> = {
-  armor: { hp: 1, pts: 1, price: 1 },
-  helm: { hp: 0.8, pts: 0.8, price: 0.92 },
-  shoulders: { hp: 0.65, pts: 0.65, price: 0.86 },
-  gloves: { hp: 0.6, pts: 0.7, price: 0.86 },
-  amulet: { hp: 0.6, pts: 0.75, price: 0.9 },
-  shield: { hp: 0.6, pts: 0.6, price: 0.9 },
-};
 const CLASS_HP_MULT: Record<BuildClassId, number> = { gladiateur: 1.15, berserker: 1.05, archer: 0.8, arcaniste: 0.8, assassin: 0.78 };
 
 type StatKey = 'strength' | 'agility' | 'speed' | 'intelligence';
-type Effect = 'dr' | 'block' | 'counter' | 'crit' | 'critDmg' | 'dodge' | 'lifesteal' | 'spell' | 'rageGain' | 'posture' | 'startRage' | 'regen';
 interface SlotRecipe {
   stats: Partial<Record<StatKey, number>>;
   /** deux effets : le premier à pleine valeur, le second à 65 % */
-  effects: [Effect, Effect];
+  effects: [GearEffect, GearEffect];
 }
 
 const RECIPES: Record<BuildClassId, Record<GearSlot, SlotRecipe>> = {
@@ -626,25 +619,6 @@ const RECIPES: Record<BuildClassId, Record<GearSlot, SlotRecipe>> = {
     shield: { stats: { agility: 0.5, speed: 0.5 }, effects: ['counter', 'dodge'] },
   },
 };
-
-/** Valeur d'un effet secondaire pour une grandeur donnée. */
-function applyEffect(g: GearDef, effect: Effect, amount: number) {
-  const ratio = (factor: number) => Math.max(0.02, round2(amount * factor));
-  switch (effect) {
-    case 'dr': g.damageReduction = ratio(0.55); break;
-    case 'block': g.blockBonus = ratio(0.6); break;
-    case 'counter': g.counterBonus = ratio(0.55); break;
-    case 'crit': g.critBonus = ratio(0.4); break;
-    case 'critDmg': g.critDamageBonus = ratio(0.9); break;
-    case 'dodge': g.dodgeBonus = ratio(0.38); break;
-    case 'lifesteal': g.lifestealRatio = ratio(0.45); break;
-    case 'spell': g.spellBoost = ratio(0.45); break;
-    case 'rageGain': g.rageGainBonus = ratio(0.9); break;
-    case 'posture': g.postureBonus = Math.max(4, Math.round(amount * 130)); break;
-    case 'startRage': g.startingRage = Math.max(4, Math.round(amount * 120)); break;
-    case 'regen': g.resourceRegen = Math.max(1, Math.round(amount * 14)); break;
-  }
-}
 
 const SLOT_NOUN: Record<BuildClassId, Record<GearSlot, string>> = {
   gladiateur: { helm: 'Casque', shoulders: 'Spalières', armor: 'Lorica', gloves: 'Cestes', amulet: 'Sceau', shield: 'Bouclier' },
@@ -755,7 +729,6 @@ const TIER_MODELS: Record<BuildClassId, Record<GearSlot, GearId[]>> = {
   },
 };
 
-const RARITY_COLOR: Record<Rarity, string> = { commun: '#A8A29E', peu_commun: '#22C55E', rare: '#38BDF8', epique: '#C084FC', legendaire: '#FACC15' };
 const CLASS_SHORT: Record<BuildClassId, string> = { gladiateur: 'glad', berserker: 'bers', archer: 'rod', arcaniste: 'arca', assassin: 'assa' };
 const SLOTS: GearSlot[] = ['helm', 'shoulders', 'armor', 'gloves', 'amulet', 'shield'];
 
@@ -821,7 +794,7 @@ export function buildGear(base: Record<GearId, GearDef>): Record<GearId, GearDef
       if (g.spellBoost) g.spellBoost = Math.max(0.04, round2(g.spellBoost * 0.5));
     }
     if (g.slot === 'shield' && !g.offhand) g.offhand = 'shield';
-    out[g.id] = { ...g, price: calibrateItemPrice(g.price, g.rarity) };
+    out[g.id] = repriceHandmade({ ...g, price: calibrateItemPrice(g.price, g.rarity) });
   }
   for (const classId of CLASS_IDS) {
     for (const slot of SLOTS) {
@@ -837,8 +810,10 @@ export function buildGear(base: Record<GearId, GearDef>): Record<GearId, GearDef
   // Ajoute les 150 pièces thématiques multi-raretés (Commun -> Légendaire) pour enrichir le stuff de chaque classe.
   const expanded = buildExpandedGear();
   for (const piece of Object.values(expanded)) {
-    if (!out[piece.id]) out[piece.id] = piece;
+    if (!out[piece.id]) out[piece.id] = repriceHandmade(piece);
   }
+  // Ensembles à thème et pièces uniques, ouverts à toutes les classes.
+  Object.assign(out, THEME_GEAR, UNIQUE_GEAR);
   return out;
 }
 

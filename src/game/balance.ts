@@ -12,19 +12,22 @@ export const MAX_LEVEL = 75;
  * Keeps every build archetype (Gladiateur, Berserker, Archer, Arcaniste, Assassin)
  * distinct, fun, and fair in both Arena and future multiplayer PvP.
  */
+/** Une feinte est un geste vif : ce qu'elle rend du tour qu'elle coûte (100 = un tour). */
+export const FEINT_INITIATIVE = 50;
+
+/**
+ * Part des dégâts qui passe encore à travers une parade : Garde levée, bouclier, arme seule. La Force la réduit.
+ * `spell` : ce qu'une Garde levée laisse passer d'une Furie, d'un sort ou d'une technique, sauf ceux qui l'ignorent ou la brisent.
+ * `dome` : ce que le dôme de l'Égide laisse passer d'un sort, d'un spécial ou d'une Furie, sauf techniques perçantes.
+ */
+export const BLOCKED_SHARE = { guard: 0.32, shield: 0.3, weapon: 0.38, spell: 0.5, dome: 0.35 } as const;
+
 export const COMBAT_CAPS = {
-  maxDamageReduction: 0.36,
-  maxDodgeChance: 0.32,
-  maxBlockChance: 0.48,
   maxGuardBlockChance: 0.7,
-  maxCritChance: 0.52,
-  maxLifestealRatio: 0.35,
-  maxReflectRatio: 0.25,
-  maxCounterChance: 0.45,
-  maxGearSpellBoost: 0.4,
   weaponDamageBonusPerTier: 0.1, // +10% / +20% / +30% at +1/+2/+3
   gearStatBonusPerTier: 0.2, // +20% / +40% / +60% gear stats at +1/+2/+3
-  gearPassiveBonusPerTier: 0.015, // +1.5% bonus to gear's primary combat ratio per tier
+  gearPassiveBonusPerTier: 0.03, // +1.5% bonus to gear's primary combat ratio per tier
+  propertyBonusPerTier: 0.1, // +10 % de la valeur d'une propriété unique par niveau de forge
   maxUpgradeTier: 3,
 } as const;
 
@@ -36,14 +39,14 @@ export const COMBAT_CAPS = {
  */
 export const NO_SHIELD_BONUS = {
   damageMult: 1.22, // +22 % de dégâts infligés
-  critBonus: 0.08, // +8 % de critique
-  comboBonus: 0.08, // +8 % de combo
+  critBonus: 0.14, // +14 Critique
+  comboBonus: 0.12, // +12 Combo
 } as const;
 
 /** Texte court du bonus mains libres, pour l'interface. */
 export const NO_SHIELD_BONUS_LABEL = `+${Math.round((NO_SHIELD_BONUS.damageMult - 1) * 100)} % dégâts, +${Math.round(
   NO_SHIELD_BONUS.critBonus * 100
-)} % critique et combo`;
+)} Critique, +${Math.round(NO_SHIELD_BONUS.comboBonus * 100)} Combo`;
 
 /**
  * PV de base ajoutés à tout combattant (joueur, rival, boss). Sans eux, un combat de
@@ -59,14 +62,36 @@ export const BASE_VITALITY = 30;
 export const VITALITY_MULT = 1.25;
 
 /**
- * Brûlure, poison et saignement : part des PV max retirée par tour, calculée sur la
- * moyenne des PV max des deux combattants (et non plus sur ceux de la cible seule,
- * ce qui punissait d'abord les combattants les plus résistants).
+ * Brûlure, poison et saignement : part retirée par tour des PV d'un combattant ordinaire du niveau
+ * de celui qui les pose (getReferenceHp). Ni les PV de la cible ni les siens n'entrent en compte : on ne
+ * punit pas les plus résistants, et gonfler ses propres PV ne rend pas un poison plus fort.
  */
 export const DOT_TICK_RATIO = { burn: 0.035, poison: 0.04, bleed: 0.035 } as const;
 
+/**
+ * Posture de départ de tous les combattants. À 100, un Gladiateur ou un Berserker faisait perdre un tour sur quatre
+ * à qui ne savait ni parer ni esquiver, et le duel se jouait sans lui.
+ */
+export const BASE_POSTURE = 130;
+
+/**
+ * Ce qui reste d'un soin reçu par un combattant qui brûle : la Brûlure est la réponse aux adversaires qui se soignent
+ * (vol de vie, potions, pouvoir du Berserker…), le Poison retire plus de PV, le Saignement suit les armes tranchantes.
+ */
+export const BURN_HEAL_SHARE = 0.5;
+
+/** Fureur Sanguinaire : part des PV perdus que le Berserker récupère. Peu quand il mène, beaucoup quand il souffre. */
+export const BLOOD_HEAL_SHARE = 0.3;
+
 /** Part de la réduction de dégâts de la cible qui s'applique aux spéciaux de classe. */
 export const SPECIAL_ARMOR_SHARE = 0.5;
+
+/**
+ * Les coups énormes : la part d'un coup au-delà de `from` (part des PV max de la cible) ne compte que pour `beyond`,
+ * et un seul coup n'enlève jamais plus de `most`.
+ * Sans cette règle, un critique bien préparé couche un adversaire en pleine forme, et le reste du combat ne sert à rien.
+ */
+export const BIG_HIT = { from: 0.35, beyond: 0.5, most: 0.8 } as const;
 
 /**
  * Vitesse de remplissage de la jauge de Furie. Depuis que l'ordinateur s'en sert aussi,
@@ -82,15 +107,21 @@ export const WEAPON_STUN_CHANCE = 0.15;
  * La puissance propre à chaque sort est dans sa fiche (spells.ts, champ « power »).
  */
 /**
+ * Techniques et spécial partent des dégâts propres de l'arme tenue (dégâts, forge, qualité, maîtrise) : une
+ * technique de `base` 12 les prend une fois, le spécial de `base` 20 aussi.
+ */
+export const WEAPON_SHARE = { technique: 12, special: 20 } as const;
+
+/**
  * Puissance des sorts et techniques de chaque classe (dégâts seulement). Un sort coûte de la
  * ressource et le tour : il doit valoir nettement plus qu'un coup d'arme. L'arcaniste, lui, frappe
  * avant tout par ses sorts ; ses chiffres de base sont déjà hauts, d'où un réglage sous 1.
  */
 export const SPELL_CLASS_SCALE: Record<BuildClassId, number> = {
-  gladiateur: 2.1,
-  berserker: 1.3,
-  archer: 1.1,
-  arcaniste: 0.56,
+  gladiateur: 1.85,
+  berserker: 1.44,
+  archer: 1.01,
+  arcaniste: 0.54,
   assassin: 1.35,
 };
 
@@ -160,25 +191,98 @@ export function getWeaponQualityMult(brute: Pick<Brute, 'weaponQuality'>, weapon
  */
 export const CLASS_POWER_LEVELS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 40, 42, 44, 46, 48, 50, 52, 54, 56, 58, 60, 62, 64, 66, 67, 68, 70, 72, 75];
 export const CLASS_POWER_CURVE: Record<BuildClassId, number[]> = {
-  gladiateur: [0.839, 0.783, 0.825, 0.937, 1.018, 1.003, 0.975, 0.981, 0.932, 1.025, 0.908, 0.890, 0.932, 0.983, 1.000, 0.990, 1.026, 1.036, 1.087, 1.122, 1.131, 1.107, 1.074, 1.129, 1.189, 1.215, 1.226, 1.218, 1.189, 1.167, 1.156, 1.190, 1.228, 1.232, 1.223, 1.200, 1.170, 1.139, 1.099, 1.087, 1.049, 0.993, 0.991, 0.986],
-  berserker: [0.918, 0.984, 1.063, 1.052, 0.993, 0.919, 0.954, 0.935, 0.960, 0.936, 0.943, 0.984, 0.977, 0.947, 0.926, 0.917, 0.943, 1.015, 1.034, 1.017, 1.030, 1.033, 1.053, 1.026, 0.963, 0.921, 0.901, 0.880, 0.920, 1.007, 1.052, 1.052, 1.006, 0.968, 0.966, 0.978, 1.004, 1.042, 1.060, 1.061, 1.050, 1.063, 1.075, 1.078],
-  archer: [1.018, 1.028, 0.904, 0.868, 0.867, 0.939, 0.952, 0.986, 1.039, 1.018, 1.090, 1.105, 1.084, 1.083, 1.074, 1.075, 1.029, 0.971, 0.945, 0.943, 0.943, 0.968, 0.981, 0.978, 0.992, 1.015, 1.007, 0.995, 0.946, 0.904, 0.873, 0.886, 0.944, 0.987, 0.991, 0.994, 1.002, 0.999, 1.011, 1.025, 1.033, 1.045, 1.047, 1.047],
-  arcaniste: [1.208, 1.178, 1.111, 1.050, 0.942, 0.912, 0.917, 0.914, 0.886, 0.814, 0.854, 0.854, 0.861, 0.869, 0.872, 0.898, 0.914, 0.917, 0.922, 0.927, 0.920, 0.908, 0.897, 0.870, 0.856, 0.855, 0.877, 0.894, 0.909, 0.903, 0.902, 0.889, 0.865, 0.868, 0.873, 0.865, 0.861, 0.858, 0.864, 0.859, 0.872, 0.887, 0.881, 0.870],
-  assassin: [1.055, 1.073, 1.135, 1.113, 1.211, 1.267, 1.231, 1.211, 1.215, 1.258, 1.224, 1.179, 1.146, 1.141, 1.154, 1.141, 1.099, 1.068, 1.022, 1.003, 0.989, 0.995, 1.006, 1.014, 1.028, 1.030, 1.025, 1.049, 1.063, 1.043, 1.044, 1.015, 0.991, 0.978, 0.978, 0.991, 0.986, 0.984, 0.983, 0.985, 1.008, 1.022, 1.018, 1.033],
+  gladiateur: [0.730, 0.672, 0.700, 0.744, 0.857, 0.862, 0.867, 0.872, 0.856, 0.883, 0.900, 0.911, 0.952, 0.989, 0.982, 0.959, 0.950, 0.967, 0.989, 1.009, 0.992, 0.958, 0.897, 0.903, 0.945, 0.950, 0.955, 0.961, 0.972, 0.968, 0.974, 0.998, 1.005, 1.003, 0.997, 1.019, 1.032, 1.003, 0.998, 1.000, 0.968, 0.930, 0.937, 1.005],
+  berserker: [0.686, 0.718, 0.779, 0.792, 0.694, 0.681, 0.620, 0.621, 0.629, 0.696, 0.687, 0.684, 0.649, 0.606, 0.575, 0.559, 0.550, 0.540, 0.537, 0.532, 0.543, 0.565, 0.583, 0.588, 0.579, 0.569, 0.563, 0.578, 0.597, 0.589, 0.564, 0.549, 0.551, 0.553, 0.555, 0.544, 0.530, 0.532, 0.522, 0.523, 0.533, 0.534, 0.529, 0.527],
+  archer: [1.160, 1.235, 1.035, 1.060, 1.042, 1.054, 1.096, 1.094, 1.100, 1.092, 1.069, 1.104, 1.106, 1.094, 1.101, 1.133, 1.174, 1.158, 1.145, 1.134, 1.110, 1.104, 1.133, 1.151, 1.145, 1.145, 1.169, 1.169, 1.141, 1.133, 1.143, 1.130, 1.154, 1.140, 1.124, 1.110, 1.094, 1.109, 1.140, 1.130, 1.127, 1.156, 1.166, 1.121],
+  arcaniste: [1.447, 1.440, 1.487, 1.376, 1.484, 1.517, 1.477, 1.390, 1.414, 1.224, 1.321, 1.263, 1.263, 1.274, 1.289, 1.311, 1.292, 1.289, 1.274, 1.276, 1.294, 1.296, 1.274, 1.234, 1.215, 1.228, 1.242, 1.216, 1.193, 1.201, 1.226, 1.247, 1.234, 1.234, 1.255, 1.272, 1.276, 1.285, 1.271, 1.273, 1.277, 1.283, 1.269, 1.239],
+  assassin: [1.190, 1.166, 1.194, 1.164, 1.088, 1.067, 1.151, 1.218, 1.195, 1.220, 1.147, 1.152, 1.159, 1.199, 1.248, 1.256, 1.262, 1.283, 1.289, 1.288, 1.293, 1.291, 1.324, 1.327, 1.316, 1.319, 1.284, 1.267, 1.266, 1.289, 1.300, 1.294, 1.268, 1.282, 1.281, 1.279, 1.311, 1.319, 1.327, 1.333, 1.347, 1.360, 1.366, 1.361],
 };
 
-export function getClassPowerMult(classId: BuildClassId, level: number): number {
-  const curve = CLASS_POWER_CURVE[classId];
-  if (!curve) return 1;
-  const pts = CLASS_POWER_LEVELS;
-  if (level <= pts[0]) return curve[0];
+/**
+ * La résistance de chaque classe : ce qu'elle encaisse est divisé par ce nombre. Elle ne dit pas qui gagne (la puissance
+ * ci-dessus s'en charge), elle règle la durée des duels : quand tout passait par les dégâts donnés, deux Assassins se
+ * couchaient en trois tours et deux Gladiateurs s'affrontaient pendant trente. Réglée avec regler-tenue.mjs.
+ */
+export const CLASS_TOUGHNESS_LEVELS = [1, 5, 10, 20, 30, 40, 50, 60, 75];
+export const CLASS_TOUGHNESS_CURVE: Record<BuildClassId, number[]> = {
+  gladiateur: [0.951, 0.884, 0.808, 0.772, 0.805, 0.805, 0.760, 0.735, 0.756],
+  berserker: [1.010, 1.054, 0.988, 1.049, 1.029, 0.991, 1.075, 1.000, 1.061],
+  archer: [1.075, 1.128, 1.232, 1.191, 1.184, 1.197, 1.180, 1.308, 1.233],
+  arcaniste: [1.023, 0.817, 0.869, 0.893, 0.899, 0.893, 0.889, 0.884, 0.846],
+  assassin: [0.947, 1.164, 1.170, 1.162, 1.133, 1.173, 1.167, 1.176, 1.194],
+};
+
+/**
+ * Rythme des combats : la part des dégâts réellement infligée, la même pour toutes les classes. Elle règle la
+ * durée d'un duel (environ sept actions par camp dès le niveau 20), sans toucher à l'équilibre entre classes : assez long pour que
+ * les états, l'élan, les récupérations et les réactions comptent. Voir tools/equilibrage/duree.ts et regler-rythme.ts.
+ */
+export const DAMAGE_PACE_LEVELS = [1, 5, 10, 20, 30, 40, 50, 60, 75];
+export const DAMAGE_PACE = [0.453, 0.561, 0.413, 0.362, 0.329, 0.299, 0.276, 0.264, 0.265];
+
+function interpolate(pts: number[], values: number[], level: number): number {
+  if (level <= pts[0]) return values[0];
   for (let i = 1; i < pts.length; i++) {
     if (level <= pts[i]) {
       const t = (level - pts[i - 1]) / (pts[i] - pts[i - 1]);
-      return curve[i - 1] + (curve[i] - curve[i - 1]) * t;
+      return values[i - 1] + (values[i] - values[i - 1]) * t;
     }
   }
-  return curve[curve.length - 1];
+  return values[values.length - 1];
+}
+
+export function getDamagePace(level: number): number {
+  return interpolate(DAMAGE_PACE_LEVELS, DAMAGE_PACE, level);
+}
+
+export function getClassPowerMult(classId: BuildClassId, level: number): number {
+  const curve = CLASS_POWER_CURVE[classId];
+  return (curve ? interpolate(CLASS_POWER_LEVELS, curve, level) : 1) * getDamagePace(level);
+}
+
+/** PV max en combat d'un combattant ordinaire de chaque classe, équipement compris. Mesurés par tools/equilibrage/pv-usuels.ts. */
+export const USUAL_HP_CURVE: Record<BuildClassId, number[]> = {
+  gladiateur: [161, 382, 553, 767, 1123, 1500, 1926, 2274, 2670],
+  berserker: [160, 391, 541, 715, 1070, 1473, 1758, 2162, 2479],
+  archer: [155, 340, 456, 627, 961, 1271, 1568, 1890, 2208],
+  arcaniste: [160, 318, 455, 641, 974, 1316, 1624, 1966, 2285],
+  assassin: [158, 328, 439, 597, 907, 1204, 1450, 1799, 2082],
+};
+
+export function getUsualHp(classId: BuildClassId, level: number): number {
+  return interpolate(CLASS_TOUGHNESS_LEVELS, USUAL_HP_CURVE[classId], level);
+}
+
+/**
+ * Les PV ont eux aussi un rendement décroissant, comme les autres caractéristiques : à partir du niveau 40, au-delà de 120 %
+ * des PV habituels de sa classe, un PV de plus ne compte que pour moitié. Tout miser sur les PV reste possible, sans remplacer
+ * les autres choix. Un débutant bien équipé n'est pas freiné : la limite part de 200 % au niveau 1 et descend peu à peu.
+ */
+export const HP_STACK = { from: 1.2, early: 2, settled: 40, beyond: 0.5 } as const;
+
+export function settleHp(hp: number, classId: BuildClassId, level: number): number {
+  const { from, early, settled } = HP_STACK;
+  const line = getUsualHp(classId, level) * (from + (early - from) * Math.max(0, 1 - (level - 1) / (settled - 1)));
+  return hp <= line ? hp : line + (hp - line) * HP_STACK.beyond;
+}
+
+/** PV d'un combattant ordinaire de ce niveau, toutes classes confondues : la base des dégâts des états. */
+export function getReferenceHp(level: number): number {
+  const all = Object.keys(USUAL_HP_CURVE) as BuildClassId[];
+  return all.reduce((sum, id) => sum + getUsualHp(id, level), 0) / all.length;
+}
+
+/**
+ * Ce par quoi se divisent les dégâts que cette classe encaisse. Une classe naturellement résistante (au-dessus de 1) ne la
+ * multiplie ni par les PV gagnés en plus de ses PV habituels, ni par son armure (`armor`, réduction de dégâts de 0 à 1) :
+ * tout s'ajoute. Sinon, un Assassin équipé en tank devenait imbattable.
+ */
+export function getClassToughness(classId: BuildClassId, level: number, maxHp = 0, armor = 0): number {
+  const curve = CLASS_TOUGHNESS_CURVE[classId];
+  if (!curve) return 1;
+  const own = interpolate(CLASS_TOUGHNESS_LEVELS, curve, level), usual = getUsualHp(classId, level);
+  if (own <= 1) return own;
+  return 1 + (own - 1) * Math.min(1, usual / Math.max(1, maxHp)) * (1 - armor);
 }
 
 export interface CombatClassDef {
@@ -230,13 +334,13 @@ export const COMBAT_CLASSES: Record<BuildClassId, CombatClassDef> = {
     accentColor: '#E11D48',
     auraColor: '#F59E0B',
     passiveName: 'Rempart d’Arène',
-    passiveDesc: '+14 % Parade, +16 % Résist. Sorts, +32 % Contre. Chaque Bastion ajoute +3 % Résist. et charge l’Assaut.',
+    passiveDesc: '+20 Parade, 16 % de dégâts de sorts en moins, contres 32 % plus forts. Chaque Bastion ajoute 5 Armure et charge l’Assaut.',
     resourceName: 'Bastion',
     resourceShort: 'Bastion',
     maxCharges: 3,
     specialThreshold: 2,
     specialName: 'Assaut du Bastion',
-    specialDesc: 'Consomme Bastion : charge au bouclier, étourdit, rend +10 % PV et +28 Posture + Garde.',
+    specialDesc: 'Charge au bouclier : peut étourdir, rend 10 % des PV et 28 Posture, et lève la Garde.',
     meleeDmgMult: 1.22,
     rangedDmgMult: 1,
     arcaneDmgMult: 1,
@@ -245,7 +349,7 @@ export const COMBAT_CLASSES: Record<BuildClassId, CombatClassDef> = {
     spellRageBonus: 0,
     spellResist: 0.16,
     accuracyBonus: 0.04,
-    blockBonus: 0.14,
+    blockBonus: 0.2,
     postureBonus: 22,
     counterDmgMult: 1.32,
     dodgeBonus: 0,
@@ -266,20 +370,20 @@ export const COMBAT_CLASSES: Record<BuildClassId, CombatClassDef> = {
     accentColor: '#DC2626',
     auraColor: '#EF4444',
     passiveName: 'Frénésie Sanguinaire',
-    passiveDesc: '+18 % mêlée, +12 % Résist. Sorts. Chaque coup ajoute +1 Frénésie (+5 % dég., +3 % vol de vie).',
+    passiveDesc: '+18 % de dégâts en mêlée. Chaque coup ajoute 1 Frénésie (+5 % de dégâts, +5 Vol de vie).',
     resourceName: 'Frénésie',
     resourceShort: 'Frénésie',
     maxCharges: 5,
     specialThreshold: 3,
     specialName: 'Fureur Sanguinaire',
-    specialDesc: 'Consomme Frénésie : frappe brise-garde dévastatrice qui rend 18 % PV.',
+    specialDesc: 'Frappe qui brise la garde, fait saigner et rend 30 % des PV perdus.',
     meleeDmgMult: 1.18,
     rangedDmgMult: 1,
     arcaneDmgMult: 1,
     spellDmgMult: 1,
     spellCooldownReduction: 0,
     spellRageBonus: 0,
-    spellResist: 0.12,
+    spellResist: 0,
     accuracyBonus: 0.05,
     blockBonus: 0,
     postureBonus: 0,
@@ -302,13 +406,13 @@ export const COMBAT_CLASSES: Record<BuildClassId, CombatClassDef> = {
     accentColor: '#10B981',
     auraColor: '#34D399',
     passiveName: 'Marques du Chasseur',
-    passiveDesc: '+10 % distance, +5 % Esquive, perce 16 % parades. Chaque tir/esquive pose 1 Marque sur la cible.',
+    passiveDesc: '+10 % de dégâts à distance, +6 Esquive, +6 Critique au tir, perce 16 % des parades. Chaque tir ou esquive pose 1 Marque sur la cible.',
     resourceName: 'Marques',
     resourceShort: 'Marques',
     maxCharges: 3,
     specialThreshold: 2,
     specialName: 'Salve Perforante',
-    specialDesc: 'Consomme les Marques : 3 flèches perforantes critiques à distance + bond arrière.',
+    specialDesc: 'Volée de flèches qui traverse la garde et fait saigner, puis un bond en arrière pour esquiver.',
     meleeDmgMult: 1,
     rangedDmgMult: 1.1,
     arcaneDmgMult: 1,
@@ -320,9 +424,9 @@ export const COMBAT_CLASSES: Record<BuildClassId, CombatClassDef> = {
     blockBonus: 0,
     postureBonus: 0,
     counterDmgMult: 1,
-    dodgeBonus: 0.05,
+    dodgeBonus: 0.06,
     critBonus: 0,
-    rangedCritBonus: 0.05,
+    rangedCritBonus: 0.06,
     critDmgBonus: 0,
     comboBonus: 0,
     rageGainBonus: 0,
@@ -338,13 +442,13 @@ export const COMBAT_CLASSES: Record<BuildClassId, CombatClassDef> = {
     accentColor: '#7C3AED',
     auraColor: '#A855F7',
     passiveName: 'Orbes Arcaniques',
-    passiveDesc: '+8 % aux sorts et aux tirs arcaniques. Chaque sort ou tir arcanique charge 1 Orbe (+4 % aux sorts par Orbe).',
+    passiveDesc: '+8 % de dégâts aux sorts et aux tirs arcaniques. Chaque sort ou tir arcanique charge 1 Orbe (+4 % aux sorts par Orbe).',
     resourceName: 'Orbes',
     resourceShort: 'Orbes',
     maxCharges: 3,
     specialThreshold: 2,
     specialName: 'Surcharge Cosmique',
-    specialDesc: 'Consomme les Orbes : Météore Arcanique (Brûlure) + Barrière de Mana protectrice.',
+    specialDesc: 'Météore qui brûle la cible, et barrière de mana de 12 % des PV.',
     meleeDmgMult: 1,
     rangedDmgMult: 1,
     arcaneDmgMult: 1.08,
@@ -374,13 +478,13 @@ export const COMBAT_CLASSES: Record<BuildClassId, CombatClassDef> = {
     accentColor: '#0284C7',
     auraColor: '#38BDF8',
     passiveName: 'Arts de l’Ombre',
-    passiveDesc: '+9 % Crit, +15 % Dég. Crit, +9 % Combo. Génère 1 Point d’Ombre sur Frappe Rapide, Crit, Feinte ou Esquive.',
+    passiveDesc: '+10 Critique, +20 Dégâts critiques, +12 Combo, +6 Esquive. Une frappe rapide, un critique, une feinte ou une esquive donne 1 Point d’Ombre.',
     resourceName: 'Ombre',
     resourceShort: 'Ombre',
     maxCharges: 3,
     specialThreshold: 2,
     specialName: 'Éviscération Fantôme',
-    specialDesc: 'Consomme Ombre : téléportation dans le dos, double entaille critique garantie + Saignement.',
+    specialDesc: 'Frappe dans le dos qui fait saigner 3 tours, puis se dérobe pour esquiver.',
     meleeDmgMult: 1,
     rangedDmgMult: 1,
     arcaneDmgMult: 1,
@@ -392,11 +496,11 @@ export const COMBAT_CLASSES: Record<BuildClassId, CombatClassDef> = {
     blockBonus: 0,
     postureBonus: 0,
     counterDmgMult: 1,
-    dodgeBonus: 0.05,
-    critBonus: 0.09,
+    dodgeBonus: 0.06,
+    critBonus: 0.1,
     rangedCritBonus: 0,
-    critDmgBonus: 0.15,
-    comboBonus: 0.09,
+    critDmgBonus: 0.2,
+    comboBonus: 0.12,
     rageGainBonus: 0,
     guardBreakBonus: 0,
     rangedArmorPierce: 0,
@@ -426,11 +530,11 @@ export const RARITY_MIN_LEVEL: Record<Rarity, number> = {
 };
 
 export const RARITY_TIER_LABEL: Record<Rarity, string> = {
-  commun: 'Commun · Niv. 1',
-  peu_commun: 'Inhabituel · Niv. 3',
-  rare: 'Rare · Niv. 6',
-  epique: 'Épique · Niv. 12',
-  legendaire: 'Légendaire · Niv. 20',
+  commun: 'Commun · niveau 1',
+  peu_commun: 'Inhabituel · niveau 3',
+  rare: 'Rare · niveau 6',
+  epique: 'Épique · niveau 12',
+  legendaire: 'Légendaire · niveau 20',
 };
 
 export const RARITY_META: Record<
@@ -791,6 +895,7 @@ export function exportPvpSnapshot(brute: Brute): PvpBruteSnapshot {
     equippedSpells: brute.equippedSpells ? [...brute.equippedSpells] : undefined,
     pets: [...brute.pets],
     petLevels: brute.petLevels ? { ...brute.petLevels } : undefined,
+    ...(brute.build ? { build: brute.build } : {}),
     appearance: { ...brute.appearance },
   };
 }

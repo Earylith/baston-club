@@ -1,4 +1,6 @@
 import { GEAR } from './catalog';
+import { addProperties, describePropertyFull, listProperties, PropertyMap } from './properties';
+import { pointLines } from './points';
 import { Brute, BruteStats, EnchantId, GearId, GemId, Rarity } from './types';
 
 export interface GemDef {
@@ -7,7 +9,6 @@ export interface GemDef {
   shortName: string;
   color: string;
   shardCost: number;
-  label: string;
   statBonuses?: Partial<BruteStats>;
   critBonus?: number;
   critDamageBonus?: number;
@@ -17,6 +18,7 @@ export interface GemDef {
   spellBoost?: number;
   postureBonus?: number;
   startingRage?: number;
+  props?: PropertyMap;
 }
 
 export interface EnchantDef {
@@ -26,7 +28,6 @@ export interface EnchantDef {
   color: string;
   shardCost: number;
   goldCost: number;
-  label: string;
   statBonuses?: Partial<BruteStats>;
   damageReduction?: number;
   reflectRatio?: number;
@@ -36,6 +37,7 @@ export interface EnchantDef {
   spellBoost?: number;
   postureBonus?: number;
   startingRage?: number;
+  props?: PropertyMap;
 }
 
 export const GEMS: Record<GemId, GemDef> = {
@@ -45,9 +47,8 @@ export const GEMS: Record<GemId, GemDef> = {
     shortName: 'Rubis',
     color: '#EF4444',
     shardCost: 15,
-    label: '+3 Force · +8 Furie initiale',
     statBonuses: { strength: 3 },
-    startingRage: 8,
+    startingRage: 5,
   },
   emeraude_vent: {
     id: 'emeraude_vent',
@@ -55,9 +56,8 @@ export const GEMS: Record<GemId, GemDef> = {
     shortName: 'Émeraude',
     color: '#10B981',
     shardCost: 15,
-    label: '+3 Agilité · +3 % Esquive',
-    statBonuses: { agility: 3 },
-    dodgeBonus: 0.03,
+    statBonuses: { agility: 3.5 },
+    dodgeBonus: 0.05,
   },
   saphir_rempart: {
     id: 'saphir_rempart',
@@ -65,9 +65,8 @@ export const GEMS: Record<GemId, GemDef> = {
     shortName: 'Saphir',
     color: '#3B82F6',
     shardCost: 15,
-    label: '+18 PV · +4 % Parade · +8 Posture',
-    statBonuses: { hp: 18 },
-    blockBonus: 0.04,
+    statBonuses: { hp: 10 },
+    blockBonus: 0.05,
     postureBonus: 8,
   },
   amethyste_arcane: {
@@ -76,9 +75,8 @@ export const GEMS: Record<GemId, GemDef> = {
     shortName: 'Améthyste',
     color: '#A855F7',
     shardCost: 20,
-    label: '+3 Rapidité · +4 % Puiss. Sorts',
     statBonuses: { speed: 3 },
-    spellBoost: 0.04,
+    spellBoost: 0.03,
   },
   onyx_vampire: {
     id: 'onyx_vampire',
@@ -86,9 +84,8 @@ export const GEMS: Record<GemId, GemDef> = {
     shortName: 'Onyx',
     color: '#DC2626',
     shardCost: 25,
-    label: '+14 PV · +3 % Vol de vie · +2 % Crit',
-    statBonuses: { hp: 14 },
-    lifestealRatio: 0.03,
+    statBonuses: { hp: 11 },
+    lifestealRatio: 0.04,
     critBonus: 0.02,
   },
   topaze_execution: {
@@ -97,9 +94,62 @@ export const GEMS: Record<GemId, GemDef> = {
     shortName: 'Topaze',
     color: '#F59E0B',
     shardCost: 25,
-    label: '+2 Force · +2 Agilité · +6 % Dég. Crit',
-    statBonuses: { strength: 2, agility: 2 },
+    statBonuses: { strength: 1.5, agility: 1.5 },
     critDamageBonus: 0.06,
+  },
+  diamant_esprit: {
+    id: 'diamant_esprit',
+    name: 'Diamant de l’Esprit',
+    shortName: 'Diamant',
+    color: '#A9D6E5',
+    shardCost: 15,
+    statBonuses: { intelligence: 3 },
+    spellBoost: 0.03,
+  },
+  perle_riposte: {
+    id: 'perle_riposte',
+    name: 'Perle du Duelliste',
+    shortName: 'Perle',
+    color: '#E6E1D3',
+    shardCost: 20,
+    statBonuses: { agility: 3 },
+    props: { riposte: 0.22 },
+  },
+  jade_contagion: {
+    id: 'jade_contagion',
+    name: 'Jade Vénéneux',
+    shortName: 'Jade',
+    color: '#6BA539',
+    shardCost: 20,
+    statBonuses: { intelligence: 2.5 },
+    props: { contagion: 0.08 },
+  },
+  ambre_fauve: {
+    id: 'ambre_fauve',
+    name: 'Ambre du Fauve',
+    shortName: 'Ambre',
+    color: '#D98324',
+    shardCost: 20,
+    statBonuses: { hp: 8 },
+    props: { dompteur: 0.06 },
+  },
+  opale_elan: {
+    id: 'opale_elan',
+    name: 'Opale de l’Élan',
+    shortName: 'Opale',
+    color: '#F2C79B',
+    shardCost: 25,
+    statBonuses: { speed: 2.5 },
+    props: { elan: 0.009 },
+  },
+  grenat_execution: {
+    id: 'grenat_execution',
+    name: 'Grenat du Couperet',
+    shortName: 'Grenat',
+    color: '#A3243B',
+    shardCost: 25,
+    statBonuses: { strength: 2 },
+    props: { execution: 0.09 },
   },
 };
 
@@ -113,8 +163,7 @@ export const ENCHANTS: Record<EnchantId, EnchantDef> = {
     color: '#FACC15',
     shardCost: 25,
     goldCost: 140,
-    label: '+26 PV · -2 % dégâts subis',
-    statBonuses: { hp: 26 },
+    statBonuses: { hp: 12 },
     damageReduction: 0.02,
   },
   rune_foudre: {
@@ -124,7 +173,6 @@ export const ENCHANTS: Record<EnchantId, EnchantDef> = {
     color: '#38BDF8',
     shardCost: 25,
     goldCost: 140,
-    label: '+4 Rapidité · +3 % Contre',
     statBonuses: { speed: 4 },
     counterBonus: 0.03,
   },
@@ -135,7 +183,6 @@ export const ENCHANTS: Record<EnchantId, EnchantDef> = {
     color: '#F97316',
     shardCost: 30,
     goldCost: 180,
-    label: '+4 Force · +3 % Crit',
     statBonuses: { strength: 4 },
     critBonus: 0.03,
   },
@@ -146,9 +193,8 @@ export const ENCHANTS: Record<EnchantId, EnchantDef> = {
     color: '#818CF8',
     shardCost: 30,
     goldCost: 180,
-    label: '+4 Agilité · +3 % Esquive',
     statBonuses: { agility: 4 },
-    dodgeBonus: 0.03,
+    dodgeBonus: 0.04,
   },
   rune_epines: {
     id: 'rune_epines',
@@ -157,9 +203,8 @@ export const ENCHANTS: Record<EnchantId, EnchantDef> = {
     color: '#22C55E',
     shardCost: 30,
     goldCost: 180,
-    label: '+16 PV · +4 % Renvoi · +10 Posture',
-    statBonuses: { hp: 16 },
-    reflectRatio: 0.04,
+    statBonuses: { hp: 9 },
+    reflectRatio: 0.05,
     postureBonus: 10,
   },
   rune_surcharge: {
@@ -169,14 +214,107 @@ export const ENCHANTS: Record<EnchantId, EnchantDef> = {
     color: '#C084FC',
     shardCost: 35,
     goldCost: 220,
-    label: '+3 Rapidité · +5 % Puiss. Sorts · +6 Furie',
-    statBonuses: { speed: 3 },
-    spellBoost: 0.05,
-    startingRage: 6,
+    statBonuses: { speed: 2.6 },
+    spellBoost: 0.06,
+    startingRage: 2,
+  },
+  rune_sagesse: {
+    id: 'rune_sagesse',
+    name: 'Rune de Sagesse',
+    shortName: 'Sagesse',
+    color: '#6CA8E0',
+    shardCost: 30,
+    goldCost: 180,
+    statBonuses: { intelligence: 3.5 },
+    spellBoost: 0.03,
+  },
+  rune_breche: {
+    id: 'rune_breche',
+    name: 'Rune de Brèche',
+    shortName: 'Brèche',
+    color: '#C9A15A',
+    shardCost: 30,
+    goldCost: 180,
+    statBonuses: { strength: 2.5 },
+    props: { briseur: 0.08, cogneur: 0.04 },
+  },
+  rune_siphon: {
+    id: 'rune_siphon',
+    name: 'Rune du Siphon',
+    shortName: 'Siphon',
+    color: '#A8609A',
+    shardCost: 30,
+    goldCost: 180,
+    statBonuses: { intelligence: 2 },
+    props: { siphon: 0.07 },
+  },
+  rune_lame_sort: {
+    id: 'rune_lame_sort',
+    name: 'Rune du Lame-sort',
+    shortName: 'Lame-sort',
+    color: '#8E7BE0',
+    shardCost: 35,
+    goldCost: 220,
+    statBonuses: { intelligence: 3 },
+    props: { lame_sort: 0.15 },
+  },
+  rune_rempart: {
+    id: 'rune_rempart',
+    name: 'Rune du Dernier Rempart',
+    shortName: 'Rempart',
+    color: '#7D93B2',
+    shardCost: 35,
+    goldCost: 220,
+    statBonuses: { hp: 8 },
+    props: { dernier_rempart: 0.025 },
+  },
+  rune_colosse: {
+    id: 'rune_colosse',
+    name: 'Rune du Colosse',
+    shortName: 'Colosse',
+    color: '#C27A45',
+    shardCost: 35,
+    goldCost: 220,
+    statBonuses: { hp: 11 },
+    props: { poids: 0.0035 },
   },
 };
 
 export const ENCHANT_LIST: EnchantDef[] = Object.values(ENCHANTS);
+
+/**
+ * Les PV et les caractéristiques d'une gemme ou d'une rune grandissent avec le niveau de celui qui la
+ * porte : × 1 jusqu'au niveau 10, × 2,6 au niveau 75. Les pourcentages, eux, ne bougent pas.
+ */
+export function getCraftScale(level: number): number {
+  return 1 + (Math.max(0, Math.min(75, level) - 10) / 65) * 1.6;
+}
+
+export function getCraftStats(def: GemDef | EnchantDef, level: number): Partial<BruteStats> {
+  const k = getCraftScale(level);
+  const out: Partial<BruteStats> = {};
+  for (const key of Object.keys(def.statBonuses ?? {}) as (keyof BruteStats)[]) {
+    out[key] = Math.round((def.statBonuses?.[key] ?? 0) * k);
+  }
+  return out;
+}
+
+/** Le texte d'une gemme ou d'une rune, écrit à partir de ses valeurs pour ce niveau. */
+export function describeCraft(d: GemDef | EnchantDef, level: number): string {
+  const def = d as Omit<GemDef, 'id'> & Omit<EnchantDef, 'id'>;
+  const st = getCraftStats(d, level);
+  const out: string[] = [];
+  if (st.hp) out.push(`+${st.hp} PV`);
+  if (st.strength) out.push(`+${st.strength} Force`);
+  if (st.agility) out.push(`+${st.agility} Agilité`);
+  if (st.speed) out.push(`+${st.speed} Rapidité`);
+  if (st.intelligence) out.push(`+${st.intelligence} Intelligence`);
+  out.push(...pointLines(def));
+  if (def.postureBonus) out.push(`+${def.postureBonus} Posture`);
+  if (def.startingRage) out.push(`+${def.startingRage} Furie au départ`);
+  for (const x of listProperties(def.props)) out.push(describePropertyFull(x.id, x.value));
+  return out.join(' · ');
+}
 
 const DISMANTLE_BASE_SHARDS: Record<Rarity, number> = {
   commun: 10,
@@ -290,8 +428,17 @@ export interface AggregatedCraftingBonuses {
   spellBoost: number;
   postureBonus: number;
   startingRage: number;
+  props: PropertyMap;
   socketedGemCount: number;
   enchantedCount: number;
+}
+
+function addStats(into: BruteStats, from: Partial<BruteStats>) {
+  into.hp += from.hp ?? 0;
+  into.strength += from.strength ?? 0;
+  into.agility += from.agility ?? 0;
+  into.speed += from.speed ?? 0;
+  into.intelligence += from.intelligence ?? 0;
 }
 
 export function computeCraftingBonuses(brute: Brute): AggregatedCraftingBonuses {
@@ -308,6 +455,7 @@ export function computeCraftingBonuses(brute: Brute): AggregatedCraftingBonuses 
     spellBoost: 0,
     postureBonus: 0,
     startingRage: 0,
+    props: {},
     socketedGemCount: 0,
     enchantedCount: 0,
   };
@@ -322,13 +470,7 @@ export function computeCraftingBonuses(brute: Brute): AggregatedCraftingBonuses 
     if (gemId && GEMS[gemId]) {
       const g = GEMS[gemId];
       res.socketedGemCount += 1;
-      if (g.statBonuses) {
-        res.statBonuses.hp += g.statBonuses.hp ?? 0;
-        res.statBonuses.strength += g.statBonuses.strength ?? 0;
-        res.statBonuses.agility += g.statBonuses.agility ?? 0;
-        res.statBonuses.speed += g.statBonuses.speed ?? 0;
-        res.statBonuses.intelligence += g.statBonuses.intelligence ?? 0;
-      }
+      addStats(res.statBonuses, getCraftStats(g, brute.level));
       res.critBonus += g.critBonus ?? 0;
       res.critDamageBonus += g.critDamageBonus ?? 0;
       res.dodgeBonus += g.dodgeBonus ?? 0;
@@ -337,19 +479,14 @@ export function computeCraftingBonuses(brute: Brute): AggregatedCraftingBonuses 
       res.spellBoost += g.spellBoost ?? 0;
       res.postureBonus += g.postureBonus ?? 0;
       res.startingRage += g.startingRage ?? 0;
+      addProperties(res.props, g.props);
     }
 
     const enchantId = brute.gearEnchants?.[gearId];
     if (enchantId && ENCHANTS[enchantId]) {
       const e = ENCHANTS[enchantId];
       res.enchantedCount += 1;
-      if (e.statBonuses) {
-        res.statBonuses.hp += e.statBonuses.hp ?? 0;
-        res.statBonuses.strength += e.statBonuses.strength ?? 0;
-        res.statBonuses.agility += e.statBonuses.agility ?? 0;
-        res.statBonuses.speed += e.statBonuses.speed ?? 0;
-        res.statBonuses.intelligence += e.statBonuses.intelligence ?? 0;
-      }
+      addStats(res.statBonuses, getCraftStats(e, brute.level));
       res.damageReduction += e.damageReduction ?? 0;
       res.reflectRatio += e.reflectRatio ?? 0;
       res.critBonus += e.critBonus ?? 0;
@@ -358,6 +495,7 @@ export function computeCraftingBonuses(brute: Brute): AggregatedCraftingBonuses 
       res.spellBoost += e.spellBoost ?? 0;
       res.postureBonus += e.postureBonus ?? 0;
       res.startingRage += e.startingRage ?? 0;
+      addProperties(res.props, e.props);
     }
   }
 

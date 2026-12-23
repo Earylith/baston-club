@@ -1,3 +1,4 @@
+import { buildOf } from './builds';
 import { BruteStats, BuildClassId } from './types';
 
 export type StatAffinityTier = 'optimal' | 'synergy' | 'hybrid';
@@ -7,89 +8,63 @@ export interface StatAffinityMeta {
   badge: string;
   shortBadge: string;
   color: string;
-  /** Multiplicateur de coût en Or au Camp d'entraînement (0.85 = -15%, 1.0 = normal, 1.15 = +15%). */
-  trainingCostMult: number;
   /** Bonus de points lors du choix d'Entraînement à la montée de niveau (0 ou +1). */
   levelUpBonusPts: number;
-  /** Conseil de theory-building spécifique à cette classe pour cette stat. */
+  /** À quoi cette caractéristique sert dans cette classe, et la voie qui en vit. */
   buildTip: string;
 }
 
-const TIER_STYLES: Record<
-  StatAffinityTier,
-  { badge: string; shortBadge: string; color: string; trainingCostMult: number; levelUpBonusPts: number }
-> = {
-  optimal: {
-    badge: '★ Optimisée',
-    shortBadge: '★ Opt.',
-    color: '#4ADE80',
-    trainingCostMult: 1,
-    levelUpBonusPts: 1,
-  },
-  synergy: {
-    badge: '◆ Synergie',
-    shortBadge: '◆ Syn.',
-    color: '#E8B54A',
-    trainingCostMult: 1,
-    levelUpBonusPts: 0,
-  },
-  hybrid: {
-    badge: '○ Hybride',
-    shortBadge: '○ Hyb.',
-    color: '#94A3B8',
-    trainingCostMult: 1,
-    levelUpBonusPts: 0,
-  },
+/** Les deux caractéristiques de la voie choisie rapportent un point de plus ; les autres servent aussi, sans bonus. */
+const TIER_STYLES: Record<StatAffinityTier, Pick<StatAffinityMeta, 'badge' | 'shortBadge' | 'color' | 'levelUpBonusPts'>> = {
+  optimal: { badge: 'Votre voie', shortBadge: 'Voie', color: '#4ADE80', levelUpBonusPts: 1 },
+  synergy: { badge: 'Appoint', shortBadge: 'Appoint', color: '#E8B54A', levelUpBonusPts: 0 },
+  hybrid: { badge: 'Hybride', shortBadge: 'Hybride', color: '#94A3B8', levelUpBonusPts: 0 },
 };
 
-const CLASS_STAT_TIERS: Record<BuildClassId, Record<keyof BruteStats, { tier: StatAffinityTier; tip: string }>> = {
+const TIPS: Record<BuildClassId, Record<keyof BruteStats, string>> = {
   gladiateur: {
-    hp: { tier: 'optimal', tip: 'Cœur du Gladiateur : maximise les PV et le soin de l’Assaut du Bastion.' },
-    strength: { tier: 'optimal', tip: 'Booste l’épée/lance (+22 % mêlée) et les contre-attaques (+32 %).' },
-    agility: { tier: 'synergy', tip: 'Renforce les chances de parade, de contre et les coups critiques.' },
-    speed: { tier: 'synergy', tip: 'Permet de poser sa Garde avant l’adversaire et d’enchaîner.' },
-    intelligence: { tier: 'hybrid', tip: 'Build Paladin anti-mage : résistance aux sorts/contrôles + dégâts du spécial.' },
+    hp: 'Voie du Colosse : avec ses masses, les PV font aussi les dégâts.',
+    strength: 'Voie du Rempart : épées, lances et masses d’armes en vivent.',
+    agility: 'Voie du Duelliste : rapières, esquives et contres.',
+    speed: 'Plus de tours : la Garde se relève plus souvent et les Bastions montent plus vite.',
+    intelligence: 'Voie du Paladin : techniques, soins et armes bénies.',
   },
   berserker: {
-    hp: { tier: 'optimal', tip: 'Permet d’encaisser sans bouclier et augmente le soin de Fureur Sanguinaire (18 % PV).' },
-    strength: { tier: 'optimal', tip: 'Stat reine : dégâts bruts massifs (+18 % mêlée), brise-garde et vol de vie.' },
-    speed: { tier: 'synergy', tip: 'Charge la Frénésie (max 5) beaucoup plus vite grâce aux combos.' },
-    agility: { tier: 'hybrid', tip: 'Build Critique / Esquive : transforme vos coups lourds en critiques dévastateurs.' },
-    intelligence: { tier: 'hybrid', tip: 'Build Chaman de Guerre : résiste au givre/étourdissement et booste vos cris/sorts.' },
+    hp: 'Voie de l’Ogre : ses gourdins frappent avec les PV.',
+    strength: 'Voie du Ravageur : haches, marteaux et espadons en vivent.',
+    agility: 'Voie de l’Écorcheur : hachettes et griffes, deux coups à chaque attaque.',
+    speed: 'Plus de tours et d’enchaînements : la Frénésie monte plus vite.',
+    intelligence: 'Voie du Chaman : brûlures, poisons et techniques.',
   },
   archer: {
-    agility: { tier: 'optimal', tip: 'Stat reine : dégâts des arcs (+10 % distance), esquive et critique à distance.' },
-    speed: { tier: 'optimal', tip: 'Pose vos Marques du Chasseur dès le tour 1 et enchaîne les tirs.' },
-    hp: { tier: 'synergy', tip: 'Sécurise le duel contre les Assassins et les gros bursts magiques.' },
-    strength: { tier: 'synergy', tip: 'Utile en build hybride mêlée/distance si l’ennemi colle au corps-à-corps.' },
-    intelligence: { tier: 'hybrid', tip: 'Build Chasseur Arcanique : renforce vos pièges/sorts et la résistance aux contrôles.' },
+    hp: 'Voie du Meneur de meute : tenir bon pendant que le familier travaille.',
+    strength: 'Voie de l’Arbalétrier : arbalètes et grands arcs.',
+    agility: 'Voie du Tireur : arcs, esquive et critiques.',
+    speed: 'Nourrit aussi les arcs : plus de tirs, et le premier.',
+    intelligence: 'Voie du Chasseur arcanique : flèches gravées, états et pièges.',
   },
   arcaniste: {
-    intelligence: { tier: 'optimal', tip: 'Stat reine : puissance des sorts, bâtons arcaniques, Mana et Barrière magique.' },
-    speed: { tier: 'optimal', tip: 'Charge vos Orbes Arcaniques en premier et contrôle le rythme du combat.' },
-    hp: { tier: 'synergy', tip: 'Build Mage-Tank : survie renforcée en attendant la Surcharge Cosmique.' },
-    agility: { tier: 'synergy', tip: 'Ajoute de l’esquive et des critiques sur vos tirs arcaniques.' },
-    strength: { tier: 'hybrid', tip: 'Build Lame-Sort : renforce les frappes physiques quand le Mana baisse.' },
+    hp: 'Voie du Mage de sang : ses sceptres frappent avec les PV.',
+    strength: 'Voie du Mage de guerre : lames gravées, au contact.',
+    agility: 'Critiques et esquive : de la marge pour un combattant fragile.',
+    speed: 'Voie du Chronomage : jouer plus souvent, lancer plus souvent.',
+    intelligence: 'Voie de l’Élémentaliste : sorts, bâtons, mana et barrière.',
   },
   assassin: {
-    speed: { tier: 'optimal', tip: 'Stat reine : initiative garantie, combos (+9 %) et génération rapide de Points d’Ombre.' },
-    agility: { tier: 'optimal', tip: 'Maximise les critiques (+9 % crit / +15 % dég. crit), l’esquive et les dagues.' },
-    strength: { tier: 'synergy', tip: 'Augmente les dégâts de base des lames et la pression sur les tanks.' },
-    hp: { tier: 'hybrid', tip: 'Build Bruiser : sacrifie un peu de burst pour résister aux contre-attaques.' },
-    intelligence: { tier: 'hybrid', tip: 'Build Ombre & Poison : booste vos techniques d’ombre, énergie et résistance aux sorts.' },
+    hp: 'De la marge : un assassin tombe souvent à un coup près.',
+    strength: 'Voie du Boucher : grandes lames et mises à mort.',
+    agility: 'Voie de l’Ombre : dagues, critiques et esquive.',
+    speed: 'Voie de la Lame de vent : agir plus souvent, enchaîner.',
+    intelligence: 'Voie de l’Empoisonneur : poisons et siphon.',
   },
 };
 
-export function getStatAffinity(classId: BuildClassId, stat: keyof BruteStats): StatAffinityMeta {
-  const entry = CLASS_STAT_TIERS[classId]?.[stat] ?? CLASS_STAT_TIERS.gladiateur[stat];
-  const style = TIER_STYLES[entry.tier];
-  return {
-    tier: entry.tier,
-    badge: style.badge,
-    shortBadge: style.shortBadge,
-    color: style.color,
-    trainingCostMult: style.trainingCostMult,
-    levelUpBonusPts: style.levelUpBonusPts,
-    buildTip: entry.tip,
-  };
+export function getStatAffinity(classId: BuildClassId, stat: keyof BruteStats, build?: string | null): StatAffinityMeta {
+  const voie = buildOf(classId, build);
+  const tier: StatAffinityTier = voie.main.includes(stat)
+    ? 'optimal'
+    : stat === 'hp' || voie.weights[stat] >= 0.85
+      ? 'synergy'
+      : 'hybrid';
+  return { tier, ...TIER_STYLES[tier], buildTip: TIPS[classId][stat] };
 }

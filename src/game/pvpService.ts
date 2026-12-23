@@ -15,52 +15,20 @@ import {
 } from 'firebase/firestore';
 import { getFirebaseConfigFromEnv, getSharedFirebaseApp, getSharedFirebaseAuth } from './authService';
 import { exportPvpSnapshot, getBruteCombatClass } from './balance';
-import { generateArenaOpponents, generateRivalBrute } from './bruteGenerator';
+import { generateArenaOpponents } from './bruteGenerator';
+import { DEFAULT_ELO, ELO_REV, readOnlineElo } from './elo';
 import { Brute, BuildClassId, PvpBruteSnapshot } from './types';
 
-export const DEFAULT_ELO = 1000;
-export const MIN_ELO = 600;
-export const MAX_ELO = 4500;
-
-export interface LadderTier {
-  id: string;
-  label: string;
-  minElo: number;
-  color: string;
-}
-
-export const LADDER_TIERS: readonly LadderTier[] = [
-  { id: 'fer', label: 'Fer', minElo: 0, color: '#9CA3AF' },
-  { id: 'bronze', label: 'Bronze', minElo: 950, color: '#D97706' },
-  { id: 'argent', label: 'Argent', minElo: 1100, color: '#CBD5E1' },
-  { id: 'or', label: 'Or', minElo: 1300, color: '#FACC15' },
-  { id: 'platine', label: 'Platine', minElo: 1550, color: '#2DD4BF' },
-  { id: 'diamant', label: 'Diamant', minElo: 1800, color: '#38BDF8' },
-  { id: 'legende', label: 'Légende', minElo: 2100, color: '#F43F5E' },
-];
-
-export function getLadderTier(elo = DEFAULT_ELO): LadderTier {
-  let current = LADDER_TIERS[0];
-  for (const t of LADDER_TIERS) {
-    if (elo >= t.minElo) current = t;
-  }
-  return current;
-}
-
-/**
- * Calcul ELO compétitif (K = 28, plancher 600, victoire garantie >= +6, défaite >= -36).
- */
-export function computeEloDelta(playerElo: number, opponentElo: number, won: boolean): number {
-  const k = 28;
-  const expected = 1 / (1 + Math.pow(10, (opponentElo - playerElo) / 400));
-  const raw = Math.round(k * ((won ? 1 : 0) - expected));
-  if (won) return Math.max(6, Math.min(45, raw));
-  return Math.min(-4, Math.max(-36, raw));
-}
-
-export function applyEloDelta(currentElo: number, delta: number): number {
-  return Math.max(MIN_ELO, Math.min(MAX_ELO, Math.round(currentElo + delta)));
-}
+export {
+  applyEloDelta,
+  computeEloDelta,
+  DEFAULT_ELO,
+  getLadderTier,
+  LADDER_TIERS,
+  MAX_ELO,
+  MIN_ELO,
+} from './elo';
+export type { LadderTier } from './elo';
 
 export interface OnlineFighterRecord {
   id: string;
@@ -70,6 +38,8 @@ export interface OnlineFighterRecord {
   level: number;
   powerRating: number;
   elo: number;
+  /** version du calcul de classement avec laquelle ces points ont été gagnés */
+  eloRev?: number;
   wins: number;
   losses: number;
   streak: number;
@@ -99,7 +69,6 @@ export interface DefenseLogEntry {
   attackerClassId: BuildClassId;
   attackerElo: number;
   defenderWon: boolean;
-  eloDeltaDefender: number;
   damageDealtByAttacker: number;
   timestamp: number;
   attackerRecord?: OnlineFighterRecord;
@@ -348,6 +317,17 @@ async function ensureFirestore(): Promise<{ db: Firestore; uid: string | null } 
  * Conversion Snapshot <-> Brute jouable dans le moteur de combat
  * ========================================================================== */
 
+/** Copie en ligne prête à l'emploi : identifiant sûr, points au calcul actuel. */
+export function readFighterRecord(data: OnlineFighterRecord, docId: string): OnlineFighterRecord {
+  return {
+    ...data,
+    id: data.id || docId,
+    isRealPlayer: data.isRealPlayer !== false,
+    elo: readOnlineElo(data),
+    eloRev: ELO_REV,
+  };
+}
+
 export function snapshotToBrute(record: OnlineFighterRecord): Brute {
   const s = record.snapshot;
   const cls = getBruteCombatClass({ originId: s.originId });
@@ -381,12 +361,14 @@ export function snapshotToBrute(record: OnlineFighterRecord): Brute {
     equippedSpells: s.equippedSpells ? [...s.equippedSpells] : undefined,
     pets: [...s.pets],
     petLevels: s.petLevels ? { ...s.petLevels } : undefined,
+    build: s.build,
     defeatedBosses: [],
     appearance: { ...s.appearance },
     seed: Math.abs(record.id.split('').reduce((a, c) => ((a << 5) - a + c.charCodeAt(0)) | 0, 17)),
-    elo: record.elo,
+    elo: readOnlineElo(record),
+    eloRev: ELO_REV,
     isRealPlayer: record.isRealPlayer,
-    onlineElo: record.elo,
+    onlineElo: readOnlineElo(record),
   };
 }
 
@@ -405,6 +387,7 @@ export function bruteToOnlineRecord(
     level: brute.level,
     powerRating: snapshot.powerRating,
     elo: brute.elo ?? DEFAULT_ELO,
+    eloRev: brute.eloRev ?? 1,
     wins: brute.wins,
     losses: brute.losses,
     streak: brute.streak,
@@ -445,30 +428,6 @@ function upsertLocalPool(record: OnlineFighterRecord): void {
   const pool = readLocalPool().filter((r) => r.id !== record.id);
   pool.unshift(record);
   writeLocalPool(pool);
-}
-
-/** Bots saisonniers déterministes pour peupler le Ladder tant que la base joueurs démarre. */
-const SEASON_LADDER_BOTS: { name: string; level: number; elo: number; classId: BuildClassId }[] = [
-  { name: 'Aurelius', level: 68, elo: 2240, classId: 'gladiateur' },
-  { name: 'Vexia', level: 62, elo: 2060, classId: 'arcaniste' },
-  { name: 'Kragor', level: 55, elo: 1890, classId: 'berserker' },
-  { name: 'Sylphide', level: 48, elo: 1740, classId: 'archer' },
-  { name: 'Nyx', level: 42, elo: 1620, classId: 'assassin' },
-  { name: 'Drusus', level: 34, elo: 1470, classId: 'gladiateur' },
-  { name: 'Pyra', level: 28, elo: 1350, classId: 'arcaniste' },
-  { name: 'Torvald', level: 22, elo: 1240, classId: 'berserker' },
-  { name: 'Lyralei', level: 16, elo: 1140, classId: 'archer' },
-  { name: 'Ombrelame', level: 11, elo: 1060, classId: 'assassin' },
-  { name: 'Crixus', level: 7, elo: 990, classId: 'gladiateur' },
-  { name: 'Bram', level: 3, elo: 940, classId: 'berserker' },
-];
-
-function buildSeasonalBotRecords(): OnlineFighterRecord[] {
-  return SEASON_LADDER_BOTS.map((b, i) => {
-    const brute = generateRivalBrute(b.name, b.level, 900 + i * 31, b.classId);
-    brute.elo = b.elo;
-    return bruteToOnlineRecord(brute, `bot_season_${i}`, false);
-  });
 }
 
 /* ============================================================================
@@ -534,7 +493,7 @@ export async function searchRealFightersByName(
         const id = data.id || d.id;
         if (excludeFighterId && id === excludeFighterId) return;
         if (data.name.toLowerCase().includes(needle)) {
-          byId.set(id, { ...data, id, isRealPlayer: true });
+          byId.set(id, readFighterRecord(data, id));
         }
       });
     } catch {
@@ -548,7 +507,7 @@ export async function searchRealFightersByName(
       if (!rec.isRealPlayer) continue;
       if (excludeFighterId && rec.id === excludeFighterId) continue;
       if (rec.name.toLowerCase().includes(needle)) {
-        byId.set(rec.id, rec);
+        byId.set(rec.id, readFighterRecord(rec, rec.id));
       }
     }
   }
@@ -599,7 +558,7 @@ export async function fetchMatchmakingOpponents(
         const data = d.data() as OnlineFighterRecord;
         if (!data || !data.snapshot || data.id === player.id) return;
         if (fb.uid && data.ownerUid === fb.uid) return;
-        realCandidates.push({ ...data, isRealPlayer: true });
+        realCandidates.push(readFighterRecord({ ...data, isRealPlayer: true }, d.id));
       });
     } catch {
       online = false;
@@ -629,13 +588,7 @@ export async function fetchMatchmakingOpponents(
     neededBots > 0
       ? generateArenaOpponents(player.level, refreshNonce)
           .slice(0, neededBots)
-          .map((bot) => {
-            const botElo = Math.max(
-              850,
-              Math.round(playerElo + (bot.level - player.level) * 35 + ((bot.seed % 60) - 30))
-            );
-            return { ...bot, elo: botElo, onlineElo: botElo, isRealPlayer: false };
-          })
+          .map((bot) => ({ ...bot, onlineElo: bot.elo, isRealPlayer: false }))
       : [];
 
   return {
@@ -648,6 +601,8 @@ export async function fetchMatchmakingOpponents(
 /**
  * Classement général (Ladder) trié par ELO décroissant (Top 50).
  * Affiche uniquement les vrais joueurs (aucun bot dans le classement).
+ * On lit plus large que le top 50 : une copie publiée avant ELO_REV porte encore ses anciens points,
+ * ils sont recalculés ici avant le tri.
  */
 export async function fetchLeaderboard(
   player: Brute,
@@ -663,13 +618,14 @@ export async function fetchLeaderboard(
       const q = query(
         collection(fb.db, 'fighters'),
         orderBy('elo', 'desc'),
-        limit(limitCount)
+        limit(Math.max(limitCount, 120))
       );
       const snap = await getDocs(q);
       snap.forEach((d) => {
         const data = d.data() as OnlineFighterRecord;
         if (data && data.snapshot && data.isRealPlayer !== false) {
-          byId.set(data.id, { ...data, isRealPlayer: true });
+          const rec = readFighterRecord(data, d.id);
+          byId.set(rec.id, rec);
         }
       });
     } catch {
@@ -680,7 +636,7 @@ export async function fetchLeaderboard(
   // Inclure les profils joueurs locaux si hors-ligne (sans bots)
   if (!online) {
     for (const rec of readLocalPool()) {
-      if (rec.isRealPlayer) byId.set(rec.id, rec);
+      if (rec.isRealPlayer) byId.set(rec.id, readFighterRecord(rec, rec.id));
     }
   }
 
@@ -713,7 +669,7 @@ export async function fetchFighterById(fighterId: string): Promise<OnlineFighter
       if (snap.exists()) {
         const data = snap.data() as OnlineFighterRecord;
         if (data && data.snapshot) {
-          return { ...data, id: data.id || snap.id, isRealPlayer: true };
+          return { ...readFighterRecord(data, snap.id), isRealPlayer: true };
         }
       }
     } catch {
@@ -721,7 +677,7 @@ export async function fetchFighterById(fighterId: string): Promise<OnlineFighter
     }
   }
   const local = readLocalPool().find((r) => r.id === fighterId);
-  return local ?? null;
+  return local ? readFighterRecord(local, local.id) : null;
 }
 
 function readLocalDefenses(targetId: string): DefenseLogEntry[] {
@@ -754,10 +710,9 @@ export async function recordPvpDefense(params: {
   defender: Brute;
   attacker: Brute;
   attackerWon: boolean;
-  attackerEloDelta: number;
   damageDealtByAttacker: number;
 }): Promise<boolean> {
-  const { defender, attacker, attackerWon, attackerEloDelta, damageDealtByAttacker } = params;
+  const { defender, attacker, attackerWon, damageDealtByAttacker } = params;
   if (!defender.id || !attacker.id || defender.id === attacker.id) return false;
 
   const fb = await ensureFirestore();
@@ -770,7 +725,6 @@ export async function recordPvpDefense(params: {
     attackerClassId: getBruteCombatClass(attacker).id,
     attackerElo: attacker.elo ?? DEFAULT_ELO,
     defenderWon: !attackerWon,
-    eloDeltaDefender: -attackerEloDelta,
     damageDealtByAttacker: Math.max(0, Math.round(damageDealtByAttacker)),
     timestamp: Date.now(),
     attackerRecord,

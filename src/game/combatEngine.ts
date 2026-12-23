@@ -5,20 +5,40 @@ import {
   computeFightRewards,
   DOT_TICK_RATIO,
   getClassPowerMult,
+  getClassToughness,
+  getReferenceHp,
   SPECIAL_ARMOR_SHARE,
+  WEAPON_SHARE,
   getBruteCombatClass,
   getLevelPetScaleMult,
   getLevelWeaponMasteryMult,
   getSpellLevelGrowth,
   getWeaponQualityMult,
   MAX_LEVEL,
+  BASE_POSTURE,
+  BIG_HIT,
+  BLOOD_HEAL_SHARE,
+  BURN_HEAL_SHARE,
+  BLOCKED_SHARE,
   NO_SHIELD_BONUS,
+  FEINT_INITIATIVE,
   RAGE_GAIN_MULT,
   SPELL_SCHOOL_SCALE,
   SPELL_CLASS_SCALE,
   WEAPON_STUN_CHANCE,
 } from './balance';
-import { ARCANE_SHOT_MULT, INTELLIGENCE, RESOURCE, RESOURCE_META, SPELL_SPECS, resourceKindOf, spellHint } from './spells';
+import {
+  ARCANE_MELEE_MULT,
+  ARCANE_SHOT_MULT,
+  INTELLIGENCE,
+  RESOURCE,
+  RESOURCE_META,
+  type SpellSpec,
+  reservePower,
+  SPELL_SPECS,
+  resourceKindOf,
+  spellHint,
+} from './spells';
 import {
   AggregatedGearBonuses,
   computeEffectiveStats,
@@ -27,8 +47,23 @@ import {
   getEquippedActiveSpells,
   getXpForNextLevel,
 } from './bruteGenerator';
-import { getPetLevel, getScaledPetCombatStats } from './pets';
+import {
+  AttributeEffects,
+  attributeEffects,
+  BASE_CHANCE,
+  HP_PER_POINT,
+  scalingValue,
+  techniqueValue,
+  WeaponScaling,
+  weaponScaling, share, shootsArrows,
+} from './attributes';
+import { PROPERTIES, PROPERTY_RULES, PropertyId, propertyValue } from './properties';
+import { CHARGE_POINTS, DOJO_COUNTER, PASSIVE_POINTS } from './points';
+import { Habits, HABITS, JUDGEMENT } from './habits';
+import { ACTION_WEIGHT, Conduct, STANCE_MARGIN, STANCES } from './stances';
+import { getPetLevel, getPetSpeed, getPetTraitValues, getScaledPetCombatStats } from './pets';
 import { getWeaponMasteryBonuses } from './weaponMastery';
+import { fightFilm } from './fightStory';
 import { AggregatedSetBonuses, computeAggregatedSetBonuses } from './gearSets';
 import { AggregatedTalentBonuses, computeTalentBonuses } from './talents';
 import { AggregatedChampionSeals, computeChampionSealBonuses, getChampionProfile } from './champions';
@@ -51,6 +86,36 @@ import {
   StatusSnapshot,
   WeaponId,
 } from './types';
+
+/** Ce qu'un combattant qui décide seul lit du duel au moment de préparer son tour. */
+interface Appraisal {
+  /** ce que donnerait chacune de ses techniques, sur la même échelle que `blow` */
+  spells: Partial<Record<SkillId, number>>;
+  /** son coup d'arme moyen, qui sert d'unité ; puis ce qu'il enlève, en PV */
+  blow: number;
+  dealt: number;
+  /** ce qu'un tour ordinaire de l'adversaire lui enlève, en PV ; puis ce que son prochain tour peut lui enlever */
+  taken: number;
+  threat: number;
+  /** ses tours pour un tour d'en face */
+  tempo: number;
+  /** valeur de l'un de ses tours, puis d'un tour volé à l'adversaire, en coups d'arme */
+  turn: number;
+  stolen: number;
+  /** tours qu'il lui reste sans doute à jouer avant la fin du combat : ce qui ne paie que plus tard vaut moins */
+  horizon: number;
+  /** chance que l'adversaire donne un simple coup d'arme : esquive et contre-attaque serviront */
+  weaponShare: number;
+  /** ce qu'une garde levée maintenant retiendrait sans doute, en PV */
+  heldByGuard: number;
+  /** dôme de l'Égide encore levé en face à son prochain tour */
+  dome: boolean;
+}
+/** Valeur d'une action, en coups d'arme : ce qu'elle prend à l'adversaire, ce qu'elle épargne au combattant. */
+interface Worth {
+  give: number;
+  save: number;
+}
 
 export interface FighterCombatState {
   side: Side;
@@ -109,8 +174,18 @@ export interface FighterCombatState {
   resourceKind: ResourceKind;
   /** Ressource rendue au début de chacun de ses tours. */
   resourceRegen: number;
-  /** Intelligence rapportée au niveau (≈ 1,5 pour un arcaniste, ≈ 0,35 pour les autres classes). */
-  intNorm: number;
+  /** Ce que ses caractéristiques lui apportent à son niveau (voir attributes.ts). */
+  attr: AttributeEffects;
+  /** Élan : coups portés d'affilée sans esquive ni parade adverse, 5 au plus. */
+  momentum: number;
+  /** Prochain coup d'arme renforcé : après une esquive, une parade, un sort ou une technique. */
+  afterDodge: boolean;
+  afterBlock: boolean;
+  afterSpell: boolean;
+  /** Prochain sort renforcé : un coup d'arme vient de toucher (Résonance). */
+  afterStrike: boolean;
+  /** Regain déjà utilisé. */
+  regainUsed: boolean;
   /** Tours à venir pendant lesquels il ne peut lancer ni technique ni spécial. */
   silencedTurns: number;
   /** Le silence le frappe pendant son tour en cours. */
@@ -129,19 +204,19 @@ const RELIC_DEFS: Record<ArenaRelicKind, Omit<ArenaRelic, 'id'>> = {
   vitality: {
     kind: 'vitality',
     label: 'Fiole de Vitalité',
-    sublabel: '+22% PV & +25 Posture',
+    sublabel: '+22 % PV, +25 Posture',
     color: '#34D399',
   },
   rage: {
     kind: 'rage',
     label: 'Orbe de Furie',
-    sublabel: '+45% Furie',
+    sublabel: '+45 Furie',
     color: '#FB923C',
   },
   sharpen: {
     kind: 'sharpen',
     label: 'Lame Affûtée',
-    sublabel: '+35% dégâts prochain coup',
+    sublabel: 'Prochain coup : +35 %',
     color: '#FACC15',
   },
 };
@@ -155,10 +230,13 @@ export function relativeGap(a: number, b: number): number {
   return (a - b) / (Math.abs(a) + Math.abs(b) + 12);
 }
 
-/** Stat rapportée à ce qu'un combattant équilibré possède à ce niveau (≈ 1 pour un profil moyen). */
-export function levelNormalizedStat(value: number, level: number): number {
-  return Math.max(0, value) / (8 + 1.6 * Math.max(1, level));
-}
+/** La Furie coûte une jauge entière : elle doit peser bien plus qu'un coup lourd. */
+export const FURIE_MULT = 1.12;
+/** Un sort peut être critique : sa puissance de base est ramenée d'autant, pour la même force moyenne. */
+export const SPELL_CRIT_NORM = 0.86;
+
+/** Part de l'initiative des deux combattants que gagne la jauge d'un familier, selon sa rapidité. */
+const PET_RHYTHM = { base: 0.08, perSpeed: 0.0108 };
 
 export class CombatSession {
   public readonly left: FighterCombatState;
@@ -172,6 +250,8 @@ export class CombatSession {
   public rightIntent: EnemyIntent;
   /** Intention du joueur en mode Auto, tirée à la fin de son tour comme celle de l'adversaire. */
   private leftIntent: EnemyIntent | null = null;
+  /** Qui choisit la posture de chaque camp : le combattant lui-même, tant que le joueur n'en impose pas une. */
+  private conduct: Record<Side, Conduct> = { left: 'ia', right: 'ia' };
   public activeRelic: ArenaRelic | null = null;
   public playerConsumables: Partial<Record<ConsumableId, number>> = {};
   public consumedItems: Partial<Record<ConsumableId, number>> = {};
@@ -213,7 +293,7 @@ export class CombatSession {
       }
     }
     this.playerConsumables = { ...(playerBrute.consumables ?? {}) };
-    this.rightIntent = this.rollRightIntent();
+    this.rightIntent = this.plan('right');
   }
 
   /** La maîtrise du joueur monte à chaque coup porté, quelle que soit l'arme. */
@@ -241,7 +321,7 @@ export class CombatSession {
         : null;
     const remaining = brute.weapons.filter((w) => w !== startWeapon);
     const maxPosture =
-      100 +
+      BASE_POSTURE +
       gearBonuses.postureBonus +
       combatClass.postureBonus +
       (brute.skills.includes('mur_acier') ? 22 : 0);
@@ -259,14 +339,16 @@ export class CombatSession {
       Math.min(0.24, setBonuses.startingManaShieldRatio + talentBonuses.startingManaShieldRatio) + (hasGuardianOrb ? 0.1 : 0)
     );
     const resourceKind = resourceKindOf(combatClass.id);
-    const intNorm = levelNormalizedStat(effectiveStats.intelligence, brute.level);
+    const attr = attributeEffects(effectiveStats, brute.level);
     const resourceRegen =
       RESOURCE[resourceKind].regen +
-      RESOURCE[resourceKind].intRegen * intNorm +
+      RESOURCE[resourceKind].intRegen * attr.norm.intelligence +
       Math.min(RESOURCE.maxBonusRegen, gearBonuses.resourceRegen + (brute.skills.includes('esprit_vif') ? 4 : 0));
+    const barrierRatio =
+      totalManaShieldRatio + propertyValue('barriere', gearBonuses.props, startWeapon ? WEAPONS[startWeapon]?.props : null);
     const startingManaShieldHp =
-      totalManaShieldRatio > 0
-        ? Math.max(12, Math.round(effectiveStats.hp * totalManaShieldRatio))
+      barrierRatio > 0
+        ? Math.max(12, Math.round(effectiveStats.hp * barrierRatio * (1 + attr.healing)))
         : 0;
 
     return {
@@ -318,7 +400,13 @@ export class CombatSession {
       resource: RESOURCE[resourceKind].start,
       resourceKind,
       resourceRegen,
-      intNorm,
+      attr,
+      momentum: 0,
+      afterDodge: false,
+      afterBlock: false,
+      afterSpell: false,
+      afterStrike: false,
+      regainUsed: false,
       silencedTurns: 0,
       silencedNow: false,
       markedTurns: 0,
@@ -329,20 +417,35 @@ export class CombatSession {
       // (Frappe Vive donne de l'avance sur le premier tour).
       initiative:
         46 +
-        Math.min(54, Math.round(Math.pow(effectiveStats.speed, 0.85) * 3.1)) +
+        Math.round(attr.opening) +
         Math.floor(this.rng() * 14) +
         (brute.skills.includes('frappe_eclair') ? 12 : 0),
       petInitiative: petCombat ? 25 + petCombat.speed * 2 : petDef ? 25 + petDef.speed * 2 : 0,
     };
   }
 
-  public setPlayerStance(stance: CombatStance): void {
-    const changed = this.left.stance !== stance;
-    this.left.stance = stance;
-    // En mode Auto, adapte immédiatement l'intention du prochain tour à la nouvelle posture
-    if (changed && !this.finished) {
-      this.leftIntent = this.rollIntent('left');
+  /**
+   * Posture imposée par le joueur, ou « ia » pour laisser son combattant décider. Pendant son tour elle s'applique
+   * aussitôt ; sinon elle prend au début du suivant, pour qu'on ne puisse pas en changer entre deux coups.
+   */
+  public setPlayerStance(stance: Conduct): void {
+    this.setConduct('left', stance);
+  }
+
+  public setConduct(side: Side, conduct: Conduct): void {
+    if (this.conduct[side] === conduct) return;
+    this.conduct[side] = conduct;
+    if (this.finished) return;
+    if (side === 'left' && this.awaitingPlayerInput) {
+      if (conduct !== 'ia') this.left.stance = conduct;
+      return;
     }
+    // En mode Auto, l'action déjà prévue est revue selon la nouvelle conduite.
+    if (side === 'left' && this.leftIntent) this.leftIntent = this.rollIntent('left');
+  }
+
+  public get playerConduct(): Conduct {
+    return this.conduct.left;
   }
 
   public getConsumedItems(): Partial<Record<ConsumableId, number>> {
@@ -364,14 +467,13 @@ export class CombatSession {
     let message = '';
 
     if (id === 'potion_soin') {
-      heal = Math.max(18, Math.round(p.maxHp * 0.35));
-      p.hp = Math.min(p.maxHp, p.hp + heal);
+      heal = this.mend(p, Math.max(18, p.maxHp * 0.35 * (1 + p.attr.healing)));
       p.posture = Math.min(p.maxPosture, p.posture + 25);
-      message = `${p.brute.name} boit une ${def.name} (+${heal} PV & +25 Posture) !`;
+      message = `${p.brute.name} boit une ${def.name} (+${heal} PV, +25 Posture) !`;
     } else if (id === 'elixir_furie') {
       this.grantRage(p, 50);
       p.empowered = true;
-      message = `${p.brute.name} avale un ${def.name} (+50% Furie & Lame Affûtée) !`;
+      message = `${p.brute.name} avale un ${def.name} (+50 Furie, prochain coup renforcé) !`;
     } else {
       p.venomCoatTurns = 3;
       p.empowered = true;
@@ -399,7 +501,6 @@ export class CombatSession {
     ];
   }
 
-  /** Réglage de puissance de la classe à ce niveau (voir CLASS_POWER_CURVE). */
   /** Gain de Furie au fil des coups et des sorts, ralenti par RAGE_GAIN_MULT (la jauge sert aux deux camps). */
   private addRage(f: FighterCombatState, amount: number): void {
     f.rage = Math.min(100, Math.round(f.rage + amount * RAGE_GAIN_MULT));
@@ -410,15 +511,91 @@ export class CombatSession {
     f.rage = Math.min(100, Math.round(f.rage + amount));
   }
 
-  /** Multiplicateur de tous les dégâts infligés : réglage de classe, bonus mains libres et Sceaux de Champion. */
-  private classPower(f: FighterCombatState): number {
+  /**
+   * Multiplicateur de tous les dégâts infligés à cet adversaire : puissance de la classe, résistance de celle d'en face,
+   * bonus mains libres et Sceaux de Champion. Sans adversaire (un familier), seule compte la puissance.
+   */
+  private classPower(f: FighterCombatState, foe?: FighterCombatState): number {
     const noShield = f.gearBonuses.hasShield ? 1 : NO_SHIELD_BONUS.damageMult;
-    return getClassPowerMult(f.combatClass.id, f.brute.level) * noShield * (1 + f.sealBonuses.allDamagePct);
+    return (
+      (getClassPowerMult(f.combatClass.id, f.brute.level) / (foe ? this.toughness(foe) : 1)) * noShield * (1 + f.sealBonuses.allDamagePct)
+    );
+  }
+
+  /** Ce par quoi se divisent les dégâts reçus : la résistance de la classe à ce niveau (CLASS_TOUGHNESS_CURVE). */
+  private toughness(f: FighterCombatState): number {
+    if (f.brute.bossId) return getClassToughness(f.combatClass.id, f.brute.level);
+    return getClassToughness(f.combatClass.id, f.brute.level, f.maxHp, this.armorOf(f));
   }
 
   /** Dégâts des sorts, des techniques et du spécial de classe : l'Intelligence les fait monter pour tous. */
   private intPower(f: FighterCombatState): number {
-    return 1 + INTELLIGENCE.spellPower * f.intNorm;
+    return 1 + f.attr.spellPower;
+  }
+
+  /** Propriété unique active : pièces, ensembles, gemmes et runes, plus l'arme en main (properties.ts). */
+  private prop(f: FighterCombatState, id: PropertyId): number {
+    return propertyValue(id, f.gearBonuses.props, f.activeWeapon ? WEAPONS[f.activeWeapon]?.props : null);
+  }
+
+  /** L'affinité de l'arme en main : quelles caractéristiques nourrissent ses coups. */
+  private scalingOf(f: FighterCombatState): WeaponScaling {
+    return weaponScaling(f.activeWeapon ? WEAPONS[f.activeWeapon] : null);
+  }
+
+  /** Propriétés qui valent pour tous les dégâts : coups d'arme, sorts, techniques, spécial et Furie. */
+  private damageProps(attacker: FighterCombatState, defender: FighterCombatState): number {
+    const hp = defender.hp / Math.max(1, defender.maxHp);
+    const afflicted =
+      defender.burnTurns > 0 || defender.bleedTurns > 0 || defender.poisonTurns > 0 || defender.frostTurns > 0;
+    return (
+      (hp < PROPERTY_RULES.executionBelow ? this.prop(attacker, 'execution') : 0) +
+      (hp > PROPERTY_RULES.firstBloodAbove ? this.prop(attacker, 'premier_sang') : 0) +
+      (afflicted ? this.prop(attacker, 'acharnement') : 0) +
+      this.prop(attacker, 'sang_bouillant') * Math.max(0, 1 - attacker.hp / Math.max(1, attacker.maxHp))
+    );
+  }
+
+  /** Dernier rempart : dégâts reçus quand il reste peu de PV. */
+  private lastStandMult(target: FighterCombatState): number {
+    return target.hp < target.maxHp * PROPERTY_RULES.rampartBelow ? 1 - this.prop(target, 'dernier_rempart') : 1;
+  }
+
+  /** Coût réel d'un sort ou d'une technique (Économie). */
+  private costOf(f: FighterCombatState, cost: number): number {
+    return cost > 0 ? Math.max(1, Math.round(cost * (1 - this.prop(f, 'economie')))) : cost;
+  }
+
+  /**
+   * Chance de critique et multiplicateur, les mêmes pour les coups d'arme, les sorts et le spécial.
+   */
+  private critProfile(f: FighterCombatState, opts: { heavy?: boolean; ranged?: boolean } = {}): { chance: number; mult: number } {
+    const mastery = getWeaponMasteryBonuses(f.brute, f.activeWeapon);
+    const cls = f.combatClass;
+    const raw =
+      BASE_CHANCE.crit +
+      f.gearBonuses.critBonus +
+      mastery.critBonus +
+      cls.critBonus +
+      (cls.id === 'assassin' ? f.classCharges * CHARGE_POINTS.shadowCrit : 0) +
+      (opts.ranged ? cls.rangedCritBonus : 0) +
+      (f.gearBonuses.hasShield ? 0 : NO_SHIELD_BONUS.critBonus) +
+      (this.hasSkill(f, 'instinct_chasseur') ? PASSIVE_POINTS.instinct_chasseur.critBonus : 0) +
+      (this.hasSkill(f, 'oeil_lynx') ? PASSIVE_POINTS.oeil_lynx.critBonus : 0) +
+      (this.hasSkill(f, 'ombre_mortelle') ? PASSIVE_POINTS.ombre_mortelle.critBonus : 0) +
+      f.attr.crit +
+      (opts.heavy ? 0.14 : 0);
+    const mult =
+      1.5 +
+      share(
+        f.gearBonuses.critDamageBonus +
+          cls.critDmgBonus +
+          mastery.critDamageBonus +
+          (this.hasSkill(f, 'instinct_chasseur') ? PASSIVE_POINTS.instinct_chasseur.critDamageBonus : 0) +
+          (this.hasSkill(f, 'ombre_mortelle') ? PASSIVE_POINTS.ombre_mortelle.critDamageBonus : 0)
+      ) +
+      f.attr.critDamage;
+    return { chance: share(raw), mult };
   }
 
   /** Cible marquée : tous les dégâts qu'elle reçoit de son adversaire montent. */
@@ -426,24 +603,45 @@ export class CombatSession {
     return target.markedTurns > 0 ? 1 + target.markBonus : 1;
   }
 
-  /** Part des dégâts d'un sort ou d'une technique que la cible encaisse (armure, bouclier, résistances, Intelligence). */
-  private spellResistMult(defender: FighterCombatState): number {
+  /** Part des dégâts d'un coup que l'armure arrête : pièces, Peau de Bronze et Bastions. */
+  private armorOf(f: FighterCombatState): number {
+    return share(
+      (this.hasSkill(f, 'peau_renforcee') ? PASSIVE_POINTS.peau_renforcee.damageReduction : 0) +
+        f.gearBonuses.damageReduction +
+        (f.combatClass.id === 'gladiateur' ? f.classCharges * CHARGE_POINTS.bastionArmor : 0)
+    );
+  }
+
+  /** Puissance des sorts venue des pièces, de la maîtrise et des passifs. */
+  private spellBoostOf(f: FighterCombatState, arcane = false): number {
+    return share(
+      f.gearBonuses.spellBoost +
+        getWeaponMasteryBonuses(f.brute, f.activeWeapon).spellBoost +
+        (arcane && this.hasSkill(f, 'maitrise_arcanes') ? PASSIVE_POINTS.maitrise_arcanes.spellBoost : 0)
+    );
+  }
+
+  /**
+   * Part des dégâts d'un sort ou d'une technique que la cible encaisse (armure, bouclier, résistances,
+   * Intelligence). La précision du lanceur, donc son Agilité, perce une partie de ces résistances.
+   */
+  private spellResistMult(defender: FighterCombatState, caster: FighterCombatState): number {
     const bastion = defender.combatClass.id === 'gladiateur' ? defender.classCharges * 0.03 : 0;
     return (
       1 -
       Math.min(
         0.5,
-        defender.gearBonuses.damageReduction * 0.55 +
+        share(defender.gearBonuses.damageReduction) * 0.6 +
           (this.hasSkill(defender, 'peau_renforcee') ? 0.08 : 0) +
           (defender.gearBonuses.hasShield ? 0.08 : 0) +
-          Math.min(0.1, defender.effectiveStats.agility * 0.0009) +
           defender.combatClass.spellResist +
           defender.setBonuses.spellResist +
           defender.talentBonuses.spellResist +
           defender.sealBonuses.spellResist +
           bastion +
-          Math.min(INTELLIGENCE.spellResistMax, INTELLIGENCE.spellResist * defender.intNorm)
-      )
+          defender.attr.spellResist
+      ) *
+        (1 - caster.attr.precision)
     );
   }
 
@@ -454,8 +652,7 @@ export class CombatSession {
   private tryControl(target: FighterCombatState, hardControl = false): boolean {
     if (target.unstoppableTurns > 0) return false;
     if (hardControl && target.stunImmunityTurns > 0) return false;
-    const resist = Math.min(INTELLIGENCE.controlResistMax, INTELLIGENCE.controlResist * target.intNorm);
-    return this.rng() >= resist;
+    return this.rng() >= Math.min(0.6, target.attr.controlResist + this.prop(target, 'tenacite'));
   }
 
   private gainResource(f: FighterCombatState, amount: number): void {
@@ -470,7 +667,7 @@ export class CombatSession {
     if (f.silencedNow && spec.cost > 0) return false;
     if (spec.once && f.usedSkills[skillId]) return false;
     if ((f.spellCooldowns[skillId] ?? 0) > 0) return false;
-    return f.resource >= spec.cost;
+    return f.resource >= this.costOf(f, spec.cost);
   }
 
   private getSide(side: Side): FighterCombatState {
@@ -492,19 +689,38 @@ export class CombatSession {
     }
   }
 
-  private applyDamageToFighter(target: FighterCombatState, rawDmg: number): number {
-    if (rawDmg <= 0) return 0;
-    let remaining = rawDmg;
-    if (target.manaShieldHp > 0) {
-      const absorbed = Math.min(target.manaShieldHp, remaining);
-      target.manaShieldHp -= absorbed;
-      remaining -= absorbed;
-    }
-    target.hp = Math.max(0, target.hp - remaining);
-    return remaining;
+  /** Ce que la barrière de chacun a encaissé depuis le dernier événement : l'affichage le montre. */
+  private absorbedNow: Record<Side, number> = { left: 0, right: 0 };
+
+  /**
+   * Un coup énorme ne décide pas seul du combat : au-delà de 35 % des PV max de la cible, le surplus compte pour moitié,
+   * et un coup n'en enlève jamais plus de 80 %.
+   * Vaut pour chaque coup d'arme, technique, pouvoir de classe et Furie ; l'Exécution, elle, achève toujours.
+   */
+  private temper(target: FighterCombatState, dmg: number): number {
+    const knee = target.maxHp * BIG_HIT.from;
+    if (dmg <= knee) return dmg;
+    return Math.round(Math.min(knee + (dmg - knee) * BIG_HIT.beyond, target.maxHp * BIG_HIT.most));
   }
 
-  private snapshotStatus(f: FighterCombatState): StatusSnapshot {
+  /** Rend des PV : une Brûlure en retient la moitié. Renvoie ce qui a été rendu, pour l'affichage. */
+  private mend(f: FighterCombatState, amount: number): number {
+    const kept = Math.round(amount * (f.burnTurns > 0 ? BURN_HEAL_SHARE : 1));
+    f.hp = Math.min(f.maxHp, f.hp + kept);
+    return kept;
+  }
+
+  /** La barrière d'abord, les PV ensuite. Renvoie le coup entier, comme l'affichent les attaques d'arme. */
+  private applyDamageToFighter(target: FighterCombatState, rawDmg: number): number {
+    if (rawDmg <= 0) return 0;
+    const absorbed = Math.min(Math.max(0, target.manaShieldHp), rawDmg);
+    target.manaShieldHp -= absorbed;
+    this.absorbedNow[target.side] += absorbed;
+    target.hp = Math.max(0, target.hp - (rawDmg - absorbed));
+    return rawDmg;
+  }
+
+  public snapshotStatus(f: FighterCombatState): StatusSnapshot {
     return {
       burnTurns: f.burnTurns,
       bleedTurns: f.bleedTurns,
@@ -528,11 +744,48 @@ export class CombatSession {
       silenced: f.silencedTurns > 0 || f.silencedNow,
       marked: f.markedTurns > 0,
       unstoppable: f.unstoppableTurns > 0,
+      stance: f.stance,
     };
   }
 
-  private rollRightIntent(): EnemyIntent {
-    return this.rollIntent('right');
+  /** Prochain tour d'un camp qui décide seul : son action, puis la posture qui va avec. Elles tiennent jusqu'à la fin de ce tour. */
+  private plan(side: Side): EnemyIntent {
+    const view = this.sizeUp(this.getSide(side), this.getOpponent(side));
+    const intent = this.rollIntent(side, view);
+    const conduct = this.conduct[side];
+    this.getSide(side).stance = conduct === 'ia' ? this.chooseStance(side, intent, view) : conduct;
+    return intent;
+  }
+
+  /** Ce qu'un combattant s'apprête à donner, en coups d'arme, d'après l'action qu'il a prévue. */
+  private plannedWeight(f: FighterCombatState, foe: FighterCombatState, intent: EnemyIntent, view: Appraisal): number {
+    if (f.stunnedTurns > 0 || f.nettedTurns > 0 || intent.kind === 'guard' || intent.label === 'Feinte') return ACTION_WEIGHT.none;
+    if (f.rage >= 100) return ACTION_WEIGHT.furie;
+    if (intent.kind === 'heavy') return this.expectedStrike(f, foe, true) / view.blow;
+    if (intent.kind === 'strike') return ACTION_WEIGHT.strike;
+    const spec = intent.skillId ? SPELL_SPECS[intent.skillId] : null;
+    if (!spec) return ACTION_WEIGHT.special;
+    return spec.dmg ? (view.spells[spec.id] ?? this.expectedSpell(f, foe, spec)) / view.blow : ACTION_WEIGHT.none;
+  }
+
+  /**
+   * Posture d'un combattant qui décide seul. Elle couvre d'abord ce que l'adversaire va faire, puis l'action prévue :
+   * il se livre quand son coup compte plus que celui d'en face, il se couvre dans le cas contraire. Un même coup
+   * compte d'autant plus que celui qui le reçoit a peu de PV.
+   */
+  private chooseStance(side: Side, intent: EnemyIntent, view: Appraisal): CombatStance {
+    const me = this.getSide(side);
+    const foe = this.getOpponent(side);
+    const give = (this.plannedWeight(me, foe, intent, view) * view.dealt) / Math.max(1, foe.hp);
+    const take = view.threat / view.tempo / Math.max(1, me.hp);
+    if (give > take * STANCE_MARGIN) return 'aggressive';
+    if (take > give * STANCE_MARGIN) return 'defensive';
+    return 'balanced';
+  }
+
+  /** Dégâts selon les deux postures : ce que donne l'attaquant, ce que reçoit la cible (un familier n'en a pas). */
+  private stanceMult(attacker: FighterCombatState, defender: FighterCombatState | null): number {
+    return STANCES[attacker.stance].dealt * (defender ? STANCES[defender.stance].taken : 1);
   }
 
   /**
@@ -540,11 +793,10 @@ export class CombatSession {
    * l'annonce à l'avance (intention affichée), le joueur en mode Auto l'utilise
    * au moment d'agir. Aucun côté n'a de logique plus favorable que l'autre.
    */
-  private rollIntent(side: Side): EnemyIntent {
+  private rollIntent(side: Side, view = this.sizeUp(this.getSide(side), this.getOpponent(side))): EnemyIntent {
     const r = this.getSide(side);
     const opp = this.getOpponent(side);
-    const hpRatio = r.hp / Math.max(1, r.maxHp);
-    const oppHpRatio = opp.hp / Math.max(1, opp.maxHp);
+    const habits = this.habitsOf(side);
 
     // Jauge de Furie pleine : le coup part au prochain tour (annoncé, donc parable).
     if (r.rage >= 100) {
@@ -558,9 +810,8 @@ export class CombatSession {
     // Silence : ni spécial ni technique à son prochain tour.
     const silencedNext = r.silencedTurns > 0;
 
-    // 1) Spécial de classe : quasi-systématique sur une cible affaiblie ou exposée, sinon selon posture.
-    const baseSpecialChance = r.stance === 'aggressive' ? 0.94 : r.stance === 'defensive' ? 0.68 : 0.78;
-    const specialChance = oppHpRatio < 0.35 || opp.exposed ? 0.95 : baseSpecialChance;
+    // Spécial de classe : presque toujours dès qu'il est chargé.
+    const specialChance = opp.hp < opp.maxHp * 0.35 || opp.exposed ? 0.95 : habits.special;
     if (!silencedNext && r.classCharges >= r.combatClass.specialThreshold && this.rng() < specialChance) {
       return {
         kind: 'spell',
@@ -569,233 +820,327 @@ export class CombatSession {
       };
     }
 
-    // 2) Soin d'urgence intelligent (jamais gâché si l'adversaire est à 1 coup du K.O.)
-    const potionThreshold = r.stance === 'defensive' ? 0.66 : r.stance === 'aggressive' ? 0.3 : 0.45;
-    if (
-      r.equippedSpells.includes('potion_tragique') &&
-      !r.usedSkills.potion_tragique &&
-      hpRatio < potionThreshold &&
-      oppHpRatio > 0.16
-    ) {
-      return {
-        kind: 'spell',
-        label: 'Potion',
-        detail: 'Va se soigner !',
-        skillId: 'potion_tragique',
-      };
+    // Tout le reste se compare : chaque action possible, avec ce qu'elle vaut dans ce duel, à cet instant.
+    const pressed = view.threat / view.tempo >= r.hp ? JUDGEMENT.danger : 1;
+    const options: { weight: number; intent: EnemyIntent }[] = [];
+    let total = 0;
+    const weigh = (worth: Worth, intent: EnemyIntent, factor = 1, price = 0) => {
+      const value = (worth.give * habits.give + worth.save * habits.save * pressed - price) * factor;
+      if (value <= 0) return;
+      const weight = value ** JUDGEMENT.focus;
+      options.push({ weight, intent });
+      total += weight;
+    };
+
+    const strike: EnemyIntent = { kind: 'strike', label: 'Frappe', detail: 'Attaque standard' };
+    weigh(this.blowWorth(r, opp, view, false), strike);
+
+    // La recharge baisse d'un tour au début du prochain tour.
+    if (r.heavyCooldown <= 1) {
+      const breaks = opp.guardActive || opp.posture <= 34;
+      weigh(
+        this.blowWorth(r, opp, view, true),
+        breaks
+          ? { kind: 'heavy', label: 'Brise-Garde', detail: 'Exploite la Garde — Parez ou Esquivez !' }
+          : { kind: 'heavy', label: 'Coup Lourd', detail: 'Assaut massif — Parez ou Esquivez !' },
+        habits.heavy
+      );
     }
 
-    // 3) Garde défensive intelligente — anti-frustration : jamais deux Gardes d'affilée !
-    const canGuardAgain = r.lastAutoAction !== 'guard' || r.posture < r.maxPosture * 0.25;
-    if (
-      r.stance === 'defensive' &&
-      !r.guardActive &&
-      canGuardAgain &&
-      oppHpRatio > 0.2 &&
-      (hpRatio < 0.88 || r.posture < r.maxPosture * 0.7) &&
-      this.rng() < (r.combatClass.id === 'gladiateur' ? 0.5 : 0.4)
-    ) {
-      return {
-        kind: 'guard',
-        label: 'Garde',
-        detail: 'Posture défensive — utilise la Garde et les contres !',
-      };
+    // Une garde ne se lève jamais deux fois de suite.
+    if (!r.guardActive && r.lastAutoAction !== 'guard') {
+      weigh(this.guardWorth(r, view), { kind: 'guard', label: 'Garde', detail: 'Lève sa garde : Brise-Garde !' }, habits.guard);
     }
 
-    // 4) Sort ou technique situationnelle (synergies, finishers, survie)
-    const picked = silencedNext ? null : this.pickSpell(r, opp);
-    if (picked) {
-      const spec = SPELL_SPECS[picked];
-      return {
-        kind: 'spell',
-        label: spec.label,
-        detail: spec.ai === 'heal' ? 'Va se soigner !' : `Prépare ${SKILLS[picked]?.name ?? spec.label}`,
-        skillId: picked,
-      };
+    if (r.feintCooldown <= 1 && r.lastAutoAction !== 'feint' && !opp.exposed && !opp.guardActive) {
+      weigh(this.feintWorth(r, opp, view), {
+        kind: 'strike',
+        label: 'Feinte',
+        detail: 'Feinte agile — prépare un coup critique !',
+      });
     }
 
-    // 5) Brise-Garde opportuniste contre un adversaire en Garde (punit la Garde !) ou à Posture fissurée !
-    if (r.heavyCooldown === 0 && (opp.guardActive || opp.posture <= 34)) {
-      const breakChance = opp.guardActive
-        ? r.stance === 'defensive'
-          ? 0.65
-          : 0.96
-        : r.stance === 'defensive'
-        ? 0.35
-        : 0.65;
-      if (this.rng() < breakChance) {
-        return {
-          kind: 'heavy',
-          label: 'Brise-Garde',
-          detail: 'Exploite la Garde — Parez ou Esquivez !',
-        };
+    const reserve = Math.min(RESOURCE.max, r.resource + r.resourceRegen);
+    for (const id of r.equippedSpells) {
+      const spec = SPELL_SPECS[id];
+      if (!spec || (spec.once && r.usedSkills[id]) || (r.spellCooldowns[id] ?? 0) > 1) continue;
+      const cost = this.costOf(r, spec.cost);
+      if (cost > reserve || (silencedNext && cost > 0)) continue;
+      const care = spec.ai === 'heal';
+      weigh(
+        this.spellWorth(r, opp, spec, view),
+        {
+          kind: 'spell',
+          label: id === 'potion_tragique' ? 'Potion' : spec.label,
+          detail: care ? 'Va se soigner !' : `Prépare ${SKILLS[id]?.name ?? spec.label}`,
+          skillId: id,
+        },
+        1,
+        (cost / RESOURCE.max) * JUDGEMENT.reserve
+      );
+    }
+
+    let roll = this.rng() * total;
+    for (const option of options) {
+      roll -= option.weight;
+      if (roll <= 0) return option.intent;
+    }
+    return strike;
+  }
+
+  /** Habitudes suivies par un camp : celles de la posture que le joueur impose, sinon les siennes. */
+  private habitsOf(side: Side): Habits {
+    const conduct = this.conduct[side];
+    return HABITS[conduct === 'ia' ? 'balanced' : conduct];
+  }
+
+  /** Technique que ce combattant pourra payer à son prochain tour. */
+  private affordableNext(f: FighterCombatState, id: SkillId): boolean {
+    const spec = SPELL_SPECS[id];
+    return (
+      Boolean(spec) &&
+      !(spec.once && f.usedSkills[id]) &&
+      (f.spellCooldowns[id] ?? 0) <= 1 &&
+      this.costOf(f, spec.cost) <= Math.min(RESOURCE.max, f.resource + f.resourceRegen)
+    );
+  }
+
+  /** Le duel vu par un combattant : ce que chacun enlève à l'autre, à quel rythme, et ce qui l'attend au prochain tour. */
+  private sizeUp(me: FighterCombatState, foe: FighterCombatState): Appraisal {
+    const inHp = (a: FighterCombatState, b: FighterCombatState) =>
+      this.classPower(a, b) * this.markMult(b) * (1 + this.damageProps(a, b));
+    // Un tour ordinaire vaut un coup d'arme ou une technique, en gros une fois sur deux.
+    const estimate = (a: FighterCombatState, b: FighterCombatState) => {
+      const values: Partial<Record<SkillId, number>> = {};
+      for (const id of a.equippedSpells) if (SPELL_SPECS[id]?.dmg) values[id] = this.expectedSpell(a, b, SPELL_SPECS[id]);
+      return values;
+    };
+    const spells = estimate(me, foe);
+    const theirs = estimate(foe, me);
+    const best = (values: Partial<Record<SkillId, number>>) => Object.values(values).reduce<number>((top, value) => Math.max(top, value ?? 0), 0);
+    const blow = Math.max(1, this.expectedStrike(me, foe, false));
+    const theirBlow = Math.max(1, this.expectedStrike(foe, me, false));
+    const theirPower = inHp(foe, me);
+    const tempo = this.speedOf(me) / this.speedOf(foe);
+    const turn = (JUDGEMENT.turn * (blow + Math.max(blow, best(spells)))) / 2 / blow;
+    const dealt = blow * inHp(me, foe);
+    const taken = ((JUDGEMENT.turn * (theirBlow + Math.max(theirBlow, best(theirs)))) / 2) * theirPower;
+
+    let weaponShare = 0;
+    let heldByGuard = 0;
+    let next: number = ACTION_WEIGHT.none;
+    if (foe.stunnedTurns === 0 && foe.nettedTurns === 0) {
+      const silenced = foe.silencedTurns > 0;
+      if (foe.rage >= 100) {
+        next = ACTION_WEIGHT.furie;
+        heldByGuard = next * (1 - BLOCKED_SHARE.spell) * theirBlow * theirPower;
+      } else if (!silenced && foe.classCharges >= foe.combatClass.specialThreshold) next = ACTION_WEIGHT.special;
+      else {
+        // Il prête à l'adversaire son propre jugement : les techniques les plus fortes sont les plus probables.
+        next = ACTION_WEIGHT.strike;
+        let all = 1 + (foe.heavyCooldown <= 1 ? 1 : 0);
+        for (const id of silenced ? [] : foe.equippedSpells) {
+          const spec = SPELL_SPECS[id];
+          if (!spec?.dmg || !this.affordableNext(foe, id)) continue;
+          const value = (theirs[id] ?? 0) / theirBlow;
+          const weight = value ** JUDGEMENT.focus;
+          next = Math.max(next, value);
+          all += weight;
+          if (!spec.guard) heldByGuard += weight * value * (1 - BLOCKED_SHARE.spell);
+        }
+        if (!foe.activeWeapon || !WEAPONS[foe.activeWeapon].guardBreak) {
+          weaponShare = 1 / all;
+          heldByGuard += COMBAT_CAPS.maxGuardBlockChance * (1 - BLOCKED_SHARE.guard * (1 - me.attr.guard));
+        }
+        heldByGuard = (heldByGuard / all) * theirBlow * theirPower;
       }
     }
-
-    // 6) Feinte agile (esquive + expose) : spectaculaire face à une grosse menace, jamais 2 fois de suite !
-    if (
-      r.feintCooldown === 0 &&
-      r.lastAutoAction !== 'feint' &&
-      !opp.exposed &&
-      !opp.guardActive &&
-      oppHpRatio > 0.3 &&
-      r.stance !== 'defensive' &&
-      (opp.rage >= 50 || opp.empowered || hpRatio < 0.65)
-    ) {
-      const feintChance =
-        r.combatClass.id === 'assassin'
-          ? 0.12
-          : r.combatClass.id === 'archer'
-          ? 0.08
-          : 0.04;
-      if (this.rng() < feintChance) {
-        return {
-          kind: 'strike',
-          label: 'Feinte',
-          detail: 'Feinte agile — prépare un coup critique !',
-        };
-      }
-    }
-
-    // 7) Garde tactique en cas de danger imminent (jamais en chaîne)
-    const guardHpThreshold = r.stance === 'aggressive' ? 0.26 : 0.72;
-    const guardChance =
-      r.stance === 'aggressive'
-        ? 0.03
-        : r.combatClass.id === 'gladiateur'
-        ? 0.25
-        : 0.16;
-    if (!r.guardActive && canGuardAgain && hpRatio < guardHpThreshold && oppHpRatio > 0.2 && this.rng() < guardChance) {
-      return {
-        kind: 'guard',
-        label: 'Garde',
-        detail: 'Posture défensive — utilisez Brise-Garde !',
-      };
-    }
-
-    // 8) Coup Lourd (encore plus fréquent sur cible exposée ou en posture Offensive)
-    const heavyChance =
-      opp.exposed
-        ? 0.68
-        : r.stance === 'aggressive'
-        ? 0.56
-        : r.stance === 'defensive'
-        ? 0.14
-        : 0.32;
-    if (r.heavyCooldown === 0 && this.rng() < heavyChance) {
-      return {
-        kind: 'heavy',
-        label: 'Coup Lourd',
-        detail: 'Assaut massif — Parez ou Esquivez !',
-      };
-    }
-
     return {
-      kind: 'strike',
-      label: 'Frappe',
-      detail: 'Attaque standard',
+      spells,
+      blow,
+      dealt,
+      taken,
+      threat: next * theirBlow * theirPower,
+      tempo,
+      turn,
+      stolen: turn * tempo,
+      horizon: Math.max(1, Math.min(foe.hp / (dealt * turn), (me.hp / taken) * tempo)),
+      weaponShare,
+      heldByGuard,
+      dome: foe.aegisTurns > 1,
     };
   }
 
-  /**
-   * Choix d'un sort pour le prochain tour : selon ce que la situation demande, et parmi ceux que
-   * la ressource permettra de payer une fois rendue celle du début de tour.
-   */
-  private pickSpell(r: FighterCombatState, opp: FighterCombatState): SkillId | null {
-    const castChance = r.resourceKind === 'mana' ? 0.92 : 0.72;
-    const projected = Math.min(RESOURCE.max, r.resource + r.resourceRegen);
-    const hp = r.hp / Math.max(1, r.maxHp);
-    const oppHp = opp.hp / Math.max(1, opp.maxHp);
-    const killZone = oppHp < 0.26;
-    const afflicted = r.burnTurns > 0 || r.poisonTurns > 0 || r.bleedTurns > 0 || r.frostTurns > 0;
-    const options: { id: SkillId; w: number }[] = [];
-    let total = 0;
-    for (const id of r.equippedSpells) {
-      const spec = SPELL_SPECS[id];
-      if (!spec || id === 'potion_tragique') continue;
-      if (spec.once && r.usedSkills[id]) continue;
-      // La recharge baisse d'un tour au début du prochain tour.
-      if ((r.spellCooldowns[id] ?? 0) > 1) continue;
-      if (spec.cost > projected) continue;
-      let w: number;
-      switch (spec.ai) {
-        case 'heal':
-          w =
-            killZone && hp > 0.28
-              ? 0
-              : hp < (r.stance === 'defensive' ? 0.72 : r.stance === 'aggressive' ? 0.32 : 0.52)
-              ? hp < 0.35
-                ? 4.2
-                : 2.8
-              : 0;
-          if (r.stance === 'defensive') w *= 1.8;
-          else if (r.stance === 'aggressive') w *= 0.45;
-          break;
-        case 'shield':
-          w =
-            killZone || (spec.barrier ? r.manaShieldHp > 0 : r.aegisActive)
-              ? 0
-              : hp < 0.45
-              ? 2.4
-              : hp < 0.75
-              ? 1.4
-              : 0.55;
-          if (r.stance === 'defensive') w *= 2.0;
-          else if (r.stance === 'aggressive') w *= 0.35;
-          break;
-        case 'control':
-          // Anti-frustration & intelligence : ne gaspille jamais un contrôle sur une cible immunisée !
-          w =
-            opp.stunnedTurns > 0 || opp.nettedTurns > 0 || opp.unstoppableTurns > 0 || opp.stunImmunityTurns > 0
-              ? 0
-              : opp.rage >= 80
-              ? 1.9
-              : 1.25;
-          if (r.stance === 'defensive') w *= 1.4;
-          break;
-        case 'finisher':
-          w = oppHp < 0.38 ? 4.2 : oppHp < 0.52 ? 2.1 : 0.45;
-          if (opp.exposed) w *= 1.45;
-          if (r.stance === 'aggressive') w *= 1.6;
-          break;
-        case 'mark':
-          w = killZone || opp.markedTurns > 0 ? 0 : 1.6;
-          if (r.stance === 'aggressive') w *= 1.4;
-          break;
-        case 'buff':
-          w = killZone || r.empowered ? 0 : 1.0;
-          if (r.stance === 'aggressive') w *= 1.5;
-          break;
-        case 'cleanse':
-          w = killZone ? 0 : afflicted ? 1.8 : hp < 0.45 ? 0.65 : 0;
-          if (r.stance === 'defensive') w *= 1.8;
-          break;
-        case 'disarm':
-          w = killZone ? 0.3 : opp.activeWeapon ? 1.15 : 0.15;
-          if (r.stance === 'defensive') w *= 1.5;
-          break;
-        case 'tempo':
-          w = (spec.initiative ?? 0) >= 200 ? 1.3 : opp.rage >= 80 || hp < 0.48 ? 1.2 : 0.35;
-          if (r.stance === 'defensive') w *= 1.45;
-          break;
-        default:
-          w = (killZone ? 1.8 : 1.0) + spec.cost / 100;
-          if (opp.exposed) w *= 1.25;
-          if (r.stance === 'aggressive') w *= 1.65;
-          else if (r.stance === 'defensive') w *= 0.65;
+  /** Valeur de dégâts, en coups d'arme : ce qui dépasse les PV restants ne compte pas, coucher l'adversaire compte plus. */
+  private damageWorth(hp: number, foe: FighterCombatState, view: Appraisal): number {
+    const left = foe.hp + foe.manaShieldHp;
+    return Math.min(hp, left) / view.dealt + (hp * 0.9 >= left ? JUDGEMENT.finish : 0);
+  }
+
+  /** Valeur de dégâts de posture : la briser vole un tour et ouvre la garde. */
+  private postureWorth(amount: number, foe: FighterCombatState, view: Appraisal): number {
+    if (foe.manaShieldHp > view.dealt) return 0;
+    const left = Math.min(foe.maxPosture, foe.posture + STANCES[foe.stance].postureRegen);
+    return view.stolen * (amount >= left ? 1.2 : (0.35 * amount) / left);
+  }
+
+  /** Valeur de charges de classe et de points de Furie : ils mènent au spécial et au coup dévastateur. */
+  private gaugeWorth(me: FighterCombatState, charges: number, rage: number): number {
+    return (
+      Math.min(charges, me.classMaxCharges - me.classCharges) * JUDGEMENT.charge +
+      (Math.min(rage, 100 - me.rage) / 100) * JUDGEMENT.furie
+    );
+  }
+
+  /** Valeur d'une cible exposée : le prochain coup d'arme sera critique à coup sûr. */
+  private exposeWorth(me: FighterCombatState, foe: FighterCombatState): number {
+    if (foe.exposed) return 0;
+    const { chance, mult } = this.critProfile(me);
+    return (0.8 * (mult - 1) * (1 - chance)) / (1 + chance * (mult - 1));
+  }
+
+  /** Dégâts que laisseront des états posés maintenant, en PV : seuls comptent les tours qu'ils ajoutent. */
+  private lingering(me: FighterCombatState, foe: FighterCombatState, view: Appraisal, burn = 0, poison = 0, bleed = 0): number {
+    const left = view.horizon / view.tempo;
+    const added = (turns: number, already: number) => Math.max(0, Math.min(turns, left) - already);
+    const burning = added(burn && burn + (this.hasSkill(me, 'embrasement') ? 1 : 0), foe.burnTurns);
+    const ticks =
+      burning * DOT_TICK_RATIO.burn +
+      added(poison && poison + (this.hasSkill(me, 'venin_persistant') ? 1 : 0), foe.poisonTurns) * DOT_TICK_RATIO.poison +
+      added(bleed, foe.bleedTurns) * DOT_TICK_RATIO.bleed;
+    if (ticks <= 0) return 0;
+    return (
+      ticks *
+      getReferenceHp(me.brute.level) *
+      this.classPower(me, foe) *
+      (1 + me.talentBonuses.dotDamageMult + me.attr.affliction + this.prop(me, 'contagion')) *
+      (this.hasSkill(foe, 'cuir_tanne') ? 0.6 : 1) *
+      (1 - this.prop(foe, 'tenacite')) +
+      // une Brûlure retient aussi la moitié des soins de celui qui en vit
+      burning * (1 - BURN_HEAL_SHARE) * this.mendingOf(foe, view)
+    );
+  }
+
+  /** Ce qu'un combattant se rend à chaque tour, en gros : son vol de vie, sa Récupération, et le pouvoir du Berserker. */
+  private mendingOf(f: FighterCombatState, view: Appraisal): number {
+    const blood = f.combatClass.id === 'berserker' ? (0.2 * BLOOD_HEAL_SHARE * (f.maxHp - f.hp)) : 0;
+    return (view.taken * this.lifestealOf(f) * 0.5 + f.maxHp * this.prop(f, 'recuperation') + blood) * (1 + f.attr.healing);
+  }
+
+  /** Valeur d'un coup d'arme, simple ou lourd. */
+  private blowWorth(me: FighterCombatState, foe: FighterCombatState, view: Appraisal, isHeavy: boolean): Worth {
+    const weapon = me.activeWeapon ? WEAPONS[me.activeWeapon] : null;
+    const hp = (isHeavy ? (this.expectedStrike(me, foe, true) * view.dealt) / view.blow : view.dealt) * (view.dome ? BLOCKED_SHARE.guard : 1);
+    const states = isHeavy
+      ? 0
+      : this.lingering(me, foe, view, weapon?.inflictsBurn ? 1 : 0, me.venomCoatTurns > 1 ? 3 : weapon?.inflictsPoison ? 1.65 : 0, weapon?.inflictsBleed ? 0.85 : 0);
+    const posture =
+      ((isHeavy ? 42 : weapon?.type === 'blunt' ? 28 : 18) + (weapon?.extraPostureDmg ?? 0)) *
+      (1 + me.combatClass.guardBreakBonus + me.setBonuses.guardBreakBonus + me.talentBonuses.guardBreakBonus) *
+      this.postureMult(me);
+    const charges = me.combatClass.id === 'archer' ? (weapon?.type === 'ranged' ? 1 : 0) : me.combatClass.id === 'arcaniste' ? (weapon?.type === 'arcane' ? 1 : 0) : 1;
+    const drunk = Math.min(me.maxHp - me.hp, hp * this.lifestealOf(me));
+    return {
+      give:
+        this.damageWorth(hp, foe, view) +
+        Math.min(states, Math.max(0, foe.hp - hp)) / view.dealt +
+        this.gaugeWorth(me, charges, 18 * RAGE_GAIN_MULT) +
+        (me.resourceKind === 'mana' && weapon?.type === 'arcane' ? (RESOURCE.mana.staffHit / RESOURCE.max) * JUDGEMENT.reserve : 0),
+      save: this.postureWorth(posture, foe, view) + (drunk / view.taken) * view.stolen,
+    };
+  }
+
+  /** Valeur d'une garde levée : une part du coup, de la technique ou de la Furie, et une contre-attaque sur un coup d'arme. Rien contre un spécial. */
+  private guardWorth(me: FighterCombatState, view: Appraisal): Worth {
+    return {
+      give:
+        0.65 * view.weaponShare * (1 + this.prop(me, 'riposte') + this.prop(me, 'represailles')) +
+        this.gaugeWorth(me, me.combatClass.id === 'gladiateur' ? 1 : 0, 24 * RAGE_GAIN_MULT) +
+        (RESOURCE[me.resourceKind].guard / RESOURCE.max) * JUDGEMENT.reserve,
+      save: (view.heldByGuard / view.taken) * view.stolen + (0.15 * Math.min(25, me.maxPosture - me.posture)) / 25,
+    };
+  }
+
+  /** Valeur d'une feinte : une esquive plus facile, puis un critique assuré. */
+  private feintWorth(me: FighterCombatState, foe: FighterCombatState, view: Appraisal): Worth {
+    return {
+      give:
+        this.exposeWorth(me, foe) * (1 + this.prop(me, 'contretemps')) +
+        (FEINT_INITIATIVE / 100) * view.turn +
+        this.gaugeWorth(me, me.combatClass.id === 'assassin' ? 1 : 0, 16),
+      save: 0.5 * view.stolen * view.weaponShare,
+    };
+  }
+
+  /** Valeur d'un sort ou d'une technique, d'après sa fiche : une seule lecture pour tous. */
+  private spellWorth(me: FighterCombatState, foe: FighterCombatState, spec: SpellSpec, view: Appraisal): Worth {
+    const spared = (hp: number) => (hp / view.taken) * view.stolen;
+    const healMult = 1 + me.attr.healing;
+    const left = view.horizon / view.tempo;
+    let give = 0;
+    let save = 0;
+
+    const hp = spec.dmg
+      ? (((view.spells[spec.id] ?? this.expectedSpell(me, foe, spec)) * view.dealt) / view.blow) * (view.dome && spec.guard !== 'pierce' ? BLOCKED_SHARE.dome : 1)
+      : 0;
+    if (hp > 0) give += this.damageWorth(hp, foe, view);
+    give += Math.min(this.lingering(me, foe, view, spec.burn, spec.poison, spec.bleed), Math.max(0, foe.hp - hp)) / view.dealt;
+    if (spec.posture) save += this.postureWorth(spec.posture * this.postureMult(me), foe, view);
+    if (spec.frost) save += 0.2 * Math.max(0, Math.min(spec.frost, left) - foe.frostTurns) * view.stolen;
+
+    // Contrôles : rien à gagner sur une cible qui a déjà perdu son tour, ou qui y est insensible.
+    if (foe.unstoppableTurns <= 1) {
+      const takes = 1 - Math.min(0.6, foe.attr.controlResist + this.prop(foe, 'tenacite'));
+      const hard = foe.stunnedTurns > 0 || foe.nettedTurns > 0 || foe.stunImmunityTurns > 1 ? 0 : takes;
+      save += hard * (spec.net ? 1 : spec.stun ?? 0) * view.stolen;
+      if (spec.silence) {
+        const special = foe.classCharges >= foe.combatClass.specialThreshold ? 0.2 : 0;
+        save += takes * (0.12 * Math.max(0, Math.min(spec.silence, left) - foe.silencedTurns) + special) * view.stolen;
       }
-      if (w > 0) {
-        options.push({ id, w });
-        total += w;
+      if (spec.disarm && foe.activeWeapon) {
+        save += takes * (foe.remainingWeapons.length > 0 ? 0.2 : 0.5) * view.stolen;
       }
     }
-    if (options.length === 0 || this.rng() >= castChance) return null;
-    let roll = this.rng() * total;
-    for (const o of options) {
-      roll -= o.w;
-      if (roll <= 0) return o.id;
+
+    // Soins et protections : rien de plus que ce qui manque.
+    const back = (me.maxHp * (spec.healRatio ?? 0) + hp * (spec.healFromDmg ?? 0)) * healMult * (me.burnTurns > 1 ? BURN_HEAL_SHARE : 1);
+    if (back > 0) {
+      const useful = Math.min(back, me.maxHp - me.hp);
+      // Une fiole ne sert qu'une fois : il attend d'en avoir tout l'usage.
+      save += spared(useful) * (spec.once ? (useful / back) ** 2 : 1);
     }
-    return options[options.length - 1].id;
+    if (spec.barrier) {
+      const power = (spec.power ?? 1) * healMult * reservePower(Math.min(RESOURCE.max, me.resource + me.resourceRegen));
+      const room = me.maxHp * (spec.barrierCap ?? spec.barrier) * power - me.manaShieldHp;
+      save += spared(Math.max(0, Math.min(room, me.maxHp * spec.barrier * (1 + this.spellBoostOf(me) * 0.3) * power))) * 0.9;
+    }
+    if (spec.aegisTurns && !me.aegisActive) {
+      give += 0.4;
+      save += 0.55 * Math.min(spec.aegisTurns, view.horizon) * view.turn;
+    } else if (spec.evade || spec.guardSelf) {
+      save += 0.5 * view.stolen * view.weaponShare;
+    }
+    if (spec.cleanse) {
+      const ticks = me.burnTurns * DOT_TICK_RATIO.burn + me.poisonTurns * DOT_TICK_RATIO.poison + me.bleedTurns * DOT_TICK_RATIO.bleed;
+      save += spared(ticks * getReferenceHp(foe.brute.level)) + 0.2 * me.frostTurns;
+    }
+    if (spec.unstoppable) save += 0.1;
+    if (spec.postureSelf) save += (0.15 * Math.min(spec.postureSelf, me.maxPosture - me.posture)) / 30;
+    if (spec.selfDmg) save -= spared(me.hp * spec.selfDmg);
+
+    // Ce qui prépare la suite.
+    if (spec.mark) give += spec.mark.bonus * Math.max(0, Math.min(spec.mark.turns, view.horizon) - foe.markedTurns) * view.turn;
+    if (spec.expose) give += this.exposeWorth(me, foe);
+    if (spec.empower && !me.empowered) give += 0.35 * view.turn;
+    if (spec.vulnerable && !foe.vulnerable) give += 0.35 * view.turn;
+    if (spec.venomCoat) give += (0.6 * this.lingering(me, foe, view, 0, 3, 0)) / view.dealt;
+    if (spec.initiative) give += (spec.initiative / 100) * view.turn;
+    give += this.gaugeWorth(
+      me,
+      spec.charges ?? 0,
+      (spec.rageGrant ?? 0) + ((spec.rage ?? 0) + (spec.dmg ? 14 + me.combatClass.spellRageBonus : 0)) * RAGE_GAIN_MULT
+    );
+    return { give, save };
   }
 
   private maybeSpawnArenaRelic(): void {
@@ -810,8 +1155,14 @@ export class CombatSession {
     this.nextRelicTurn = this.turn + 4;
   }
 
+  /** Dégâts de posture : la Force et la propriété Briseur. */
+  private postureMult(f: FighterCombatState): number {
+    return 1 + f.attr.posture + this.prop(f, 'briseur');
+  }
+
+  /** Entame la Posture ; à zéro, le tour suivant est perdu. Tant qu'une barrière de mana tient, elle ne baisse pas. */
   private applyPostureDamage(target: FighterCombatState, amount: number, bySide: Side): boolean {
-    if (amount <= 0 || target.hp <= 0) return false;
+    if (amount <= 0 || target.hp <= 0 || target.manaShieldHp > 0) return false;
     target.posture = Math.max(0, target.posture - Math.round(amount));
     if (target.posture <= 0) {
       target.posture = target.maxPosture;
@@ -873,19 +1224,37 @@ export class CombatSession {
       leftStatusAfter: this.snapshotStatus(this.left),
       rightStatusAfter: this.snapshotStatus(this.right),
     };
+    const absorbed = Math.round(this.absorbedNow[ev.target]);
+    if (absorbed > 0 && !ev.targetIsPet) ev.absorbed = Math.min(absorbed, ev.damage);
+    this.absorbedNow = { left: 0, right: 0 };
     this.events.push(ev);
     return ev;
+  }
+
+  /** Propriétés prêtes pour le prochain coup d'arme : « Contretemps +48 % ». */
+  private readyStrike(f: FighterCombatState): string | null {
+    const waiting: [boolean, PropertyId][] = [
+      [f.afterDodge, 'contretemps'],
+      [f.afterBlock, 'represailles'],
+      [f.afterSpell, 'lame_sort'],
+    ];
+    const on = waiting.filter(([ready, id]) => ready && this.prop(f, id) > 0).map(([, id]) => id);
+    if (on.length === 0) return null;
+    const total = on.reduce((sum, id) => sum + this.prop(f, id), 0);
+    return `${on.map((id) => PROPERTIES[id].name).join(' et ')} +${Math.round(total * 100)} %`;
   }
 
   public getAvailableManualActions(): ManualAction[] {
     const f = this.left;
     const weaponName = f.activeWeapon ? WEAPONS[f.activeWeapon].name : 'Poings';
+    const ready = this.readyStrike(f);
+    const resonance = f.afterStrike ? this.prop(f, 'resonance') : 0;
     const actions: ManualAction[] = [
       {
         id: 'act_attack',
         kind: 'attack',
         label: 'Attaque',
-        sublabel: this.right.exposed ? 'Critique garanti !' : weaponName,
+        sublabel: this.right.exposed ? (ready ? `Critique, ${ready}` : 'Critique garanti') : ready ?? weaponName,
         cooldownLeft: 0,
         disabled: this.finished,
         accent: 'red',
@@ -899,8 +1268,8 @@ export class CombatSession {
           f.heavyCooldown > 0
             ? `Recharge ${f.heavyCooldown}t`
             : this.right.guardActive || this.rightIntent.kind === 'guard'
-            ? 'Brise Garde +50% !'
-            : 'Coup lourd',
+            ? 'Brise la Garde : +50 %'
+            : ready ?? 'Coup lourd',
         cooldownLeft: f.heavyCooldown,
         disabled: this.finished || f.heavyCooldown > 0,
         accent: 'amber',
@@ -910,7 +1279,7 @@ export class CombatSession {
         id: 'act_guard',
         kind: 'guard',
         label: 'Garde',
-        sublabel: '+25 Posture & Contre',
+        sublabel: '+25 Posture, contre',
         cooldownLeft: 0,
         disabled: this.finished,
         accent: 'blue',
@@ -920,7 +1289,7 @@ export class CombatSession {
         id: 'act_feint',
         kind: 'feint',
         label: 'Feinte',
-        sublabel: f.feintCooldown > 0 ? `Recharge ${f.feintCooldown}t` : 'Esquive & Expose',
+        sublabel: f.feintCooldown > 0 ? `Recharge ${f.feintCooldown}t` : 'Esquive et expose',
         cooldownLeft: f.feintCooldown,
         disabled: this.finished || f.feintCooldown > 0,
         accent: 'cyan',
@@ -938,8 +1307,8 @@ export class CombatSession {
       sublabel: f.silencedNow
         ? 'Silence'
         : readySpecial
-        ? `PRÊT (${f.classCharges}/${cls.maxCharges} ${cls.resourceShort})`
-        : `${f.classCharges}/${cls.specialThreshold} ${cls.resourceShort}`,
+        ? `Prêt : ${f.classCharges} sur ${cls.maxCharges} ${cls.resourceShort}`
+        : `${f.classCharges} sur ${cls.specialThreshold} ${cls.resourceShort}`,
       cooldownLeft: readySpecial ? 0 : cls.specialThreshold - f.classCharges,
       disabled: this.finished || !readySpecial || f.silencedNow,
       accent:
@@ -987,7 +1356,7 @@ export class CombatSession {
     f.equippedSpells.slice(0, 4).forEach((skillId, idx) => {
       const spec = SPELL_SPECS[skillId];
       const cd = f.spellCooldowns[skillId] ?? 0;
-      const cost = spec?.cost ?? 0;
+      const cost = this.costOf(f, spec?.cost ?? 0);
       const usedOnce = Boolean(spec?.once && f.usedSkills[skillId]);
       const silenced = f.silencedNow && cost > 0;
       const affordable = f.resource >= cost;
@@ -1004,7 +1373,9 @@ export class CombatSession {
           : !affordable
           ? `Manque ${Math.ceil(cost - f.resource)} ${resLabel}`
           : spec
-          ? spellHint(spec)
+          ? spec.dmg && resonance > 0
+            ? `Résonance +${Math.round(resonance * 100)} %`
+            : spellHint(spec)
           : 'Technique',
         skillId,
         cooldownLeft: cd,
@@ -1042,37 +1413,57 @@ export class CombatSession {
       ? Math.round(
           (weaponDef.minDmg + weaponDef.maxDmg) *
             (weaponDef.guaranteedDouble ? 1.05 : 0.78) *
+            (1 + (attacker.brute.weaponUpgrades?.[weaponDef.id] ?? 0) * COMBAT_CAPS.weaponDamageBonusPerTier * 0.6) *
             levelWeaponMult *
             mastery.damageMult *
             getWeaponQualityMult(attacker.brute, attacker.activeWeapon) *
             (1 + attacker.sealBonuses.weaponDamagePct)
         )
       : Math.round(18 * levelWeaponMult);
-    const bestOffStat = Math.max(
-      attacker.effectiveStats.strength,
-      attacker.effectiveStats.agility,
-      attacker.effectiveStats.speed,
-      attacker.effectiveStats.intelligence
-    );
-    const statBonus = Math.round(bestOffStat * 1.05);
+    // La Furie prend la meilleure caractéristique, PV compris (HP_PER_POINT PV = 1 point), et elle est
+    // toujours critique : elle profite donc aussi des dégâts critiques.
+    const st = attacker.effectiveStats;
+    const statBonus =
+      Math.max(st.strength, st.agility, st.speed, st.intelligence, (st.hp / HP_PER_POINT) * 0.48) * 1.15;
+    const critMult = this.critProfile(attacker, { ranged: weaponDef?.type === 'ranged' }).mult;
     let dmg = canExec
       ? Math.max(defender.hp, Math.round(defender.maxHp * 0.34))
       : Math.max(
           18,
-          Math.round((base + statBonus) * (1.05 + this.rng() * 0.2) * this.classPower(attacker) * this.markMult(defender))
+          Math.round(
+            (base + statBonus) *
+              FURIE_MULT *
+              (0.9 + this.rng() * 0.2) *
+              critMult *
+              (1 + attacker.attr.impact) *
+              (1 + this.damageProps(attacker, defender) + this.prop(attacker, 'dechainement')) *
+              this.classPower(attacker, defender) *
+              this.markMult(defender) *
+              this.lastStandMult(defender) *
+              this.stanceMult(attacker, defender)
+          )
         );
 
     if (!canExec && defender.vulnerable) {
       dmg = Math.round(dmg * 1.35);
       defender.vulnerable = false;
     }
+    // La Furie s'annonce un tour à l'avance : une Garde levée en retient la moitié, puis cède.
+    const heldByGuard = !canExec && (defender.guardActive || defender.aegisActive);
+    if (heldByGuard) {
+      dmg = Math.round(dmg * (defender.aegisActive ? BLOCKED_SHARE.dome : BLOCKED_SHARE.spell));
+      defender.afterBlock = true;
+      if (defender.combatClass.id === 'gladiateur') this.addClassCharge(defender, 1);
+    }
+    if (!canExec) dmg = this.temper(defender, dmg);
 
     defender.guardActive = false;
     // L'Exécution achève quoi qu'il arrive ; la Furie, elle, passe par la barrière de mana.
     if (canExec) defender.hp = Math.max(0, defender.hp - dmg);
     else this.applyDamageToFighter(defender, dmg);
     this.addRage(defender, 18);
-    const postureBroken = !canExec && this.applyPostureDamage(defender, 48 + mastery.postureBonus, side);
+    const postureBroken =
+      !canExec && this.applyPostureDamage(defender, (48 + mastery.postureBonus) * this.postureMult(attacker), side);
     attacker.comboStreak += 1;
     if (side === 'left') {
       this.playerDamageDealt += dmg;
@@ -1090,10 +1481,10 @@ export class CombatSession {
         type: canExec ? 'execution' : 'furie',
         weaponId: attacker.activeWeapon,
         damage: dmg,
-        isCrit: true,
+        isCrit: !heldByGuard,
         isDodged: false,
-        isBlocked: false,
-        isGuardBreak: true,
+        isBlocked: heldByGuard,
+        isGuardBreak: !heldByGuard,
         isPostureBreak: postureBroken,
         isCounter: false,
         isDisarm: false,
@@ -1101,7 +1492,7 @@ export class CombatSession {
         comboTotal: 1,
         message: canExec
           ? `EXÉCUTION ! ${attacker.brute.name} achève ${defender.brute.name} (-${dmg} PV) !`
-          : `${attacker.brute.name} déchaîne sa FURIE ! (-${dmg} PV)${postureBroken ? ' · POSTURE BRISÉE !' : ''}`,
+          : `${attacker.brute.name} déchaîne sa FURIE ! (-${dmg} PV)${heldByGuard ? (defender.aegisActive ? ' · L’Égide en retient l’essentiel' : ' · La Garde en retient la moitié') : ''}${postureBroken ? ' · POSTURE BRISÉE !' : ''}`,
       })
     );
 
@@ -1136,7 +1527,12 @@ export class CombatSession {
       }
     }
 
-    this.left.hp = Math.min(this.left.maxHp, this.left.hp + refunded);
+    // Ce que la barrière avait encaissé lui revient ; seuls les PV perdus reviennent aux PV.
+    const absorbed = ev.absorbed ?? 0;
+    const hpBack = Math.min(refunded, prevDmg - absorbed);
+    this.left.hp = Math.min(this.left.maxHp, this.left.hp + hpBack);
+    this.left.manaShieldHp += refunded - hpBack;
+    ev.absorbed = absorbed - (refunded - hpBack) || undefined;
     this.opponentDamageDealt = Math.max(0, this.opponentDamageDealt - refunded);
 
     const colosseumBonus = this.arenaId === 'colosseum' ? 1.2 : 1;
@@ -1148,7 +1544,8 @@ export class CombatSession {
     this.left.comboStreak += 1;
     this.playerPerfectParries += 1;
 
-    const postureBroken = this.applyPostureDamage(this.right, 42, 'left');
+    const postureBroken = this.applyPostureDamage(this.right, 28 * this.postureMult(this.left), 'left');
+    this.left.afterBlock = true;
 
     ev.damage = reducedDmg;
     ev.isBlocked = true;
@@ -1158,10 +1555,11 @@ export class CombatSession {
     ev.leftRageAfter = Math.round(this.left.rage);
     ev.leftPostureAfter = Math.round(this.left.posture);
     ev.rightPostureAfter = Math.round(this.right.posture);
+    ev.leftStatusAfter = this.snapshotStatus(this.left);
     ev.comboStreakAfter = this.left.comboStreak;
     ev.message = postureBroken
       ? `PARADE PARFAITE ! Posture de ${this.right.brute.name} BRISÉE !`
-      : `PARADE PARFAITE ! ${this.left.brute.name} dévie l’assaut (+30% Furie) !`;
+      : `PARADE PARFAITE ! ${this.left.brute.name} dévie l’assaut (+30 Furie) !`;
 
     // Instant Riposte Counter!
     const followUp: CombatEvent[] = [];
@@ -1183,6 +1581,7 @@ export class CombatSession {
   public advanceOrStep(manualMode: boolean): CombatEvent[] {
     if (this.finished) return [];
     if (manualMode && this.awaitingPlayerInput) return [];
+    if (!manualMode && !this.leftIntent) this.leftIntent = this.plan('left');
 
     // Safety cap
     if (this.turn > 85) {
@@ -1208,8 +1607,10 @@ export class CombatSession {
     attacker.aegisActive = attacker.aegisTurns > 0;
     attacker.evadeBoost = false;
     if (actorSide === 'left') this.itemUsedThisTurn = false;
-    const postureRegen = attacker.stance === 'defensive' ? 14 : 8;
-    attacker.posture = Math.min(attacker.maxPosture, attacker.posture + postureRegen);
+    // La posture choisie par le joueur entre deux tours prend maintenant.
+    const chosen = this.conduct[actorSide];
+    if (chosen !== 'ia') attacker.stance = chosen;
+    attacker.posture = Math.min(attacker.maxPosture, attacker.posture + STANCES[attacker.stance].postureRegen);
     if (attacker.heavyCooldown > 0) attacker.heavyCooldown--;
     if (attacker.feintCooldown > 0) attacker.feintCooldown--;
     if (attacker.frostTurns > 0) attacker.frostTurns--;
@@ -1231,6 +1632,30 @@ export class CombatSession {
 
     const preEvents = this.applyDotTicks(attacker, defender);
     if (this.finished) return preEvents;
+
+    // Récupération : des PV rendus au début de chacun de ses tours.
+    const recovery = this.prop(attacker, 'recuperation');
+    if (recovery > 0 && attacker.hp > 0 && attacker.hp < attacker.maxHp) {
+      const heal = this.mend(attacker, Math.max(1, attacker.maxHp * recovery * (1 + attacker.attr.healing)));
+      preEvents.push(
+        this.pushEvent({
+          actor: attacker.side,
+          target: attacker.side,
+          type: 'dot_tick',
+          damage: 0,
+          heal,
+          weaponId: attacker.activeWeapon,
+          isCrit: false,
+          isDodged: false,
+          isBlocked: false,
+          isCounter: false,
+          isDisarm: false,
+          comboIndex: 1,
+          comboTotal: 1,
+          message: `${attacker.brute.name} récupère (+${heal} PV).`,
+        })
+      );
+    }
 
     // PHASE 2 DU CHAMPION PvE : se déclenche dès qu'un boss passe sous 50 % PV !
     if (
@@ -1269,8 +1694,7 @@ export class CombatSession {
             statusApplied = 'poison';
             break;
           case 'sacred_aegis':
-            heal = Math.round(attacker.maxHp * 0.12);
-            attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
+            heal = this.mend(attacker, attacker.maxHp * 0.12);
             attacker.aegisActive = true;
             attacker.aegisTurns = Math.max(attacker.aegisTurns, 2);
             attacker.posture = Math.min(attacker.maxPosture, attacker.posture + 35);
@@ -1289,16 +1713,14 @@ export class CombatSession {
             statusApplied = 'frost';
             break;
           case 'dragon_breath':
-            heal = Math.round(attacker.maxHp * 0.1);
-            attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
+            heal = this.mend(attacker, attacker.maxHp * 0.1);
             this.grantRage(attacker, 40);
             attacker.empowered = true;
             defender.burnTurns = Math.max(defender.burnTurns, 2);
             statusApplied = 'burn';
             break;
           case 'time_stop':
-            heal = Math.round(attacker.maxHp * 0.14);
-            attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
+            heal = this.mend(attacker, attacker.maxHp * 0.14);
             this.grantRage(attacker, 50);
             attacker.aegisActive = true;
             attacker.aegisTurns = Math.max(attacker.aegisTurns, 2);
@@ -1324,7 +1746,7 @@ export class CombatSession {
             isDisarm: false,
             comboIndex: 1,
             comboTotal: 1,
-            message: `⚡ PHASE 2 — ${attacker.brute.name} déchaîne ${profile.phase2Name} ! (${profile.phase2Desc})`,
+            message: `Phase 2 : ${attacker.brute.name} déchaîne ${profile.phase2Name} ! (${profile.phase2Desc})`,
           })
         );
       }
@@ -1338,8 +1760,7 @@ export class CombatSession {
       attacker.hp < attacker.maxHp * 0.3
     ) {
       attacker.secondWindUsed = true;
-      const heal = Math.round(attacker.maxHp * 0.18);
-      attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
+      const heal = this.mend(attacker, attacker.maxHp * 0.18 * (1 + attacker.attr.healing));
       attacker.posture = Math.min(attacker.maxPosture, attacker.posture + 30);
       preEvents.push(
         this.pushEvent({
@@ -1364,19 +1785,44 @@ export class CombatSession {
       );
     }
 
+    // Regain : le même secours, apporté par l'équipement.
+    const regain = attacker.regainUsed ? 0 : this.prop(attacker, 'regain');
+    if (regain > 0 && attacker.hp > 0 && attacker.hp < attacker.maxHp * PROPERTY_RULES.secondWindBelow) {
+      attacker.regainUsed = true;
+      const heal = this.mend(attacker, attacker.maxHp * regain * (1 + attacker.attr.healing));
+      preEvents.push(
+        this.pushEvent({
+          actor: actorSide,
+          target: actorSide,
+          type: 'buff',
+          fxLabel: 'Regain',
+          fxColor: '#4CB782',
+          weaponId: attacker.activeWeapon,
+          damage: 0,
+          heal,
+          isCrit: false,
+          isDodged: false,
+          isBlocked: false,
+          isCounter: false,
+          isDisarm: false,
+          comboIndex: 1,
+          comboTotal: 1,
+          message: `${attacker.brute.name} retrouve des forces (+${heal} PV) !`,
+        })
+      );
+    }
+
     // Skip if stunned or netted (grant 1 full turn of hard-CC immunity after recovering)
     if (attacker.stunnedTurns > 0) {
       attacker.stunnedTurns--;
       attacker.stunImmunityTurns = Math.max(attacker.stunImmunityTurns, 2);
-      if (actorSide === 'right') this.rightIntent = this.rollRightIntent();
-      else this.leftIntent = this.rollIntent('left');
+      this.planNext(actorSide, manualMode);
       return preEvents.length > 0 ? preEvents : this.advanceOrStep(manualMode);
     }
     if (attacker.nettedTurns > 0) {
       attacker.nettedTurns--;
       attacker.stunImmunityTurns = Math.max(attacker.stunImmunityTurns, 2);
-      if (actorSide === 'right') this.rightIntent = this.rollRightIntent();
-      else this.leftIntent = this.rollIntent('left');
+      this.planNext(actorSide, manualMode);
       return preEvents.length > 0 ? preEvents : this.advanceOrStep(manualMode);
     }
 
@@ -1388,10 +1834,15 @@ export class CombatSession {
     this.turn++;
     const turnEvents = this.executeAutoTurn(attacker, defender);
     if (!this.finished) {
-      if (actorSide === 'right') this.rightIntent = this.rollRightIntent();
-      else this.leftIntent = this.rollIntent('left');
+      this.planNext(actorSide, manualMode);
     }
     return [...preEvents, ...turnEvents];
+  }
+
+  /** Fin de tour : le camp qui vient de jouer prépare le suivant. En manuel, c'est le joueur qui décidera du sien. */
+  private planNext(side: Side, manualMode: boolean): void {
+    if (side === 'right') this.rightIntent = this.plan('right');
+    else this.leftIntent = manualMode ? null : this.plan('left');
   }
 
   public stepTurn(): CombatEvent[] {
@@ -1406,17 +1857,16 @@ export class CombatSession {
     let message = '';
 
     if (relic.kind === 'vitality') {
-      heal = Math.round(picker.maxHp * 0.22);
-      picker.hp = Math.min(picker.maxHp, picker.hp + heal);
+      heal = this.mend(picker, picker.maxHp * 0.22);
       picker.posture = Math.min(picker.maxPosture, picker.posture + 25);
-      message = `${picker.brute.name} saisit la Fiole de Vitalité (+${heal} PV & +25 Posture) !`;
+      message = `${picker.brute.name} saisit la Fiole de Vitalité (+${heal} PV, +25 Posture) !`;
     } else if (relic.kind === 'rage') {
       this.grantRage(picker, 45);
-      message = `${picker.brute.name} absorbe l’Orbe de Furie (+45% Furie) !`;
+      message = `${picker.brute.name} absorbe l’Orbe de Furie (+45 Furie) !`;
     } else {
       picker.empowered = true;
       this.addRage(picker, 15);
-      message = `${picker.brute.name} affûte sa lame (+35% dégâts au prochain coup) !`;
+      message = `${picker.brute.name} affûte sa lame (+35 % de dégâts au prochain coup) !`;
     }
 
     return [
@@ -1443,6 +1893,7 @@ export class CombatSession {
   public executeManualAction(action: Pick<ManualAction, 'kind' | 'skillId' | 'weaponId'>): CombatEvent[] {
     if (this.finished || !this.awaitingPlayerInput) return [];
     this.awaitingPlayerInput = false;
+    this.leftIntent = null;
     this.turn++;
 
     const attacker = this.left;
@@ -1487,7 +1938,7 @@ export class CombatSession {
           message:
             attacker.combatClass.id === 'gladiateur'
               ? `${attacker.brute.name} lève son Bastion (+1 Bastion, +25 Posture) !`
-              : `${attacker.brute.name} lève sa Garde (+25 Posture, +28% Furie) !`,
+              : `${attacker.brute.name} lève sa Garde (+25 Posture, +28 Furie) !`,
         }),
       ];
     }
@@ -1495,6 +1946,7 @@ export class CombatSession {
     if (action.kind === 'feint') {
       attacker.feintCooldown = 2;
       attacker.evadeBoost = true;
+      attacker.initiative += FEINT_INITIATIVE;
       this.grantRage(attacker, 16);
       defender.exposed = true;
       if (attacker.combatClass.id === 'assassin') {
@@ -1563,62 +2015,74 @@ export class CombatSession {
     return this.executeAttackSequence(attacker, defender, false);
   }
 
+  /** Vitesse à laquelle la jauge de tour se remplit : la Rapidité, puis l'arme en main. */
+  private speedOf(f: FighterCombatState): number {
+    return f.attr.pace + (f.activeWeapon ? WEAPONS[f.activeWeapon].speedBonus : 2) * 0.75;
+  }
+
   private pickNextActor(): { actorSide: Side; actorIsPet: boolean } {
     for (let guard = 0; guard < 30; guard++) {
-      const lWeaponSpd = this.left.activeWeapon ? WEAPONS[this.left.activeWeapon].speedBonus : 2;
-      const rWeaponSpd = this.right.activeWeapon ? WEAPONS[this.right.activeWeapon].speedBonus : 2;
       const lFrostMult = this.left.frostTurns > 0 ? 0.85 : 1;
       const rFrostMult = this.right.frostTurns > 0 ? 0.85 : 1;
 
-      const lSpeedRate = 34 + Math.pow(Math.max(1, this.left.effectiveStats.speed), 0.72) * 1.65 + lWeaponSpd * 0.75;
-      const rSpeedRate = 34 + Math.pow(Math.max(1, this.right.effectiveStats.speed), 0.72) * 1.65 + rWeaponSpd * 0.75;
+      const lSpeedRate = this.speedOf(this.left);
+      const rSpeedRate = this.speedOf(this.right);
+
+      // Un familier dont la jauge est pleine agit tout de suite. Avant, il passait après les deux
+      // combattants : plus on montait en niveau, moins il trouvait de place (88 % des combats sans un
+      // seul coup de dents au niveau 60).
+      const readyPet = this.pickReadyPet();
+      if (readyPet) return { actorSide: readyPet, actorIsPet: true };
 
       this.left.initiative += Math.max(8, lSpeedRate * lFrostMult);
       this.right.initiative += Math.max(8, rSpeedRate * rFrostMult);
+      this.chargePet(this.left, lSpeedRate + rSpeedRate);
+      this.chargePet(this.right, lSpeedRate + rSpeedRate);
 
-      if (this.left.petId && this.left.petHp > 0) {
-        const lPetSpeed = PETS[this.left.petId].speed + (getPetLevel(this.left.brute, this.left.petId) - 1);
-        this.left.petInitiative += 12 + lPetSpeed * 1.15 + this.left.brute.level * 0.2;
-      }
-      if (this.right.petId && this.right.petHp > 0) {
-        const rPetSpeed = PETS[this.right.petId].speed + (getPetLevel(this.right.brute, this.right.petId) - 1);
-        this.right.petInitiative += 12 + rPetSpeed * 1.15 + this.right.brute.level * 0.2;
-      }
-
-      const candidates: { side: Side; isPet: boolean; score: number }[] = [
-        { side: 'left', isPet: false, score: this.left.initiative },
-        { side: 'right', isPet: false, score: this.right.initiative },
-      ];
-      if (this.left.petId && this.left.petHp > 0) {
-        candidates.push({ side: 'left', isPet: true, score: this.left.petInitiative });
-      }
-      if (this.right.petId && this.right.petHp > 0) {
-        candidates.push({ side: 'right', isPet: true, score: this.right.petInitiative });
-      }
-
-      candidates.sort((a, b) => b.score - a.score);
-      if (candidates[0].score >= 100) {
-        if (candidates[0].isPet) {
-          this.getSide(candidates[0].side).petInitiative -= 100;
-        } else {
-          this.getSide(candidates[0].side).initiative -= 100;
-        }
-        return { actorSide: candidates[0].side, actorIsPet: candidates[0].isPet };
+      const actor = this.right.initiative > this.left.initiative ? this.right : this.left;
+      if (actor.initiative >= 100) {
+        actor.initiative -= 100;
+        return { actorSide: actor.side, actorIsPet: false };
       }
     }
     return { actorSide: 'left', actorIsPet: false };
   }
 
+  /** La jauge d'un familier suit le rythme du combat : il mord aussi souvent au niveau 60 qu'au niveau 10. */
+  private chargePet(owner: FighterCombatState, fightPace: number): void {
+    if (!owner.petId || owner.petHp <= 0) return;
+    const speed = getPetSpeed(owner.petId, getPetLevel(owner.brute, owner.petId));
+    owner.petInitiative += fightPace * (PET_RHYTHM.base + speed * PET_RHYTHM.perSpeed);
+  }
+
+  private pickReadyPet(): Side | null {
+    const ready = [this.left, this.right].filter((f) => f.petId && f.petHp > 0 && f.petInitiative >= 100);
+    if (ready.length === 0) return null;
+    const next = ready.length === 2 && ready[1].petInitiative > ready[0].petInitiative ? ready[1] : ready[0];
+    next.petInitiative -= 100;
+    return next.side;
+  }
+
   private applyDotTicks(victim: FighterCombatState, other: FighterCombatState): CombatEvent[] {
     const emitted: CombatEvent[] = [];
-    const dotTalentMult = (1 + other.talentBonuses.dotDamageMult) * (this.hasSkill(victim, 'cuir_tanne') ? 0.6 : 1);
+    // Les états profitent de l'Intelligence de celui qui les a posés et de la Contagion ; la Ténacité les réduit.
+    const dotTalentMult =
+      (1 + other.talentBonuses.dotDamageMult + other.attr.affliction + this.prop(other, 'contagion')) *
+      (this.hasSkill(victim, 'cuir_tanne') ? 0.6 : 1) *
+      (1 - this.prop(victim, 'tenacite')) *
+      this.lastStandMult(victim);
+    const siphon = this.prop(other, 'siphon');
+    const drink = (dmg: number): number | undefined => {
+      if (siphon <= 0 || other.hp <= 0) return undefined;
+      return this.mend(other, Math.max(1, dmg * siphon * (1 + other.attr.healing)));
+    };
     const venomMult = this.hasSkill(other, 'venin_persistant') ? 1.25 : 1;
-    // Référence commune : la moyenne des PV max des deux combattants (voir DOT_TICK_RATIO).
-    const dotRefHp = ((victim.maxHp + other.maxHp) / 2) * this.classPower(other);
+    // Les PV d'un combattant ordinaire du niveau de celui qui les a posés (voir DOT_TICK_RATIO).
+    const dotRefHp = getReferenceHp(other.brute.level) * this.classPower(other, victim);
     if (victim.burnTurns > 0 && victim.hp > 0) {
       victim.burnTurns--;
       const canyonBoost = this.arenaId === 'canyon' ? 1.15 : 1;
-      const gearSpellBoost = 1 + other.gearBonuses.spellBoost * 0.5;
+      const gearSpellBoost = 1 + this.spellBoostOf(other) * 0.5;
       const dmg = Math.max(3, Math.round(dotRefHp * DOT_TICK_RATIO.burn * canyonBoost * gearSpellBoost * dotTalentMult));
       victim.hp = Math.max(0, victim.hp - dmg);
       if (other.side === 'left') this.playerDamageDealt += dmg;
@@ -1630,6 +2094,7 @@ export class CombatSession {
           target: victim.side,
           type: 'dot_tick',
           damage: dmg,
+          heal: drink(dmg),
           statusApplied: 'burn',
           isCrit: false,
           isDodged: false,
@@ -1660,6 +2125,7 @@ export class CombatSession {
           target: victim.side,
           type: 'dot_tick',
           damage: dmg,
+          heal: drink(dmg),
           statusApplied: 'poison',
           isCrit: false,
           isDodged: false,
@@ -1690,6 +2156,7 @@ export class CombatSession {
           target: victim.side,
           type: 'dot_tick',
           damage: dmg,
+          heal: drink(dmg),
           statusApplied: 'bleed',
           isCrit: false,
           isDodged: false,
@@ -1727,19 +2194,24 @@ export class CombatSession {
     return this.rng() < 0.5;
   }
 
+  /** La meilleure arme restante pour CE combattant : dégâts de l'arme, qualité, forge et affinité avec ses caractéristiques. */
   private pickBestRemainingWeapon(attacker: FighterCombatState): WeaponId | null {
     if (attacker.remainingWeapons.length === 0) return null;
+    const levelMult = getLevelWeaponMasteryMult(attacker.brute.level);
     let bestId = attacker.remainingWeapons[0];
     let bestScore = -1;
     for (const wId of attacker.remainingWeapons) {
       const def = WEAPONS[wId];
       if (!def) continue;
       const tier = attacker.brute.weaponUpgrades?.[wId] ?? 0;
-      const score =
+      const own =
         ((def.minDmg + def.maxDmg) / 2) *
-        (def.guaranteedDouble ? 1.5 : 1) *
         (1 + tier * COMBAT_CAPS.weaponDamageBonusPerTier) *
+        levelMult *
         getWeaponQualityMult(attacker.brute, wId);
+      const score =
+        (own + scalingValue(weaponScaling(def), attacker.effectiveStats) * (def.guaranteedDouble ? 0.72 : 1)) *
+        (def.guaranteedDouble ? 1.6 : 1);
       if (score > bestScore) {
         bestScore = score;
         bestId = wId;
@@ -1812,6 +2284,7 @@ export class CombatSession {
       attacker.lastAutoAction = 'feint';
       attacker.feintCooldown = 2;
       attacker.evadeBoost = true;
+      attacker.initiative += FEINT_INITIATIVE;
       this.grantRage(attacker, 16);
       defender.exposed = true;
       if (attacker.combatClass.id === 'assassin') {
@@ -1882,19 +2355,28 @@ export class CombatSession {
     attacker.classCharges = 0;
     if (cls.id === 'archer') defender.hunterMarks = 0;
 
-    const levelScale = getLevelWeaponMasteryMult(attacker.brute.level);
     const mastery = getWeaponMasteryBonuses(attacker.brute, attacker.activeWeapon);
+    // ce que l'arme tenue apporte ; sa maîtrise compte plus bas, sur tout le coup
+    const held = this.heldWeapon(attacker, WEAPON_SHARE.special) / mastery.damageMult;
     const chargeMult = 1 + (charges - cls.specialThreshold) * 0.16;
     // Réglage par classe, et une partie de l'armure de la cible s'applique aux spéciaux
     // (ils l'ignoraient totalement et pesaient jusqu'à 37 % des dégâts d'une classe).
+    // Le spécial est toujours critique : il profite de vos dégâts critiques (référence : × 1,5).
     const specialPower =
-      (cls.specialDmgMult ?? 1) * this.classPower(attacker) * this.intPower(attacker) * this.markMult(defender);
-    const defenderDr = Math.min(
-      COMBAT_CAPS.maxDamageReduction,
-      (this.hasSkill(defender, 'peau_renforcee') ? 0.12 : 0) +
-        defender.gearBonuses.damageReduction +
-        (defender.combatClass.id === 'gladiateur' ? defender.classCharges * 0.04 : 0)
-    );
+      (cls.specialDmgMult ?? 1) *
+      this.classPower(attacker, defender) *
+      this.intPower(attacker) *
+      this.markMult(defender) *
+      this.lastStandMult(defender) *
+      this.stanceMult(attacker, defender) *
+      (defender.aegisActive ? BLOCKED_SHARE.dome : 1) *
+      (this.critProfile(attacker, { ranged: cls.id === 'archer' }).mult / 1.5) *
+      (1 + this.damageProps(attacker, defender) + this.prop(attacker, 'surcharge'));
+    const st = attacker.effectiveStats;
+    const weaponSc = this.scalingOf(attacker);
+    const healMult = 1 + attacker.attr.healing;
+    const postureMult = this.postureMult(attacker);
+    const defenderDr = this.armorOf(defender);
     const specialArmor = 1 - defenderDr * SPECIAL_ARMOR_SHARE;
     const emitted: CombatEvent[] = [];
 
@@ -1908,25 +2390,24 @@ export class CombatSession {
       }
     };
 
-    const spellMit = this.spellResistMult(defender);
+    const spellMit = this.spellResistMult(defender, attacker);
 
     if (cls.id === 'gladiateur') {
       const raw = Math.round(
-        (20 * levelScale + attacker.effectiveStats.strength * 1.02) *
+        (20 * held + techniqueValue({ strength: 1.02 }, weaponSc, st)) *
           chargeMult *
           mastery.damageMult *
           cls.meleeDmgMult *
           specialPower *
           specialArmor
       );
-      const dmg = this.applyDamageToFighter(defender, Math.max(7, raw));
-      const heal = Math.round(attacker.maxHp * 0.1);
-      attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
+      const dmg = this.applyDamageToFighter(defender, this.temper(defender, Math.max(7, raw)));
+      const heal = this.mend(attacker, attacker.maxHp * 0.1 * healMult);
       const stunned = this.rng() < 0.55 && this.tryControl(defender);
       if (stunned) defender.stunnedTurns = Math.max(defender.stunnedTurns, 1);
       attacker.guardActive = true;
       attacker.posture = Math.min(attacker.maxPosture, attacker.posture + 28);
-      const postureBroken = this.applyPostureDamage(defender, 38, attacker.side);
+      const postureBroken = this.applyPostureDamage(defender, 38 * postureMult, attacker.side);
       recordDmg(dmg, true);
       emitted.push(
         this.pushEvent({
@@ -1953,7 +2434,7 @@ export class CombatSession {
       const wasGuarding = defender.guardActive;
       defender.guardActive = false;
       const raw = Math.round(
-        (22 * levelScale + attacker.effectiveStats.strength * 1.12) *
+        (22 * held + techniqueValue({ strength: 1.12 }, weaponSc, st)) *
           chargeMult *
           mastery.damageMult *
           cls.meleeDmgMult *
@@ -1961,10 +2442,9 @@ export class CombatSession {
           specialPower *
           specialArmor
       );
-      const dmg = this.applyDamageToFighter(defender, Math.max(8, raw));
-      const heal = Math.round(attacker.maxHp * 0.18);
-      attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
-      const postureBroken = this.applyPostureDamage(defender, 44, attacker.side);
+      const dmg = this.applyDamageToFighter(defender, this.temper(defender, Math.max(8, raw)));
+      const heal = this.mend(attacker, (attacker.maxHp - attacker.hp) * BLOOD_HEAL_SHARE * healMult);
+      const postureBroken = this.applyPostureDamage(defender, 44 * postureMult, attacker.side);
       recordDmg(dmg, true);
       emitted.push(
         this.pushEvent({
@@ -1991,13 +2471,13 @@ export class CombatSession {
       defender.bleedTurns = Math.max(defender.bleedTurns, 2);
     } else if (cls.id === 'archer') {
       const raw = Math.round(
-        (17 * levelScale + attacker.effectiveStats.agility * 0.72 + attacker.effectiveStats.speed * 0.3) *
+        (17 * held + techniqueValue({ agility: 0.72, speed: 0.3 }, weaponSc, st)) *
           chargeMult *
           mastery.damageMult *
           specialPower *
           specialArmor
       );
-      const dmg = this.applyDamageToFighter(defender, Math.max(7, raw));
+      const dmg = this.applyDamageToFighter(defender, this.temper(defender, Math.max(7, raw)));
       attacker.evadeBoost = true;
       defender.bleedTurns = Math.max(defender.bleedTurns, 2);
       recordDmg(dmg, true);
@@ -2021,17 +2501,17 @@ export class CombatSession {
         })
       );
     } else if (cls.id === 'arcaniste') {
-      const spellMult = (1 + attacker.gearBonuses.spellBoost + mastery.spellBoost) * cls.spellDmgMult;
+      const spellMult = (1 + this.spellBoostOf(attacker)) * cls.spellDmgMult;
       const raw = Math.round(
-        (15 * levelScale + attacker.effectiveStats.intelligence * 0.6) *
+        (15 * held + techniqueValue({ intelligence: 0.6 }, weaponSc, st)) *
           spellMult *
           SPELL_SCHOOL_SCALE.arcane *
           chargeMult *
           spellMit *
           specialPower
       );
-      const dmg = this.applyDamageToFighter(defender, Math.max(6, raw));
-      const barrier = Math.round(attacker.maxHp * 0.12);
+      const dmg = this.applyDamageToFighter(defender, this.temper(defender, Math.max(6, raw)));
+      const barrier = Math.round(attacker.maxHp * 0.12 * healMult);
       attacker.manaShieldHp = Math.min(Math.round(attacker.maxHp * 0.22), attacker.manaShieldHp + barrier);
       defender.burnTurns = Math.max(defender.burnTurns, 2);
       recordDmg(dmg, true);
@@ -2051,19 +2531,19 @@ export class CombatSession {
           isDisarm: false,
           comboIndex: 1,
           comboTotal: 1,
-          message: `SURCHARGE COSMIQUE ! Météore (-${dmg} PV) & Barrière de Mana (+${barrier}) !`,
+          message: `SURCHARGE COSMIQUE ! Météore (-${dmg} PV) et Barrière de Mana (+${barrier}) !`,
         })
       );
     } else {
       // Assassin: Shadow Step behind enemy + double critical slash + Bleed
       const raw = Math.round(
-        (20 * levelScale + attacker.effectiveStats.agility * 0.78 + attacker.effectiveStats.speed * 0.5) *
+        (20 * held + techniqueValue({ agility: 0.78, speed: 0.5 }, weaponSc, st)) *
           chargeMult *
           mastery.damageMult *
           specialPower *
           specialArmor
       );
-      const dmg = this.applyDamageToFighter(defender, Math.max(8, raw));
+      const dmg = this.applyDamageToFighter(defender, this.temper(defender, Math.max(8, raw)));
       defender.bleedTurns = Math.max(defender.bleedTurns, 3);
       attacker.evadeBoost = true;
       recordDmg(dmg, true);
@@ -2089,6 +2569,7 @@ export class CombatSession {
     }
 
     this.addRage(attacker, 18);
+    attacker.afterSpell = true;
     if (defender.hp <= 0) {
       emitted.push(this.finalizeKo(attacker.side, defender.side));
     }
@@ -2110,39 +2591,47 @@ export class CombatSession {
     const cls = attacker.combatClass;
     const st = attacker.effectiveStats;
 
-    attacker.resource = Math.max(0, attacker.resource - spec.cost);
+    // La réserve compte avant d'être payée ; une fiole, elle, ne dépend de rien.
+    const reserve = spec.cost > 0 ? reservePower(attacker.resource) : 1;
+    attacker.resource = Math.max(0, attacker.resource - this.costOf(attacker, spec.cost));
     if (spec.once) attacker.usedSkills[skillId] = true;
     if (spec.cooldown) attacker.spellCooldowns[skillId] = spec.cooldown;
 
-    const mastery = getWeaponMasteryBonuses(attacker.brute, attacker.activeWeapon);
     const wasGuarding = defender.guardActive;
     const underDome = defender.aegisActive;
     let dmg = 0;
+    /** PV vraiment retirés à la cible : on ne boit pas une barrière */
+    let drawn = 0;
     let heal = 0;
     let barrier = 0;
     let blockedByDome = false;
+    let heldByGuard = false;
     let isGuardShatter = false;
     let isPostureBreak = false;
     let isDisarm = false;
     let isResisted = false;
     let echoed = false;
+    let isCrit = false;
+    const procs: PropertyId[] = [];
     let disarmedWeapon: WeaponId | undefined;
     const tags: string[] = [];
     let status: CombatEvent['statusApplied'];
 
     if (spec.dmg) {
       const d = spec.dmg;
+      // Les dégâts propres de l'arme tenue, puis les caractéristiques, moitié selon elle, moitié selon la technique.
       const base =
-        d.base * getLevelWeaponMasteryMult(attacker.brute.level) +
-        (d.str ?? 0) * st.strength +
-        (d.agi ?? 0) * st.agility +
-        (d.spd ?? 0) * st.speed +
-        (d.ap ?? 0) * st.intelligence * INTELLIGENCE.arcanePower +
+        d.base * this.heldWeapon(attacker, WEAPON_SHARE.technique) +
+        techniqueValue(
+          { strength: d.str, agility: d.agi, speed: d.spd, intelligence: (d.ap ?? 0) * INTELLIGENCE.arcanePower },
+          this.scalingOf(attacker),
+          st
+        ) +
         (d.rand ? Math.floor(this.rng() * d.rand) : 0);
-      let boost = attacker.gearBonuses.spellBoost + mastery.spellBoost;
-      let mult = (spec.power ?? 1) * SPELL_SCHOOL_SCALE[spec.school] * SPELL_CLASS_SCALE[cls.id];
+      let boost = this.spellBoostOf(attacker, spec.school === 'arcane');
+      let mult = (spec.power ?? 1) * reserve * SPELL_SCHOOL_SCALE[spec.school] * SPELL_CLASS_SCALE[cls.id];
       if (spec.school === 'arcane') {
-        boost += (cls.id === 'arcaniste' ? attacker.classCharges * 0.04 : 0) + (this.hasSkill(attacker, 'maitrise_arcanes') ? 0.1 : 0);
+        boost += cls.id === 'arcaniste' ? attacker.classCharges * 0.04 : 0;
         mult *= cls.spellDmgMult * getSpellLevelGrowth(attacker.brute.level);
         if (this.hasSkill(attacker, 'embrasement') && defender.burnTurns > 0) mult *= 1.12;
         if (this.hasSkill(attacker, 'echo_arcanique') && this.rng() < 0.22) {
@@ -2154,22 +2643,22 @@ export class CombatSession {
       } else if (spec.school === 'ranged') {
         mult *= cls.rangedDmgMult * (1 + attacker.setBonuses.rangedDmgBonus + attacker.talentBonuses.rangedDmgMult);
       }
-      mult *= (1 + boost) * this.intPower(attacker) * this.classPower(attacker) * this.spellResistMult(defender) * this.markMult(defender);
-      // Modificateurs de posture (Équilibrée / Offensive / Défensive) appliqués aussi aux sorts & techniques
-      if (attacker.stance === 'aggressive') mult *= 1.15;
-      else if (attacker.stance === 'defensive') mult *= 0.88;
-      if (defender.stance === 'aggressive') mult *= 1.12;
-      else if (defender.stance === 'defensive') mult *= 0.84;
+      mult *= (1 + boost) * this.intPower(attacker) * this.classPower(attacker, defender) * this.spellResistMult(defender, attacker) * this.markMult(defender);
+      mult *= this.stanceMult(attacker, defender);
 
       // Garde et dôme de l'Égide : seuls les sorts perforants les ignorent.
       if (underDome && spec.guard !== 'pierce') {
-        mult *= 0.35;
+        mult *= BLOCKED_SHARE.dome;
         blockedByDome = true;
       } else if (wasGuarding) {
-        if (spec.guard === 'reduced') mult *= spec.guardFactor ?? 0.6;
-        else if (spec.guard === 'break') {
+        if (spec.guard === 'break') {
           mult *= spec.guardFactor ?? 1.25;
           isGuardShatter = true;
+        } else if (spec.guard !== 'pierce') {
+          mult *= BLOCKED_SHARE.spell;
+          heldByGuard = true;
+          defender.afterBlock = true;
+          if (defender.combatClass.id === 'gladiateur') this.addClassCharge(defender, 1);
         }
       }
 
@@ -2192,9 +2681,32 @@ export class CombatSession {
         mult *= 1.35;
         attacker.empowered = false;
       }
-      dmg = Math.max(d.min ?? 2, Math.round(base * mult));
+      let props = this.damageProps(attacker, defender);
+      const resonance = attacker.afterStrike ? this.prop(attacker, 'resonance') : 0;
+      if (resonance > 0) {
+        props += resonance;
+        procs.push('resonance');
+      }
+      attacker.afterStrike = false;
+      mult *= (1 + props) * this.lastStandMult(defender);
+      // Critique assuré pour certaines techniques, sinon les chances habituelles du combattant.
+      const crit = this.critProfile(attacker, { ranged: spec.school === 'ranged' });
+      if (spec.crit) {
+        isCrit = true;
+        mult *= crit.mult / 1.5;
+      } else {
+        mult *= SPELL_CRIT_NORM;
+        if (this.rng() < crit.chance) {
+          isCrit = true;
+          mult *= crit.mult;
+        }
+      }
+      dmg = this.temper(defender, Math.max(d.min ?? 2, Math.round(base * mult)));
+      const before = defender.hp;
       this.applyDamageToFighter(defender, dmg);
+      drawn = before - defender.hp;
     }
+    attacker.afterSpell = true;
 
     // États laissés sur la cible.
     if (spec.bleed) {
@@ -2224,7 +2736,7 @@ export class CombatSession {
       const scale = spec.postureScales
         ? 1 + cls.guardBreakBonus + attacker.setBonuses.guardBreakBonus + attacker.talentBonuses.guardBreakBonus
         : 1;
-      isPostureBreak = this.applyPostureDamage(defender, spec.posture * scale, attacker.side);
+      isPostureBreak = this.applyPostureDamage(defender, spec.posture * scale * this.postureMult(attacker), attacker.side);
     }
 
     // Contrôles : la cible peut y résister.
@@ -2278,12 +2790,13 @@ export class CombatSession {
 
     // Effets sur le lanceur.
     if (spec.selfDmg) attacker.hp = Math.max(1, attacker.hp - Math.max(1, Math.round(attacker.hp * spec.selfDmg)));
-    if (spec.healRatio) heal += Math.round(attacker.maxHp * spec.healRatio);
-    if (spec.healFromDmg && dmg > 0) heal += Math.max(1, Math.round(dmg * spec.healFromDmg));
-    if (heal > 0) attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
+    const healMult = 1 + attacker.attr.healing;
+    if (spec.healRatio) heal += attacker.maxHp * spec.healRatio * healMult;
+    if (spec.healFromDmg && drawn > 0) heal += Math.max(1, drawn * spec.healFromDmg * healMult);
+    if (heal > 0) heal = this.mend(attacker, heal);
     if (spec.barrier) {
-      const power = spec.power ?? 1;
-      barrier = Math.round(attacker.maxHp * spec.barrier * (1 + attacker.gearBonuses.spellBoost * 0.3) * power);
+      const power = (spec.power ?? 1) * healMult * reserve;
+      barrier = Math.round(attacker.maxHp * spec.barrier * (1 + this.spellBoostOf(attacker) * 0.3) * power);
       attacker.manaShieldHp = Math.min(
         Math.round(attacker.maxHp * (spec.barrierCap ?? spec.barrier) * power),
         attacker.manaShieldHp + barrier
@@ -2318,7 +2831,6 @@ export class CombatSession {
     if (spec.rage) this.addRage(attacker, spec.rage);
     if (spec.rageGrant) this.grantRage(attacker, spec.rageGrant);
 
-    const isCrit = Boolean(spec.crit) && dmg > 0;
     if (attacker.side === 'left') {
       this.playerDamageDealt += dmg;
       if (isCrit) this.playerCrits++;
@@ -2336,6 +2848,7 @@ export class CombatSession {
     message += bits.length > 0 ? ` (${bits.join(' · ')}) !` : ' !';
     if (echoed) message += ' Écho arcanique !';
     if (blockedByDome) message += ' L’Égide en retient l’essentiel.';
+    if (heldByGuard) message += ' La Garde en retient la moitié.';
     if (isGuardShatter) message += ' GARDE BRISÉE !';
     if (isPostureBreak) message += ' POSTURE BRISÉE !';
     if (isResisted) message += ` ${defender.brute.name} résiste !`;
@@ -2354,7 +2867,7 @@ export class CombatSession {
         statusApplied: status,
         isCrit,
         isDodged: false,
-        isBlocked: blockedByDome,
+        isBlocked: blockedByDome || heldByGuard,
         isGuardBreak: spec.guard === 'pierce' || spec.guard === 'break',
         isGuardShatter,
         isPostureBreak,
@@ -2368,11 +2881,200 @@ export class CombatSession {
         fxColor: spec.color,
         fxTint: spec.tint,
         fxProjectile: spec.projectile,
+        procs: procs.length > 0 ? procs : undefined,
         message,
       })
     );
     if (defender.hp <= 0) emitted.push(this.finalizeKo(attacker.side, defender.side));
     return emitted;
+  }
+
+  /** Part des dégâts d'un coup d'arme rendue en PV. */
+  private lifestealOf(f: FighterCombatState): number {
+    return share(
+      (this.hasSkill(f, 'vampirisme') ? PASSIVE_POINTS.vampirisme.lifestealRatio : 0) +
+        (this.hasSkill(f, 'soif_sang') ? PASSIVE_POINTS.soif_sang.lifestealRatio : 0) +
+        (f.combatClass.id === 'berserker' ? f.classCharges * CHARGE_POINTS.frenzyLifesteal : 0) +
+        f.gearBonuses.lifestealRatio +
+        (f.activeWeapon ? WEAPONS[f.activeWeapon].lifestealRatio ?? 0 : 0)
+    );
+  }
+
+  /** Chance d'enchaîner un deuxième coup d'arme. */
+  private comboChance(f: FighterCombatState): number {
+    const weapon = f.activeWeapon ? WEAPONS[f.activeWeapon] : null;
+    return share(
+      (weapon ? weapon.comboChance : 0.24) +
+        getWeaponMasteryBonuses(f.brute, f.activeWeapon).comboBonus +
+        f.combatClass.comboBonus +
+        (f.gearBonuses.hasShield ? -f.gearBonuses.comboPenalty : NO_SHIELD_BONUS.comboBonus) +
+        (this.hasSkill(f, 'tornade') ? PASSIVE_POINTS.tornade.comboBonus : 0) +
+        (weapon?.type === 'ranged' && this.hasSkill(f, 'tir_jumele') ? PASSIVE_POINTS.tir_jumele.comboBonus : 0) +
+        f.attr.combo
+    );
+  }
+
+  /** Chance d'esquiver un coup d'arme : l'esquive du défenseur, puis la précision de l'attaquant. */
+  private dodgeChance(defender: FighterCombatState, attacker: FighterCombatState, isHeavy: boolean): number {
+    return Math.max(
+      0.03,
+      share(
+        BASE_CHANCE.dodge +
+          defender.gearBonuses.dodgeBonus +
+          defender.combatClass.dodgeBonus +
+          (defender.combatClass.id === 'assassin' ? defender.classCharges * CHARGE_POINTS.shadowDodge : 0) +
+          getWeaponMasteryBonuses(defender.brute, defender.activeWeapon).dodgeBonus +
+          (this.hasSkill(defender, 'felin') ? PASSIVE_POINTS.felin.dodgeBonus : 0) +
+          (this.hasSkill(defender, 'ombre_fuyante') ? PASSIVE_POINTS.ombre_fuyante.dodgeBonus : 0) +
+          defender.attr.dodge -
+          attacker.combatClass.accuracyBonus -
+          (isHeavy ? 0.04 : 0)
+      ) *
+        (1 - attacker.attr.precision)
+    );
+  }
+
+  /** Chance de parer un coup d'arme sans avoir levé sa garde. */
+  private passiveBlock(defender: FighterCombatState): number {
+    return share(
+      0.06 +
+        (this.hasSkill(defender, 'mur_acier') ? PASSIVE_POINTS.mur_acier.blockBonus : 0) +
+        defender.gearBonuses.blockBonus +
+        defender.combatClass.blockBonus +
+        getWeaponMasteryBonuses(defender.brute, defender.activeWeapon).blockBonus +
+        (defender.activeWeapon ? WEAPONS[defender.activeWeapon].blockBonus : 0)
+    );
+  }
+
+  /**
+   * Ce que donne en moyenne un coup d'arme sur cet adversaire, esquive, parade, critiques et enchaînements compris.
+   * Sert au combattant qui décide seul : ce qui multiplie aussi bien les coups que les sorts n'y figure pas.
+   */
+  /** Ce que l'arme tenue vaut par elle-même : ses dégâts, sa forge, sa qualité, sa maîtrise. */
+  private weaponOwn(f: FighterCombatState): number {
+    const id = f.activeWeapon;
+    const weapon = id ? WEAPONS[id] : null;
+    const level = getLevelWeaponMasteryMult(f.brute.level);
+    if (!id || !weapon) return 9 * level;
+    return (
+      ((weapon.minDmg + weapon.maxDmg) / 2) *
+      (1 + (f.brute.weaponUpgrades?.[id] ?? 0) * COMBAT_CAPS.weaponDamageBonusPerTier) *
+      level *
+      getWeaponMasteryBonuses(f.brute, id).damageMult *
+      getWeaponQualityMult(f.brute, id) *
+      (1 + f.sealBonuses.weaponDamagePct)
+    );
+  }
+
+  /** La même, pour une technique ou un spécial : deux lames comptent pour deux, et `share` points de base la prennent une fois. */
+  private heldWeapon(f: FighterCombatState, share: number): number {
+    return (this.weaponOwn(f) * (f.activeWeapon && WEAPONS[f.activeWeapon]?.guaranteedDouble ? 1.6 : 1)) / share;
+  }
+
+  private expectedStrike(attacker: FighterCombatState, defender: FighterCombatState, isHeavy: boolean): number {
+    const cls = attacker.combatClass;
+    const weapon = attacker.activeWeapon ? WEAPONS[attacker.activeWeapon] : null;
+    const own = this.weaponOwn(attacker);
+    const stats =
+      (scalingValue(weaponScaling(weapon), attacker.effectiveStats) + attacker.maxHp * this.prop(attacker, 'poids')) *
+      (weapon?.guaranteedDouble ? 0.72 : 1);
+    const kind =
+      weapon?.type === 'arcane'
+        ? (1 + this.spellBoostOf(attacker, true) * 0.5) * cls.arcaneDmgMult * (weapon.melee ? ARCANE_MELEE_MULT : ARCANE_SHOT_MULT)
+        : weapon?.type === 'ranged'
+        ? cls.rangedDmgMult * (1 + attacker.setBonuses.rangedDmgBonus + attacker.talentBonuses.rangedDmgMult)
+        : cls.meleeDmgMult * (1 + attacker.talentBonuses.meleeDmgMult);
+    const chargeStep = cls.id === 'berserker' ? 0.05 : cls.id === 'archer' && weapon?.type !== 'ranged' ? 0 : 0.04;
+    const charges = cls.id === 'archer' ? defender.hunterMarks : cls.id === 'assassin' ? 0 : attacker.classCharges;
+    const passives =
+      (weapon && this.hasSkill(attacker, 'maitre_armes') ? 1.22 : 1) *
+      (weapon && this.hasSkill(attacker, 'force_herculeenne') ? 1.12 : 1) *
+      (this.hasSkill(attacker, 'rage_berserk') ? 1 + Math.max(0, 1 - attacker.hp / Math.max(1, attacker.maxHp)) * 0.35 : 1) *
+      (attacker.comboStreak >= 5 ? 1.25 : attacker.comboStreak >= 3 ? 1.15 : 1) *
+      (attacker.frostTurns > 0 ? 0.8 : 1);
+    const props =
+      this.prop(attacker, 'elan') * attacker.momentum +
+      (isHeavy ? this.prop(attacker, 'cogneur') : 0) +
+      (attacker.afterDodge ? this.prop(attacker, 'contretemps') : 0) +
+      (attacker.afterBlock ? this.prop(attacker, 'represailles') : 0) +
+      (attacker.afterSpell ? this.prop(attacker, 'lame_sort') : 0);
+
+    const crit = this.critProfile(attacker, { heavy: isHeavy, ranged: weapon?.type === 'ranged' });
+    const critChance = defender.exposed ? 1 : crit.chance;
+    const melee = !weapon || (weapon.type !== 'ranged' && weapon.type !== 'arcane') || Boolean(weapon.melee);
+    const parried =
+      isHeavy || weapon?.guardBreak || defender.exposed
+        ? 0
+        : this.passiveBlock(defender) * (melee ? 1 - attacker.attr.precision * 0.6 : defender.gearBonuses.hasShield ? 0.6 : 0);
+    const kept = defender.gearBonuses.hasShield ? BLOCKED_SHARE.shield : BLOCKED_SHARE.weapon;
+    const landed = (1 - parried) * (1 + critChance * (crit.mult - 1)) + parried * kept * (1 - defender.attr.guard);
+    const combo = isHeavy ? 0 : this.comboChance(attacker);
+    const blows = isHeavy
+      ? this.arenaId === 'canyon'
+        ? 1.56
+        : 1.38
+      : weapon?.guaranteedDouble
+      ? 1.68 + combo * 0.41
+      : 1 + combo * 0.78 + combo * combo * 0.33;
+    const dodged = defender.nettedTurns > 0 ? 0 : this.dodgeChance(defender, attacker, isHeavy);
+    return (
+      (own + stats) *
+      kind *
+      (1 + charges * chargeStep) *
+      passives *
+      (1 + props) *
+      (1 + attacker.attr.impact) *
+      landed *
+      blows *
+      (1 - dodged) *
+      (1 - this.armorOf(defender))
+    );
+  }
+
+  /** Ce que donne en moyenne une technique offensive sur cet adversaire, réserve comprise, sans les états qu'elle laisse. Même échelle qu'expectedStrike. */
+  private expectedSpell(attacker: FighterCombatState, defender: FighterCombatState, spec: SpellSpec): number {
+    const cls = attacker.combatClass;
+    const d = spec.dmg;
+    if (!d) return 0;
+    const base =
+      d.base * this.heldWeapon(attacker, WEAPON_SHARE.technique) +
+      techniqueValue(
+        { strength: d.str, agility: d.agi, speed: d.spd, intelligence: (d.ap ?? 0) * INTELLIGENCE.arcanePower },
+        this.scalingOf(attacker),
+        attacker.effectiveStats
+      ) +
+      (d.rand ?? 0) / 2;
+    const next = Math.min(RESOURCE.max, attacker.resource + attacker.resourceRegen);
+    const school =
+      spec.school === 'arcane'
+        ? cls.spellDmgMult * getSpellLevelGrowth(attacker.brute.level) * (this.hasSkill(attacker, 'echo_arcanique') ? 1.09 : 1)
+        : spec.school === 'melee'
+        ? cls.meleeDmgMult * (1 + attacker.talentBonuses.meleeDmgMult)
+        : spec.school === 'ranged'
+        ? cls.rangedDmgMult * (1 + attacker.setBonuses.rangedDmgBonus + attacker.talentBonuses.rangedDmgMult)
+        : 1;
+    const crit = this.critProfile(attacker, { ranged: spec.school === 'ranged' });
+    const critical = spec.crit ? crit.mult / 1.5 : SPELL_CRIT_NORM * (1 + crit.chance * (crit.mult - 1));
+    const boost = this.spellBoostOf(attacker, spec.school === 'arcane') + (cls.id === 'arcaniste' && spec.school === 'arcane' ? attacker.classCharges * 0.04 : 0);
+    let when = 1;
+    if (spec.executeBonus) when *= 1 + spec.executeBonus * (1 - defender.hp / Math.max(1, defender.maxHp));
+    if (spec.vsControlled && (defender.stunnedTurns > 0 || defender.nettedTurns > 0 || defender.frostTurns > 0 || defender.vulnerable)) when *= 1 + spec.vsControlled;
+    if (spec.vsAfflicted && (defender.bleedTurns > 0 || defender.burnTurns > 0 || defender.poisonTurns > 0)) when *= 1 + spec.vsAfflicted;
+    if (spec.perCharge) when *= 1 + spec.perCharge * attacker.classCharges;
+    if (attacker.afterStrike) when *= 1 + this.prop(attacker, 'resonance');
+    return (
+      base *
+      (spec.power ?? 1) *
+      reservePower(next) *
+      SPELL_SCHOOL_SCALE[spec.school] *
+      SPELL_CLASS_SCALE[cls.id] *
+      school *
+      (1 + boost) *
+      this.intPower(attacker) *
+      this.spellResistMult(defender, attacker) *
+      critical *
+      when
+    );
   }
 
   private executeAttackSequence(
@@ -2381,34 +3083,26 @@ export class CombatSession {
     isHeavy: boolean
   ): CombatEvent[] {
     const emitted: CombatEvent[] = [];
-    const targetIsPet = Boolean(defender.petId && defender.petHp > 0 && !isHeavy && this.rng() < 0.25);
+    const targetIsPet = Boolean(
+      defender.petId &&
+        defender.petHp > 0 &&
+        !isHeavy &&
+        this.rng() < getPetTraitValues(defender.petId, getPetLevel(defender.brute, defender.petId)).guard
+    );
 
     const weaponDef = attacker.activeWeapon ? WEAPONS[attacker.activeWeapon] : null;
     const atkMastery = getWeaponMasteryBonuses(attacker.brute, attacker.activeWeapon);
-    const speedDiffBonus =
-      Math.tanh(relativeGap(attacker.effectiveStats.speed, defender.effectiveStats.speed) * 2.6) * 0.14;
-    const shieldComboMod = attacker.gearBonuses.hasShield
-      ? -attacker.gearBonuses.comboPenalty
-      : NO_SHIELD_BONUS.comboBonus;
-    const baseComboChance = Math.max(
-      0.04,
-      (weaponDef ? weaponDef.comboChance : 0.24) +
-        atkMastery.comboBonus +
-        attacker.combatClass.comboBonus +
-        shieldComboMod +
-        (this.hasSkill(attacker, 'tornade') ? 0.25 : 0) +
-        (weaponDef?.type === 'ranged' && this.hasSkill(attacker, 'tir_jumele') ? 0.18 : 0) +
-        Math.max(0, speedDiffBonus)
-    );
+    const baseComboChance = this.comboChance(attacker);
 
     let hits = 1;
     if (!isHeavy) {
       if (weaponDef?.guaranteedDouble) {
         hits = 2;
-        if (this.rng() < Math.min(0.42, 0.24 + atkMastery.comboBonus + attacker.combatClass.comboBonus)) hits = 3;
-      } else if (this.rng() < Math.min(0.68, baseComboChance)) {
+        // deux coups d'office ; le combo décide du troisième
+        if (this.rng() < baseComboChance * 0.75) hits = 3;
+      } else if (this.rng() < baseComboChance) {
         hits = 2;
-        if (this.rng() < Math.min(0.38, baseComboChance * 0.5)) hits = 3;
+        if (this.rng() < baseComboChance * 0.5) hits = 3;
       }
     }
 
@@ -2430,26 +3124,23 @@ export class CombatSession {
       if (strikeEv.isDodged) break;
     }
 
-    // Counter-attack check (guaranteed if defender had active Guard stance! +15% in Dojo arena!)
+    // Counter-attack check (guaranteed if defender had active Guard stance! easier in the Dojo arena!)
     if (!this.finished && !targetIsPet && defender.nettedTurns === 0 && defender.stunnedTurns === 0) {
       const defWeapon = defender.activeWeapon ? WEAPONS[defender.activeWeapon] : null;
       const defMastery = getWeaponMasteryBonuses(defender.brute, defender.activeWeapon);
-      const dojoBonus = this.arenaId === 'dojo' ? 0.15 : 0;
-      const agiCounterDiff =
-        Math.tanh(relativeGap(defender.effectiveStats.agility, attacker.effectiveStats.agility) * 2.6) * 0.12;
+      const dojoBonus = this.arenaId === 'dojo' ? DOJO_COUNTER : 0;
       const rawCounter = defender.aegisActive
         ? 1
         : defender.guardActive
         ? 0.92
-        : Math.min(
-            COMBAT_CAPS.maxCounterChance,
-            0.1 +
+        : share(
+            BASE_CHANCE.counter +
               dojoBonus +
               defender.gearBonuses.counterBonus +
               defMastery.counterBonus +
               (defWeapon ? defWeapon.counterBonus : 0.05) +
-              (this.hasSkill(defender, 'sixieme_sens') ? 0.18 : 0) +
-              Math.max(0, agiCounterDiff)
+              (this.hasSkill(defender, 'sixieme_sens') ? PASSIVE_POINTS.sixieme_sens.counterBonus : 0) +
+              defender.attr.counter
           );
 
       if (this.rng() < rawCounter) {
@@ -2481,14 +3172,23 @@ export class CombatSession {
       Math.max(0.04, 0.1 + Math.tanh(relativeGap(defender.effectiveStats.agility, petStats.agility) * 2.6) * 0.16)
     );
     const isDodged = this.rng() < dodgeChance;
+    const trait = getPetTraitValues(petId, petLevel);
     let dmg = 0;
     let isCrit = false;
     let doubleBite = false;
+    let postureBroken = false;
+    let bled = false;
 
     if (!isDodged) {
       const rollHit = () => {
         const baseDmg = petStats.minDmg + Math.floor(this.rng() * (petStats.maxDmg - petStats.minDmg + 1));
-        let h = Math.round(baseDmg * (this.hasSkill(attacker, 'maitre_betes') ? 1.3 : 1) * this.markMult(defender));
+        let h = Math.round(
+          baseDmg *
+            (this.hasSkill(attacker, 'maitre_betes') ? 1.3 : 1) *
+            (1 + this.prop(attacker, 'dompteur')) *
+            this.markMult(defender) *
+            (this.lastStandMult(defender) / this.toughness(defender))
+        );
         if (this.rng() < 0.16 + petStats.critBonus) {
           isCrit = true;
           h = Math.round(h * 1.45);
@@ -2505,6 +3205,11 @@ export class CombatSession {
         dmg += Math.max(2, Math.round(rollHit() * 0.65));
       }
       this.applyDamageToFighter(defender, dmg);
+      if (trait.posture > 0) postureBroken = this.applyPostureDamage(defender, trait.posture, attacker.side);
+      if (trait.bleed > 0 && isCrit && defender.hp > 0) {
+        defender.bleedTurns = Math.max(defender.bleedTurns, trait.bleed);
+        bled = true;
+      }
       this.addRage(defender, 10);
       this.addRage(attacker, 8);
       if (attacker.side === 'left') {
@@ -2513,11 +3218,12 @@ export class CombatSession {
       } else {
         this.opponentDamageDealt += dmg;
       }
-    } else if (defender.side === 'left') {
-      this.playerDodges++;
+    } else {
+      defender.afterDodge = true;
+      if (defender.side === 'left') this.playerDodges++;
     }
 
-    const petLabel = petStats.isAlpha ? `${pet.name} Alpha` : petLevel > 1 ? `${pet.name} Niv.${petLevel}` : pet.name;
+    const petLabel = petStats.isAlpha ? `${pet.name} Alpha` : petLevel > 1 ? `${pet.name} niveau ${petLevel}` : pet.name;
     const ev = this.pushEvent({
       actor: attacker.side,
       actorIsPet: true,
@@ -2533,9 +3239,11 @@ export class CombatSession {
       isDisarm: false,
       comboIndex: 1,
       comboTotal: doubleBite ? 2 : 1,
+      isPostureBreak: postureBroken || undefined,
+      statusApplied: bled ? 'bleed' : undefined,
       message: isDodged
         ? `${defender.brute.name} esquive le bond de ${petLabel} !`
-        : `${petLabel} ${doubleBite ? 'enchaîne 2 morsures sur' : 'mord'} ${defender.brute.name} (-${dmg} PV)${isCrit ? ' CRITIQUE !' : ''}`,
+        : `${petLabel} ${doubleBite ? 'enchaîne 2 morsures sur' : 'mord'} ${defender.brute.name} (-${dmg} PV)${isCrit ? ' CRITIQUE !' : ''}${bled ? ' Il saigne !' : ''}${postureBroken ? ' Posture BRISÉE !' : ''}`,
     });
 
     const emitted = [ev];
@@ -2557,42 +3265,16 @@ export class CombatSession {
     const atkMastery = getWeaponMasteryBonuses(attacker.brute, attacker.activeWeapon);
     const defMastery = getWeaponMasteryBonuses(defender.brute, defender.activeWeapon);
 
+    // Une arme arcanique de contact (lame runique…) frappe comme une épée : ni projectile, ni retrait.
+    const isArcaneMelee = weaponDef?.type === 'arcane' && Boolean(weaponDef.melee);
     const isArcaneOrb =
-      (weaponDef?.type === 'arcane' || weaponDef?.id === 'canon_mitraille') && !isCounter;
-    const bowKey = weaponDef ? weaponDef.visualKey ?? weaponDef.id : '';
-    const isArrow =
-      weaponDef?.type === 'ranged' &&
-      !isArcaneOrb &&
-      (bowKey === 'arc_court' || bowKey === 'arc_chasse' || bowKey === 'arc_composite' || bowKey === 'arc_cristal' || bowKey === 'arbalete') &&
-      !isCounter;
+      ((weaponDef?.type === 'arcane' && !isArcaneMelee) || weaponDef?.id === 'canon_mitraille') && !isCounter;
+    const isArrow = shootsArrows(weaponDef) && !isArcaneOrb && !isCounter;
     const isThrow = Boolean(weaponDef?.throwable && !isArcaneOrb && !isArrow && !isCounter);
     const isRangedShot = isThrow || isArrow || isArcaneOrb;
     const guardBreak = isHeavy || Boolean(weaponDef?.guardBreak);
 
-    const targetAgi =
-      targetIsPet && defender.petId ? PETS[defender.petId].agility : defender.effectiveStats.agility;
-    const attackerAcc = Math.max(
-      attacker.effectiveStats.agility,
-      attacker.effectiveStats.speed * 0.7 + attacker.effectiveStats.strength * 0.38
-    );
-    const agiDodgeDelta = Math.tanh(relativeGap(targetAgi, attackerAcc) * 2.6) * 0.17;
-    const assassinShadowDodge = defender.combatClass.id === 'assassin' ? defender.classCharges * 0.025 : 0;
-    const baseDodge = Math.min(
-      COMBAT_CAPS.maxDodgeChance,
-      Math.max(
-        0.04,
-        0.07 +
-          defender.gearBonuses.dodgeBonus +
-          defender.combatClass.dodgeBonus +
-          assassinShadowDodge +
-          defMastery.dodgeBonus +
-          (this.hasSkill(defender, 'felin') ? 0.03 : 0) +
-          (this.hasSkill(defender, 'ombre_fuyante') ? 0.04 : 0) +
-          agiDodgeDelta -
-          attacker.combatClass.accuracyBonus -
-          (isHeavy ? 0.04 : 0)
-      )
-    );
+    const baseDodge = this.dodgeChance(defender, attacker, isHeavy);
     const dodgeChance = defender.evadeBoost ? Math.min(0.82, baseDodge + 0.5) : baseDodge;
     const isDodged = !targetIsPet && defender.nettedTurns === 0 && !defender.guardActive && this.rng() < dodgeChance;
     if (defender.evadeBoost && !targetIsPet) {
@@ -2600,22 +3282,14 @@ export class CombatSession {
     }
 
     // Shields & Active Guard CAN block Ranged/Arcane shots (giving Shields clear counter-play vs Archers/Mages!)
-    const stanceBlockBonus = defender.stance === 'defensive' ? 0.14 : 0;
-    const murAcierBlock = this.hasSkill(defender, 'mur_acier') ? 0.08 : 0;
-    const rawPassiveBlock = Math.min(
-      COMBAT_CAPS.maxBlockChance,
-      0.06 +
-        stanceBlockBonus +
-        murAcierBlock +
-        defender.gearBonuses.blockBonus +
-        defender.combatClass.blockBonus +
-        defMastery.blockBonus +
-        (defWeaponDef ? defWeaponDef.blockBonus : 0)
-    );
+    const rawPassiveBlock = this.passiveBlock(defender);
     let blockChance = 0;
     if (!isDodged && !targetIsPet && !guardBreak && (!defender.exposed || defender.guardActive)) {
       if (!isRangedShot) {
-        blockChance = defender.guardActive ? COMBAT_CAPS.maxGuardBlockChance : rawPassiveBlock;
+        // La précision de l'attaquant trouve l'ouverture ; une Garde levée, elle, ne se contourne pas.
+        blockChance = defender.guardActive
+          ? COMBAT_CAPS.maxGuardBlockChance
+          : rawPassiveBlock * (1 - attacker.attr.precision * 0.6);
       } else if (defender.guardActive || defender.gearBonuses.hasShield) {
         // Shield or Guard blocks projectiles at ~72% effectiveness; Archer class pierces 20% of block chance
         const baseProjectileBlock = defender.guardActive
@@ -2633,6 +3307,8 @@ export class CombatSession {
     const isBlocked = !isDodged && (aegisDome || this.rng() < blockChance);
 
     let dmg = 0;
+    /** PV vraiment retirés à la cible : on ne boit pas une barrière */
+    let drawn = 0;
     let heal = 0;
     let reflectDamage = 0;
     let isCrit = false;
@@ -2642,6 +3318,7 @@ export class CombatSession {
     let isResisted = false;
     let disarmedWeapon: WeaponId | undefined;
     let statusApplied: CombatEvent['statusApplied'];
+    const procs: PropertyId[] = [];
 
     if (!isDodged) {
       const upgradeTier = attacker.activeWeapon ? attacker.brute.weaponUpgrades?.[attacker.activeWeapon] ?? 0 : 0;
@@ -2658,44 +3335,13 @@ export class CombatSession {
           )
         : Math.round((7 + Math.floor(this.rng() * 5)) * levelWeaponMult);
 
-      // Coherent stat scaling per playstyle:
-      // - Ranged (Bows, Shurikens, Chakram, Canon) -> Agility + Speed
-      // - Arcane (bâton, orbe, sceptre) -> Intelligence, un peu de Rapidité, et les bonus de sorts
-      // - Nimble blades/whip/fan -> Agility + Strength
-      // - Heavy melee -> Strength
-      const isNimbleWeapon =
-        Boolean(weaponDef) &&
-        (weaponDef!.speedBonus >= 3 ||
-          weaponDef!.type === 'whip' ||
-          weaponDef!.type === 'exotic' ||
-          weaponDef!.visualKey === 'couteau' ||
-          weaponDef!.visualKey === 'dagues_venin' ||
-          weaponDef!.visualKey === 'lames_doubles' ||
-          weaponDef!.visualKey === 'katana');
-      let statScaling: number;
-      if (!weaponDef) {
-        statScaling = Math.round(attacker.effectiveStats.strength * 0.92);
-      } else if (weaponDef.type === 'ranged') {
-        statScaling = Math.round(
-          attacker.effectiveStats.agility * 0.52 + attacker.effectiveStats.speed * 0.22
-        );
-      } else if (weaponDef.type === 'arcane') {
-        statScaling = Math.round(
-          attacker.effectiveStats.intelligence * INTELLIGENCE.staffInt + attacker.effectiveStats.speed * INTELLIGENCE.staffSpeed
-        );
-      } else if (isNimbleWeapon) {
-        statScaling = Math.round(
-          attacker.effectiveStats.strength * 0.4 + attacker.effectiveStats.agility * 0.36
-        );
-      } else {
-        statScaling = Math.round(attacker.effectiveStats.strength * 0.82);
-      }
+      // L'affinité de l'arme dit quelles caractéristiques nourrissent le coup ; la Masse y ajoute des PV.
+      const statScaling =
+        (scalingValue(weaponScaling(weaponDef), attacker.effectiveStats) +
+          attacker.maxHp * this.prop(attacker, 'poids')) *
+        (weaponDef?.guaranteedDouble ? 0.72 : 1);
 
-      if (weaponDef?.guaranteedDouble) {
-        statScaling = Math.round(statScaling * 0.72);
-      }
-
-      let total = rawWeapon + statScaling;
+      let total = rawWeapon + Math.round(statScaling);
 
       // Class resource passive bonuses (unique feel per class!)
       if (attacker.combatClass.id === 'berserker' && attacker.classCharges > 0) {
@@ -2710,14 +3356,11 @@ export class CombatSession {
 
       // Arcane weapons also scale with Spell Power from Mage gear & Mastery
       if (weaponDef?.type === 'arcane') {
-        const arcaneBoost =
-          1 +
-          (attacker.gearBonuses.spellBoost +
-            atkMastery.spellBoost +
-            (this.hasSkill(attacker, 'maitrise_arcanes') ? 0.1 : 0)) *
-            0.5;
+        const arcaneBoost = 1 + this.spellBoostOf(attacker, true) * 0.5;
         // Le tir d'une arme arcanique reste en retrait : la force d'un mage, ce sont ses sorts.
-        total = Math.round(total * arcaneBoost * attacker.combatClass.arcaneDmgMult * ARCANE_SHOT_MULT);
+        total = Math.round(
+          total * arcaneBoost * attacker.combatClass.arcaneDmgMult * (isArcaneMelee ? ARCANE_MELEE_MULT : ARCANE_SHOT_MULT)
+        );
       } else if (weaponDef?.type === 'ranged') {
         total = Math.round(
           total *
@@ -2736,13 +3379,7 @@ export class CombatSession {
         total = Math.round(total * (1 + totalLowHpBonus));
       }
 
-      // Combat Stance attack/defense modifiers
-      if (attacker.stance === 'aggressive') total = Math.round(total * 1.2);
-      else if (attacker.stance === 'defensive') total = Math.round(total * 0.88);
-      if (!targetIsPet) {
-        if (defender.stance === 'aggressive') total = Math.round(total * 1.15);
-        else if (defender.stance === 'defensive') total = Math.round(total * 0.8);
-      }
+      total = Math.round(total * this.stanceMult(attacker, targetIsPet ? null : defender));
 
       // Frost slows & weakens outgoing hits (-20%)
       if (attacker.frostTurns > 0) {
@@ -2775,7 +3412,32 @@ export class CombatSession {
       if (isCounter) {
         total = Math.round(total * 0.95 * attacker.combatClass.counterDmgMult);
       }
-      total = Math.round(total * this.classPower(attacker));
+
+      // Propriétés uniques : leurs bonus s'additionnent entre eux avant de multiplier le coup.
+      let props = targetIsPet ? 0 : this.damageProps(attacker, defender);
+      props += this.prop(attacker, 'elan') * attacker.momentum;
+      if (comboIndex >= 2) props += this.prop(attacker, 'rafale');
+      if (isCounter) props += this.prop(attacker, 'riposte');
+      if (isHeavy) props += this.prop(attacker, 'cogneur');
+      const readied: [boolean, PropertyId][] = [
+        [attacker.afterDodge, 'contretemps'],
+        [attacker.afterBlock, 'represailles'],
+        [attacker.afterSpell, 'lame_sort'],
+      ];
+      for (const [ready, id] of readied) {
+        const v = ready ? this.prop(attacker, id) : 0;
+        if (v > 0) {
+          props += v;
+          procs.push(id);
+        }
+      }
+      attacker.afterDodge = false;
+      attacker.afterBlock = false;
+      attacker.afterSpell = false;
+      total = Math.round(total * (1 + props) * (1 + attacker.attr.impact));
+      if (!targetIsPet) total = Math.round(total * this.lastStandMult(defender));
+
+      total = Math.round(total * this.classPower(attacker, targetIsPet ? undefined : defender));
       if (!targetIsPet) total = Math.round(total * this.markMult(defender));
 
       // Vulnerable target from Posture Break takes +35% bonus damage!
@@ -2784,53 +3446,20 @@ export class CombatSession {
         defender.vulnerable = false;
       }
 
-      const stanceCritBonus = attacker.stance === 'aggressive' ? 0.14 : 0;
-      const hunterBonus =
-        (this.hasSkill(attacker, 'instinct_chasseur') ? 0.08 : 0) +
-        (this.hasSkill(attacker, 'oeil_lynx') ? 0.08 : 0) +
-        (this.hasSkill(attacker, 'ombre_mortelle') ? 0.07 : 0);
-      const assassinShadowCrit = attacker.combatClass.id === 'assassin' ? attacker.classCharges * 0.03 : 0;
-      const noShieldCrit = !attacker.gearBonuses.hasShield ? NO_SHIELD_BONUS.critBonus : 0;
-      const classCrit =
-        attacker.combatClass.critBonus +
-        assassinShadowCrit +
-        (weaponDef?.type === 'ranged' ? attacker.combatClass.rangedCritBonus : 0);
-      const agiCritScale = Math.min(
-        0.22,
-        0.085 * levelNormalizedStat(attacker.effectiveStats.agility, attacker.brute.level)
-      );
-      const critChance =
-        0.11 +
-        attacker.gearBonuses.critBonus +
-        atkMastery.critBonus +
-        classCrit +
-        noShieldCrit +
-        hunterBonus +
-        stanceCritBonus +
-        agiCritScale +
-        (isHeavy ? 0.14 : 0);
+      const crit = this.critProfile(attacker, { heavy: isHeavy, ranged: weaponDef?.type === 'ranged' });
       const forcedCrit = !targetIsPet && defender.exposed;
       if (forcedCrit) defender.exposed = false;
 
-      if (!isBlocked && (forcedCrit || this.rng() < Math.min(COMBAT_CAPS.maxCritChance, critChance))) {
+      if (!isBlocked && (forcedCrit || this.rng() < crit.chance)) {
         isCrit = true;
-        const critMult =
-          1.5 +
-          Math.min(
-            0.46,
-            attacker.gearBonuses.critDamageBonus +
-              attacker.combatClass.critDmgBonus +
-              atkMastery.critDamageBonus +
-              (this.hasSkill(attacker, 'instinct_chasseur') ? 0.12 : 0) +
-              (this.hasSkill(attacker, 'ombre_mortelle') ? 0.16 : 0)
-          );
-        total = Math.round(total * critMult);
+        total = Math.round(total * crit.mult);
       }
 
       if (isBlocked) {
         const blockFactor =
-          defender.guardActive || aegisDome ? 0.35 : defender.gearBonuses.hasShield ? 0.38 : 0.46;
-        total = Math.max(2, Math.round(total * blockFactor));
+          defender.guardActive || aegisDome ? BLOCKED_SHARE.guard : defender.gearBonuses.hasShield ? BLOCKED_SHARE.shield : BLOCKED_SHARE.weapon;
+        // La Force tient mieux la garde : une parade en retient davantage.
+        total = Math.max(2, Math.round(total * blockFactor * (1 - defender.attr.guard)));
         if (defWeaponDef?.reflectsDamage && !isRangedShot) {
           reflectDamage = Math.max(4, Math.round(total * 0.65 + 3));
           attacker.hp = Math.max(0, attacker.hp - reflectDamage);
@@ -2842,26 +3471,20 @@ export class CombatSession {
         total = Math.round(total * 1.48);
       }
 
-      // Unified Damage Reduction (Peau de Bronze + Bastion Charges + Equipped Gear & Shield, capped at COMBAT_CAPS.maxDamageReduction)
+      // Armure : Peau de Bronze, Bastions et pièces portées.
       if (!targetIsPet) {
-        const bastionDr = defender.combatClass.id === 'gladiateur' ? defender.classCharges * 0.04 : 0;
-        const combinedDr = Math.min(
-          COMBAT_CAPS.maxDamageReduction,
-          (this.hasSkill(defender, 'peau_renforcee') ? 0.12 : 0) +
-            defender.gearBonuses.damageReduction +
-            bastionDr
-        );
+        const combinedDr = this.armorOf(defender);
         if (combinedDr > 0) {
-          total = Math.max(2, Math.round(total * (1 - combinedDr)));
+          const pierce = isCrit ? this.prop(attacker, 'point_faible') : 0;
+          total = Math.max(2, Math.round(total * (1 - combinedDr * (1 - pierce))));
         }
       }
 
-      dmg = Math.max(2, total);
+      dmg = targetIsPet ? Math.max(2, total) : this.temper(defender, Math.max(2, total));
 
-      // Armor / Shield thorns reflection (capped at COMBAT_CAPS.maxReflectRatio for PvP fairness)
+      // Renvoi de l'armure et du bouclier
       if (!targetIsPet && defender.gearBonuses.reflectRatio > 0 && !isRangedShot) {
-        const cappedReflect = Math.min(COMBAT_CAPS.maxReflectRatio, defender.gearBonuses.reflectRatio);
-        const armorReflect = Math.max(2, Math.round(dmg * cappedReflect));
+        const armorReflect = Math.max(2, Math.round(dmg * share(defender.gearBonuses.reflectRatio)));
         reflectDamage += armorReflect;
         attacker.hp = Math.max(0, attacker.hp - armorReflect);
       }
@@ -2871,8 +3494,11 @@ export class CombatSession {
           defender.petId && getPetLevel(defender.brute, defender.petId) >= 6 ? 0.85 : 1;
         const petTaken = Math.max(1, Math.round(dmg * defPetDr));
         defender.petHp = Math.max(0, defender.petHp - petTaken);
+        drawn = petTaken;
       } else {
+        const before = defender.hp;
         this.applyDamageToFighter(defender, dmg);
+        drawn = before - defender.hp;
         // Apply Posture chip damage
         const extraPosture = (weaponDef?.extraPostureDmg ?? 0) + atkMastery.postureBonus;
         const hunterPostureMult =
@@ -2890,7 +3516,8 @@ export class CombatSession {
             ? 10
             : (weaponDef?.type === 'blunt' ? 28 : 18) + (isCrit ? 12 : 0)) +
             extraPosture) *
-            hunterPostureMult
+            hunterPostureMult *
+            this.postureMult(attacker)
         );
         isPostureBreak = this.applyPostureDamage(defender, postureDmg, attacker.side);
       }
@@ -2925,22 +3552,19 @@ export class CombatSession {
       // allonge la série de l'attaquant et casse celle de la cible.
       if (!isBlocked) {
         attacker.comboStreak += 1;
+        attacker.momentum = Math.min(PROPERTY_RULES.momentumMax, attacker.momentum + 1);
+        attacker.afterStrike = true;
+        this.gainResource(attacker, this.prop(attacker, 'canalisation'));
         if (!targetIsPet) defender.comboStreak = 0;
+      } else {
+        attacker.momentum = 0;
+        defender.afterBlock = true;
       }
 
       // Combined lifesteal (Vampirisme + Soif de Sang + Berserker Frenzy + Equipped Amulet + Weapon)
-      const frenzyLifesteal = attacker.combatClass.id === 'berserker' ? attacker.classCharges * 0.03 : 0;
-      const totalLifesteal = Math.min(
-        COMBAT_CAPS.maxLifestealRatio,
-        (this.hasSkill(attacker, 'vampirisme') ? 0.18 : 0) +
-          (this.hasSkill(attacker, 'soif_sang') ? 0.1 : 0) +
-          frenzyLifesteal +
-          attacker.gearBonuses.lifestealRatio +
-          (weaponDef?.lifestealRatio ?? 0)
-      );
+      const totalLifesteal = this.lifestealOf(attacker);
       if (!isBlocked && totalLifesteal > 0 && attacker.hp > 0) {
-        heal = Math.max(2, Math.round(dmg * totalLifesteal));
-        attacker.hp = Math.min(attacker.maxHp, attacker.hp + heal);
+        heal = this.mend(attacker, Math.max(2, drawn * totalLifesteal));
       }
 
       // Status ailments from weapons & Venom Coating (Venom Vial stacks with elemental weapons!)
@@ -2998,6 +3622,8 @@ export class CombatSession {
       }
     } else {
       this.addRage(defender, 10);
+      attacker.momentum = 0;
+      defender.afterDodge = true;
       if (defender.combatClass.id === 'assassin') {
         this.addClassCharge(defender, 1);
       } else if (defender.combatClass.id === 'archer') {
@@ -3065,6 +3691,7 @@ export class CombatSession {
       isDisarm,
       disarmedWeapon,
       isResisted: isResisted || undefined,
+      procs: procs.length > 0 ? procs : undefined,
       comboIndex,
       comboTotal,
       message,
@@ -3175,13 +3802,14 @@ export class CombatSession {
       ? firstBossClear
         ? `${profile.sealName} débloqué : ${profile.sealDesc}`
         : firstHeroicClear
-        ? `${profile.sealName} ÉVEILLÉ ★ : ${profile.sealAwakenedDesc}`
+        ? `${profile.sealName} éveillé : ${profile.sealAwakenedDesc}`
         : undefined
       : undefined;
 
     return {
       winner,
       totalTurns: this.turn,
+      film: fightFilm(this.events, this.left.maxHp, this.right.maxHp),
       playerDamageDealt: this.playerDamageDealt,
       opponentDamageDealt: this.opponentDamageDealt,
       playerCrits: this.playerCrits,

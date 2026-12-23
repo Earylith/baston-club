@@ -1,4 +1,5 @@
-import { createStarterBrute, getClassStatWeights, getEquippedActiveSpells, LEVEL_UP_TUNING, RIVAL_STAT_POINTS_PER_LEVEL, SOCLE_REV } from './bruteGenerator';
+import { createStarterBrute, getClassStatWeights, getEquippedActiveSpells, LEVEL_UP_TUNING, RIVAL_STAT_POINTS_PER_LEVEL, SOCLE_REV, STAT_REV } from './bruteGenerator';
+import { getStatFloor } from './respec';
 import { createDefaultChestInventory, createDefaultDailyChestState, getLocalDateKey } from './dailyChest';
 import { createDefaultFureurState, syncFureur } from './fureur';
 import { canClassUseItem, getBruteCombatClass } from './balance';
@@ -6,6 +7,7 @@ import { GEAR, SKILLS, WEAPONS } from './catalog';
 import { KIT_REV } from './classContent';
 import { getMasteryXp } from './weaponMastery';
 import { formatPseudo } from './pvpService';
+import { DEFAULT_ELO, ELO_REV, getLadderTier, recalibrateElo } from './elo';
 import {
   ArenaId,
   Brute,
@@ -27,7 +29,18 @@ import {
 const KIT_REFUND = 0.6;
 
 // v4: Multi-character roster + 6 WoW gear slots + 5-color chest inventory + Mini-games
+/** Partie jouée sans compte. Chaque compte a SA partie, sous sa propre clé (voir storageKeyFor). */
 const STORAGE_KEY = 'la_brute_arene_save_v4';
+/** Dernier compte utilisé sur cet appareil : sa partie s'affiche tout de suite, avant la réponse du serveur. */
+const LAST_ACCOUNT_KEY = 'la_brute_arene_last_uid';
+/** Copies mises de côté quand une partie en remplace une autre (jamais affichées, pour dépanner). */
+const BACKUP_KEY = 'la_brute_arene_save_backups';
+const MAX_BACKUPS = 3;
+const MAX_DELETED_IDS = 40;
+
+function storageKeyFor(ownerUid?: string | null): string {
+  return ownerUid ? `${STORAGE_KEY}::${ownerUid}` : STORAGE_KEY;
+}
 export const BASE_ROSTER_SLOTS = 2;
 export const THIRD_SLOT_UNLOCK_LEVEL = 25;
 export const MAX_ROSTER_SLOTS = 3;
@@ -65,6 +78,12 @@ export interface SaveData {
   speedMultiplier: 1 | 2 | 3;
   /** Faux tant que le joueur n'a pas encore créé son premier combattant. */
   onboarded?: boolean;
+  /** Compte auquel appartient cette partie (absent : partie jouée sans compte). */
+  ownerUid?: string;
+  /** Dernière fois que le joueur a fait évoluer chaque personnage (la recharge de Fureur ne compte pas). */
+  touchedAt?: Record<string, number>;
+  /** Personnages supprimés par le joueur : une autre copie de la partie ne doit pas les faire revenir. */
+  deletedIds?: string[];
 }
 
 const DEFAULT_QUEST_PROGRESS: QuestProgress = {
@@ -72,6 +91,8 @@ const DEFAULT_QUEST_PROGRESS: QuestProgress = {
   totalCrits: 0,
   perfectParries: 0,
   postureBreaks: 0,
+  totalDamage: 0,
+  totalDodges: 0,
   claimedQuestIds: [],
 };
 
@@ -165,7 +186,6 @@ export function createCustomizedSave(
     fresh.combatMode = prevPrefs.combatMode;
     fresh.speedMultiplier = prevPrefs.speedMultiplier;
   }
-  saveGameData(fresh);
   return fresh;
 }
 
@@ -233,6 +253,31 @@ export function createCharacterInRoster(
   };
 }
 
+function rememberDeleted(data: SaveData, id: string): string[] {
+  return [...(data.deletedIds ?? []).filter((d) => d !== id), id].slice(-MAX_DELETED_IDS);
+}
+
+/** Remet le personnage actif à zéro : un nouveau prend sa place, les autres personnages ne bougent pas. */
+export function resetActiveCharacter(data: SaveData, originId: BuildClassId, name: string): SaveData {
+  const synced = syncActiveSlot(data);
+  const oldId = synced.activeCharacterId;
+  const seed = ((Date.now() % 2147483647) ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0 || 1337;
+  const fresh = createCharacterSlot(originId, name, seed);
+  return {
+    ...synced,
+    roster: synced.roster.map((s) => (s.id === oldId ? fresh : s)),
+    activeCharacterId: fresh.id,
+    player: fresh.brute,
+    history: fresh.history,
+    questProgress: fresh.questProgress,
+    dailyChest: fresh.dailyChest,
+    minigameStats: fresh.minigameStats,
+    fureur: fresh.fureur,
+    onboarded: true,
+    deletedIds: rememberDeleted(synced, oldId),
+  };
+}
+
 export function deleteCharacterFromRoster(data: SaveData, targetId: string): SaveData {
   const synced = syncActiveSlot(data);
   if (synced.roster.length <= 1) return synced;
@@ -244,6 +289,7 @@ export function deleteCharacterFromRoster(data: SaveData, targetId: string): Sav
       : remaining.find((s) => s.id === synced.activeCharacterId) ?? remaining[0];
   return {
     ...synced,
+    deletedIds: rememberDeleted(synced, targetId),
     roster: remaining,
     activeCharacterId: nextActive.id,
     player: nextActive.brute,
@@ -266,7 +312,8 @@ function migrateBrute(raw: Partial<Brute>): Brute {
     ...raw,
     originId: raw.originId ?? resolvedClass.id,
     archetype: raw.archetype || resolvedClass.name,
-    elo: typeof raw.elo === 'number' ? raw.elo : 1000,
+    elo: typeof raw.elo === 'number' ? raw.elo : DEFAULT_ELO,
+    eloRev: ELO_REV,
     gold: typeof raw.gold === 'number' ? raw.gold : base.gold,
     defeatedBosses: Array.isArray(raw.defeatedBosses) ? raw.defeatedBosses : [],
     defeatedHeroicBosses: Array.isArray(raw.defeatedHeroicBosses) ? raw.defeatedHeroicBosses : [],
@@ -287,7 +334,7 @@ function migrateBrute(raw: Partial<Brute>): Brute {
     appearance: raw.appearance ?? base.appearance,
   };
   if (typeof merged.stats.intelligence !== 'number') {
-    const w = getClassStatWeights(resolvedClass.id);
+    const w = getClassStatWeights(resolvedClass.id, merged.build);
     const share = w.intelligence / (w.strength + w.agility + w.speed + w.intelligence);
     merged.stats = {
       ...merged.stats,
@@ -300,8 +347,36 @@ function migrateBrute(raw: Partial<Brute>): Brute {
     if (extra > 0) merged.stats = { ...merged.stats, hp: merged.stats.hp + extra };
     merged.socleRev = SOCLE_REV;
   }
+  // Un point d'entraînement en PV en vaut 5 désormais (9 avant) : les PV déjà gagnés restent, on retient
+  // seulement combien datent de l'ancien barème, pour une redistribution juste.
+  let statNotice: string | undefined;
+  if ((raw.statRev ?? 0) < STAT_REV) {
+    const old = merged.stats.hp - getStatFloor(resolvedClass.id, merged.level).hp;
+    if (old > 0) merged.legacyHp = old;
+    merged.statRev = STAT_REV;
+    if (merged.level >= 3) {
+      statNotice =
+        'Chaque caractéristique sert maintenant à toutes les classes, et chaque classe a quatre voies. Atelier, onglet Entraînement : choisissez la vôtre et replacez vos points, la première fois est gratuite.';
+    }
+  }
   delete merged.weaponMastery;
+  // Le calcul du classement a changé : les points gagnés avec l'ancien sont refaits une seule fois.
+  let eloNotice: string | undefined;
+  if ((raw.eloRev ?? 1) < ELO_REV && typeof raw.elo === 'number') {
+    const before = raw.elo;
+    merged.elo = recalibrateElo({
+      elo: before,
+      level: merged.level,
+      wins: merged.wins ?? 0,
+      losses: merged.losses ?? 0,
+    });
+    if (before - merged.elo >= 25) {
+      eloNotice = `Nouveau classement : les points montaient trop vite. Tout le monde a été recalculé sur son niveau et son bilan. Vous passez de ${before} à ${merged.elo} (${getLadderTier(merged.elo).label}).`;
+    }
+  }
   const fitted = raw.kitRev === KIT_REV ? merged : fitToClassKit(merged, base);
+  const notices = [fitted.notice, eloNotice, statNotice].filter(Boolean);
+  if (notices.length > 0) fitted.notice = notices.join(' ');
   fitted.equippedSpells = getEquippedActiveSpells(fitted);
   return fitted;
 }
@@ -419,6 +494,8 @@ function migrateQuestProgress(rawQp?: Partial<QuestProgress>): QuestProgress {
     totalCrits: typeof rawQp?.totalCrits === 'number' ? rawQp.totalCrits : 0,
     perfectParries: typeof rawQp?.perfectParries === 'number' ? rawQp.perfectParries : 0,
     postureBreaks: typeof rawQp?.postureBreaks === 'number' ? rawQp.postureBreaks : 0,
+    totalDamage: typeof rawQp?.totalDamage === 'number' ? rawQp.totalDamage : 0,
+    totalDodges: typeof rawQp?.totalDodges === 'number' ? rawQp.totalDodges : 0,
     claimedQuestIds: Array.isArray(rawQp?.claimedQuestIds) ? rawQp.claimedQuestIds : [],
   };
 }
@@ -449,98 +526,145 @@ function migrateFureur(raw?: Partial<FureurState>): FureurState {
   });
 }
 
-export function loadSaveData(): SaveData {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createDefaultSave();
-    const parsed = JSON.parse(raw) as Partial<SaveData>;
+/** Personnage remis au format actuel (sauvegarde ancienne, copie en ligne, combattant retrouvé). */
+export function hydrateSlot(raw: Partial<CharacterSlot> & { brute: Partial<Brute> }): CharacterSlot {
+  const brute = migrateBrute(raw.brute);
+  return {
+    id: brute.id,
+    brute,
+    history: Array.isArray(raw.history) ? raw.history.slice(0, 30) : [],
+    questProgress: migrateQuestProgress(raw.questProgress),
+    dailyChest: migrateDailyChest(raw.dailyChest),
+    minigameStats: migrateMiniGameStats(raw.minigameStats),
+    fureur: migrateFureur(raw.fureur),
+  };
+}
 
-    let roster: CharacterSlot[] = [];
-    if (Array.isArray(parsed.roster) && parsed.roster.length > 0) {
-      roster = parsed.roster
-        .filter((s) => s && s.brute && s.brute.name && s.brute.stats)
-        .slice(0, MAX_ROSTER_SLOTS)
-        .map((s) => {
-          const brute = migrateBrute(s.brute);
-          return {
-            id: brute.id,
-            brute,
-            history: Array.isArray(s.history) ? s.history.slice(0, 30) : [],
-            questProgress: migrateQuestProgress(s.questProgress),
-            dailyChest: migrateDailyChest(s.dailyChest),
-            minigameStats: migrateMiniGameStats(s.minigameStats),
-            fureur: migrateFureur(s.fureur),
-          };
-        });
-    } else if (parsed.player && parsed.player.name && parsed.player.stats) {
-      const brute = migrateBrute(parsed.player);
-      roster = [
-        {
-          id: brute.id,
-          brute,
-          history: Array.isArray(parsed.history) ? parsed.history.slice(0, 30) : [],
-          questProgress: migrateQuestProgress(parsed.questProgress),
-          dailyChest: migrateDailyChest(parsed.dailyChest),
-          minigameStats: migrateMiniGameStats(parsed.minigameStats),
-          fureur: migrateFureur(parsed.fureur),
-        },
-      ];
-    }
-
-    if (roster.length === 0) return createDefaultSave();
-
-    const active =
-      roster.find((s) => s.id === parsed.activeCharacterId) ?? roster[0];
-
-    return {
-      roster,
-      activeCharacterId: active.id,
-      player: active.brute,
-      history: active.history,
-      questProgress: active.questProgress,
-      dailyChest: active.dailyChest,
-      minigameStats: active.minigameStats,
-      fureur: active.fureur,
-      selectedArena: parsed.selectedArena ?? 'colosseum',
-      combatMode: parsed.combatMode === 'auto' ? 'auto' : 'manual',
-      muted: Boolean(parsed.muted),
-      musicMuted: Boolean(parsed.musicMuted),
-      speedMultiplier: parsed.speedMultiplier === 3 ? 3 : parsed.speedMultiplier === 2 ? 2 : 1,
-      onboarded: parsed.onboarded ?? true,
-    };
-  } catch {
-    return createDefaultSave();
+/** Met à niveau une partie lue sur l'appareil ou dans le compte en ligne. Null si elle ne contient aucun personnage. */
+export function hydrateSaveData(parsed: Partial<SaveData> | null | undefined): SaveData | null {
+  if (!parsed || typeof parsed !== 'object') return null;
+  let roster: CharacterSlot[] = [];
+  if (Array.isArray(parsed.roster) && parsed.roster.length > 0) {
+    roster = parsed.roster
+      .filter((s) => s && s.brute && s.brute.name && s.brute.stats)
+      .slice(0, MAX_ROSTER_SLOTS)
+      .map(hydrateSlot);
+  } else if (parsed.player && parsed.player.name && parsed.player.stats) {
+    roster = [
+      hydrateSlot({
+        brute: parsed.player,
+        history: parsed.history,
+        questProgress: parsed.questProgress,
+        dailyChest: parsed.dailyChest,
+        minigameStats: parsed.minigameStats,
+        fureur: parsed.fureur,
+      }),
+    ];
   }
+  if (roster.length === 0) return null;
+
+  const active = roster.find((s) => s.id === parsed.activeCharacterId) ?? roster[0];
+  const data: SaveData = {
+    roster,
+    activeCharacterId: active.id,
+    player: active.brute,
+    history: active.history,
+    questProgress: active.questProgress,
+    dailyChest: active.dailyChest,
+    minigameStats: active.minigameStats,
+    fureur: active.fureur,
+    selectedArena: parsed.selectedArena ?? 'colosseum',
+    combatMode: parsed.combatMode === 'auto' ? 'auto' : 'manual',
+    muted: Boolean(parsed.muted),
+    musicMuted: Boolean(parsed.musicMuted),
+    speedMultiplier: parsed.speedMultiplier === 3 ? 3 : parsed.speedMultiplier === 2 ? 2 : 1,
+    onboarded: parsed.onboarded ?? true,
+  };
+  if (typeof parsed.ownerUid === 'string' && parsed.ownerUid) data.ownerUid = parsed.ownerUid;
+  if (parsed.touchedAt && typeof parsed.touchedAt === 'object') {
+    data.touchedAt = Object.fromEntries(
+      Object.entries(parsed.touchedAt).filter(([id, at]) => typeof at === 'number' && roster.some((s) => s.id === id))
+    );
+  }
+  if (Array.isArray(parsed.deletedIds)) {
+    data.deletedIds = parsed.deletedIds.filter((id) => typeof id === 'string').slice(-MAX_DELETED_IDS);
+  }
+  return data;
+}
+
+/** Partie enregistrée sur cet appareil pour ce compte (ou sans compte si `ownerUid` est vide). */
+export function readStoredSave(ownerUid?: string | null): SaveData | null {
+  try {
+    const raw = window.localStorage.getItem(storageKeyFor(ownerUid));
+    if (!raw) return null;
+    const save = hydrateSaveData(JSON.parse(raw) as Partial<SaveData>);
+    if (!save) return null;
+    if (ownerUid) return { ...save, ownerUid };
+    const { ownerUid: _none, ...loose } = save;
+    return loose;
+  } catch {
+    return null;
+  }
+}
+
+export function clearStoredSave(ownerUid?: string | null): void {
+  try {
+    window.localStorage.removeItem(storageKeyFor(ownerUid));
+  } catch {
+    // stockage indisponible (navigation privée)
+  }
+}
+
+export function rememberLastAccount(uid: string | null): void {
+  try {
+    if (uid) window.localStorage.setItem(LAST_ACCOUNT_KEY, uid);
+    else window.localStorage.removeItem(LAST_ACCOUNT_KEY);
+  } catch {
+    // stockage indisponible (navigation privée)
+  }
+}
+
+/** Met une copie de côté avant de la remplacer. Rien ne l'affiche : elle sert à dépanner un joueur. */
+export function backupSave(data: SaveData, reason: string): void {
+  try {
+    const raw = window.localStorage.getItem(BACKUP_KEY);
+    const list = raw ? (JSON.parse(raw) as unknown[]) : [];
+    const next = [{ at: Date.now(), reason, save: syncActiveSlot(data) }, ...(Array.isArray(list) ? list : [])];
+    window.localStorage.setItem(BACKUP_KEY, JSON.stringify(next.slice(0, MAX_BACKUPS)));
+  } catch {
+    // stockage plein ou indisponible : la copie en ligne reste la référence
+  }
+}
+
+/** Partie à afficher à l'ouverture : celle du dernier compte connecté, sinon celle jouée sans compte. */
+export function loadSaveData(): SaveData {
+  let lastUid: string | null = null;
+  try {
+    lastUid = window.localStorage.getItem(LAST_ACCOUNT_KEY);
+  } catch {
+    // stockage indisponible
+  }
+  return (lastUid ? readStoredSave(lastUid) : null) ?? readStoredSave(null) ?? createDefaultSave();
 }
 
 export function saveGameData(data: SaveData): void {
   try {
     const synced = syncActiveSlot(data);
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(synced));
+    window.localStorage.setItem(storageKeyFor(data.ownerUid), JSON.stringify(synced));
   } catch {
     // Ignore private-mode / quota errors
   }
 }
 
-export function resetSaveData(
-  originId: BuildClassId = 'gladiateur',
-  name = 'Valkor',
-  prevPrefs?: Pick<SaveData, 'muted' | 'musicMuted' | 'combatMode' | 'speedMultiplier'>
-): SaveData {
-  const fresh = createDefaultSave(originId, name, true);
-  if (prevPrefs) {
-    fresh.muted = prevPrefs.muted;
-    fresh.musicMuted = prevPrefs.musicMuted;
-    fresh.combatMode = prevPrefs.combatMode;
-    fresh.speedMultiplier = prevPrefs.speedMultiplier;
-  }
-  try {
-    window.localStorage.removeItem('la_brute_arene_save_v1');
-    window.localStorage.removeItem('la_brute_arene_save_v2');
-    window.localStorage.removeItem('la_brute_arene_save_v3');
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
-  } catch {
-    // Ignore storage errors
-  }
-  return fresh;
+/** Date les changements faits par le joueur, pour départager deux copies d'une même partie. */
+export function stampChange(prev: SaveData, next: SaveData, now: number): SaveData {
+  if (next === prev) return prev;
+  const played =
+    prev.player !== next.player ||
+    prev.history !== next.history ||
+    prev.questProgress !== next.questProgress ||
+    prev.dailyChest !== next.dailyChest ||
+    prev.minigameStats !== next.minigameStats;
+  if (!played) return next;
+  return { ...next, touchedAt: { ...(next.touchedAt ?? {}), [next.player.id]: now } };
 }

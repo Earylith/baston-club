@@ -1,5 +1,8 @@
 import { GEAR_LIST } from './catalog';
 import { CHARGE_NAMES, CLASS_IDS, UNIVERSAL_GEAR, gearLevelOf } from './classContent';
+import { addProperties, describePropertyFull, listProperties, PropertyMap } from './properties';
+import { pointLines } from './points';
+import { THEME_AGES, THEME_LIST, themePieceId, themeTierBonus } from './themeGear';
 import { Brute, BuildClassId, BruteStats, GearId, Rarity } from './types';
 
 /** « fosse », ou « classe_âge » : gladiateur_1, arcaniste_3… */
@@ -30,6 +33,11 @@ export interface GearSetTierBonus {
   startingManaShieldRatio?: number;
   startingVenomTurns?: number;
   startingHunterMarks?: number;
+  rageGainBonus?: number;
+  /** mana ou énergie rendue en plus à chaque tour */
+  resourceRegen?: number;
+  /** propriétés uniques ouvertes par ce palier (voir properties.ts) */
+  props?: PropertyMap;
 }
 
 export interface GearSetDef {
@@ -37,7 +45,9 @@ export interface GearSetDef {
   name: string;
   shortName: string;
   classId?: BuildClassId;
-  /** 1, 2 ou 3 pour une panoplie de classe */
+  /** ensemble à thème, ouvert à toutes les classes (paliers à 2 et 4 pièces) */
+  theme?: string;
+  /** 1, 2 ou 3 pour une panoplie de classe, 1 à 4 pour un ensemble à thème */
   age?: number;
   /** niveaux des pièces qui la composent */
   levelRange: [number, number];
@@ -80,6 +90,9 @@ export interface AggregatedSetBonuses {
   startingManaShieldRatio: number;
   startingVenomTurns: number;
   startingHunterMarks: number;
+  rageGainBonus: number;
+  resourceRegen: number;
+  props: PropertyMap;
   activeSetCount: number;
   highestTierUnlocked: 0 | 2 | 4 | 5 | 6;
   auraColor: string | null;
@@ -180,8 +193,8 @@ const CLASS_SETS: Record<BuildClassId, ClassSetSpec> = {
     glow: '#38BDF8',
     focus: 'Critiques, esquive et poison',
     tiers: (a) => [
-      { requiredPieces: 2, statBonuses: { agility: pts(a, 4), speed: pts(a, 4) }, critBonus: pct(a, 0.05) },
-      { requiredPieces: 4, statBonuses: { agility: pts(a, 6), speed: pts(a, 6) }, dodgeBonus: pct(a, 0.05), critDamageBonus: pct(a, 0.12) },
+      { requiredPieces: 2, statBonuses: { hp: pv(a, 24), agility: pts(a, 4), speed: pts(a, 4) }, critBonus: pct(a, 0.05) },
+      { requiredPieces: 4, statBonuses: { hp: pv(a, 36), agility: pts(a, 6), speed: pts(a, 6) }, dodgeBonus: pct(a, 0.05), critDamageBonus: pct(a, 0.12) },
       { requiredPieces: 5, startingClassCharges: 1, startingVenomTurns: pick(a, [1, 2, 3]) },
     ],
   },
@@ -211,21 +224,15 @@ export function describeSetTier(t: Tier, classId?: BuildClassId): string {
     if (st.speed) out.push(`+${st.speed} Rapidité`);
     if (st.intelligence) out.push(`+${st.intelligence} Intelligence`);
   }
-  if (t.blockBonus) out.push(`+${pc(t.blockBonus)} Parade`);
-  if (t.counterBonus) out.push(`+${pc(t.counterBonus)} Contre`);
-  if (t.dodgeBonus) out.push(`+${pc(t.dodgeBonus)} Esquive`);
-  if (t.critBonus) out.push(`+${pc(t.critBonus)} Critique`);
-  if (t.critDamageBonus) out.push(`+${pc(t.critDamageBonus)} Dégâts critiques`);
-  if (t.spellBoost) out.push(`+${pc(t.spellBoost)} Puissance des sorts`);
+  out.push(...pointLines(t));
   if (t.spellResist) out.push(`+${pc(t.spellResist)} Résistance aux sorts`);
-  if (t.lifestealRatio) out.push(`+${pc(t.lifestealRatio)} Vol de vie`);
-  if (t.reflectRatio) out.push(`+${pc(t.reflectRatio)} Renvoi`);
   if (t.rangedDmgBonus) out.push(`+${pc(t.rangedDmgBonus)} Dégâts à distance`);
   if (t.guardBreakBonus) out.push(`+${pc(t.guardBreakBonus)} Brise-garde`);
   if (t.lowHpDmgBonus) out.push(`+${pc(t.lowHpDmgBonus)} dégâts sous 50 % PV`);
-  if (t.damageReduction) out.push(`-${pc(t.damageReduction)} dégâts subis`);
   if (t.postureBonus) out.push(`+${t.postureBonus} Posture`);
   if (t.startingRage) out.push(`+${t.startingRage} Furie au départ`);
+  if (t.rageGainBonus) out.push(`+${pc(t.rageGainBonus)} gain de Furie`);
+  if (t.resourceRegen) out.push(`+${t.resourceRegen} énergie ou mana par tour`);
   if (t.startingHunterMarks) {
     out.push(`${t.startingHunterMarks} ${t.startingHunterMarks > 1 ? 'Marques posées' : 'Marque posée'} dès le premier tour`);
   } else if (t.startingClassCharges) {
@@ -238,6 +245,7 @@ export function describeSetTier(t: Tier, classId?: BuildClassId): string {
   if (t.startingVenomTurns) {
     out.push(`Lames empoisonnées pendant ${t.startingVenomTurns} tour${t.startingVenomTurns > 1 ? 's' : ''}`);
   }
+  for (const p of listProperties(t.props)) out.push(describePropertyFull(p.id, p.value));
   return out.join(' · ');
 }
 
@@ -291,6 +299,31 @@ function buildSets(): Record<GearSetId, GearSetDef> {
         description: `Les pièces ${CLASS_NOUN[classId]} des niveaux ${a.from} à ${a.to}. ${spec.focus}.`,
         itemIds: items.map((g) => g.id),
         bonuses: tiers.map((t) => ({ ...t, label: describeSetTier(t, classId) })),
+      };
+    }
+  }
+
+  for (const t of THEME_LIST) {
+    for (const a of THEME_AGES) {
+      const itemIds = (['gloves', 'shoulders', 'helm', 'amulet', 'armor'] as const).map((slot) => themePieceId(t.id, slot, a.age));
+      const levels = GEAR_LIST.filter((g) => itemIds.includes(g.id)).map(gearLevelOf);
+      const id = `th_${t.id}_${a.age}`;
+      out[id] = {
+        id,
+        name: `Ensemble ${t.ages[a.age - 1]}`,
+        shortName: `${t.name} ${a.roman}`,
+        theme: t.id,
+        age: a.age,
+        levelRange: [Math.min(...levels), Math.max(...levels)],
+        tierRarity: a.rarity,
+        accentColor: t.accent,
+        glowColor: t.glow,
+        description: `Ouvert à toutes les classes. ${t.focus}.`,
+        itemIds,
+        bonuses: t.tiers.map((tier, i) => {
+          const bonus = themeTierBonus(tier, a);
+          return { ...bonus, ...(i === 1 ? { passiveTitle: t.passive } : {}), label: describeSetTier(bonus) };
+        }),
       };
     }
   }
@@ -404,6 +437,9 @@ export function computeAggregatedSetBonuses(
     startingManaShieldRatio: 0,
     startingVenomTurns: 0,
     startingHunterMarks: 0,
+    rageGainBonus: 0,
+    resourceRegen: 0,
+    props: {},
     activeSetCount: 0,
     highestTierUnlocked: 0,
     auraColor: null,
@@ -452,6 +488,9 @@ export function computeAggregatedSetBonuses(
       agg.guardBreakBonus += tier.guardBreakBonus ?? 0;
       agg.lowHpDmgBonus += tier.lowHpDmgBonus ?? 0;
       agg.startingClassCharges += tier.startingClassCharges ?? 0;
+      agg.rageGainBonus += tier.rageGainBonus ?? 0;
+      agg.resourceRegen += tier.resourceRegen ?? 0;
+      addProperties(agg.props, tier.props);
       if (tier.startingGuard) agg.startingGuard = true;
       agg.startingManaShieldRatio = Math.max(
         agg.startingManaShieldRatio,
