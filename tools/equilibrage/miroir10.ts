@@ -1,13 +1,14 @@
 // Joueur type contre rival de sa classe et de son niveau (même équipement) : où le joueur décroche-t-il ?
 import { applyLevelUpChoice, autoPickLevelUp, createStarterBrute, generateLevelUpChoices, generateRivalBrute, getXpForNextLevel, computeEffectiveStats } from '../../src/game/bruteGenerator';
 import { CombatSession } from '../../src/game/combatEngine';
+import { getRivalPetLevel } from '../../src/game/pets';
 import type { Brute, BuildClassId } from '../../src/game/types';
 const CLASSES: BuildClassId[] = ['gladiateur', 'berserker', 'archer', 'arcaniste', 'assassin'];
 function build(cls: BuildClassId, level: number, seed: number): Brute {
   const ref = generateRivalBrute('Ref', level, seed, cls);
   let b = createStarterBrute('Valkor', seed, cls);
   while (b.level < level) { b = { ...b, xp: getXpForNextLevel(b.level) }; b = applyLevelUpChoice(b, autoPickLevelUp(b, generateLevelUpChoices(b))); }
-  return { ...b, equippedGear: ref.equippedGear, ownedGear: ref.ownedGear, gearUpgrades: ref.gearUpgrades, weaponUpgrades: { ...(b.weapons[0] ? { [b.weapons[0]]: Object.values(ref.weaponUpgrades)[0] ?? 0 } : {}) }, weaponMastery: ref.weaponMastery };
+  return { ...b, equippedGear: ref.equippedGear, ownedGear: ref.ownedGear, gearUpgrades: ref.gearUpgrades, weaponUpgrades: { ...(b.weapons[0] ? { [b.weapons[0]]: Object.values(ref.weaponUpgrades)[0] ?? 0 } : {}) }, masteryXp: ref.masteryXp, petLevels: Object.fromEntries(b.pets.map((p) => [p, getRivalPetLevel(level)])) };
 }
 for (const lvl of (process.argv[2] ?? '10,20').split(',').map(Number)) {
   const row: string[] = [];

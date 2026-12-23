@@ -20,7 +20,7 @@ function build(cls: BuildClassId, level: number, seed: number): Brute {
     if (policy === 'sanstalent' && pick.kind === 'talent') pick = autoPickLevelUp(b, ch.filter((c) => c.kind !== 'talent'));
     b = applyLevelUpChoice(b, pick);
   }
-  return { ...b, equippedGear: ref.equippedGear, ownedGear: ref.ownedGear, gearUpgrades: ref.gearUpgrades, weaponUpgrades: { ...(b.weapons[0] ? { [b.weapons[0]]: Object.values(ref.weaponUpgrades)[0] ?? 0 } : {}) }, weaponMastery: ref.weaponMastery };
+  return { ...b, equippedGear: ref.equippedGear, ownedGear: ref.ownedGear, gearUpgrades: ref.gearUpgrades, weaponUpgrades: { ...(b.weapons[0] ? { [b.weapons[0]]: Object.values(ref.weaponUpgrades)[0] ?? 0 } : {}) }, masteryXp: ref.masteryXp };
 }
 const out: string[] = [];
 for (const lvl of [10, 30, 50, 70]) {

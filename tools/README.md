@@ -10,22 +10,57 @@ Ces outils servent à mesurer l'équilibre du jeu et à capturer des écrans. Il
 
 ## Équilibrage (`equilibrage/`)
 
-Chaque script lance de vrais combats avec le moteur du jeu.
+Chaque script lance de vrais combats avec le moteur du jeu. Le bilan est dans `EQUILIBRAGE.md`, à la racine du jeu. Toutes les commandes commencent par `npx tsx tools/equilibrage/`, sauf les fichiers `.mjs` et `.cjs` : `node tools/equilibrage/`.
+
+### Après un changement de règle, d'objet ou de technique
+
+1. `node tools/equilibrage/regler-tout.mjs` : règle la résistance, le rythme, les classes et les 20 voies, puis affiche le résultat (environ 5 minutes).
+2. `npm test` : 115 tests, dont l'équilibre des classes et la durée des duels.
+3. Les contrôles ci-dessous, puis `npx tsx tools/equilibrage/fiches.ts note` pour remettre à jour les tableaux de `EQUILIBRAGE.md`.
+
+### Contrôler
 
 | Script | Ce qu'il mesure | Exemple |
 |---|---|---|
-| `rr10.ts` | Les cinq classes entre elles, par niveau (bots de même niveau) | `npx tsx tools/equilibrage/rr10.ts 10,30,60` |
-| `matrice10.ts` | Le joueur type de chaque classe contre les bots de chaque classe | `npx tsx tools/equilibrage/matrice10.ts 20` |
-| `miroir10.ts` | Le joueur type contre un bot de sa classe et de son niveau | `npx tsx tools/equilibrage/miroir10.ts 10,30` |
-| `talents-echelle.ts` | Le joueur type de chaque classe contre le tableau de l'Arène | `npx tsx tools/equilibrage/talents-echelle.ts verifier` |
-| `niveaux.ts` | La même mesure, avec des réglages de montée de niveau à essayer | `npx tsx tools/equilibrage/niveaux.ts` |
-| `arca-balayage.ts` | L'arcaniste du joueur, pour un bonus de PV par niveau donné | `npx tsx tools/equilibrage/arca-balayage.ts hp=2` |
-| `champions.ts` | Règle la force des champions (`BOSS_POWER`) ; `verifier` contrôle seulement | `npx tsx tools/equilibrage/champions.ts verifier` |
-| `tune.mts` | Règle la courbe de puissance des classes (`CLASS_POWER_CURVE`), puis la valide sur d'autres bots | `npx tsx tools/equilibrage/tune.mts 4 800 240` |
+| `paires.ts` | Les 25 face-à-face entre classes : victoires, durée, combats serrés ou écrasants | `paires.ts 30 200` |
+| `voies.ts` | Les 20 voies les unes contre les autres | `voies.ts 45 600` |
+| `choix.ts` | Ce que vaut chaque choix du joueur : on le gâche, et on regarde ce qu'il perd | `choix.ts 60 400` |
+| `suspense.ts` | Retournements, victoires sur le fil, PV restants du vainqueur | `suspense.ts` |
+| `ecarts.ts` | Ce que vaut un écart de niveau ou de soin | `ecarts.ts 30 400` |
+| `duree.ts` | Le nombre d'actions par camp | `duree.ts src 1,10,30,50,75` |
+| `postures.ts` | Chaque posture gardée tout le combat, contre les autres | `postures.ts 45 600` |
+| `manuel.ts` | Des façons de jouer en manuel contre l'ordinateur | `manuel.ts 30 400` |
+| `champions.ts` | Un combattant de même niveau contre chaque champion | `champions.ts verifier:boss_gorgon` |
+| `caracteristiques.ts` | Ce qu'apporte chaque caractéristique à une classe | `caracteristiques.ts 45:archer 600` |
+| `familiers.ts` | Chaque familier, entraîné ou non | `familiers.ts 10,30,60 200` |
+| `gemmes.ts`, `objets.ts`, `effets.ts` | Chaque gemme et rune, chaque pièce, chaque effet | `gemmes.ts 45` |
+| `elo.ts` | Le nombre de combats pour chaque ligue | `elo.ts` |
+| `soin.ts`, `joueur-type.ts`, `matrice10.ts`, `miroir10.ts`, `rr10.ts`, `niveaux.ts`, `talents-echelle.ts`, `arca-balayage.ts` | Le joueur type et les bots, classe par classe | `matrice10.ts 20` |
 
-- **`tune.mts`** prend trois nombres : itérations, combats par paire de classes, bots par classe. Il dure de 3 à 5 minutes. Il affiche la nouvelle courbe, qu'il faut ensuite recopier dans `src/game/balance.ts`.
-- **Après tout changement de règle**, relance `tune.mts`, puis `champions.ts`. Tout effet qui touche une classe plus qu'une autre décale l'équilibre.
-- **Le bilan des mesures** est dans `EQUILIBRAGE.md`, à la racine du jeu.
+### Chercher les constructions trop fortes
+
+1. `SORTIE=.sim/optimum npx tsx tools/equilibrage/optimum.ts 60:assassin 90 120` : cherche le meilleur personnage d'une classe à un niveau et l'enregistre.
+2. `npx tsx tools/equilibrage/tournoi.ts 60 .sim/optimum` : fait s'affronter les meilleurs personnages des cinq classes.
+3. `npx tsx tools/equilibrage/demonter.ts .sim/optimum/60-assassin.json` et `pieces.ts` : d'où vient sa force.
+
+### Régler
+
+| Script | Ce qu'il règle |
+|---|---|
+| `regler-tout.mjs` | Tout, dans le bon ordre |
+| `regler-tenue.mjs 6 100 ecrire` | La résistance des classes et le rythme des combats |
+| `pv-usuels.ts ecrire` | Les PV habituels de chaque classe |
+| `regler-classes.mjs 2 140 ecrire 1` | La puissance des classes, niveau par niveau (le dernier nombre reste à 1) |
+| `regler-voies.ts`, puis `ecrire-voies.cjs` | La puissance des voies |
+| `regler-gemmes.mjs 420` | La valeur des gemmes et des runes |
+| `regler-rythme.ts` | Le rythme seul |
+
+`paralleles.mjs` lance un même outil sur plusieurs valeurs à la fois : `node tools/equilibrage/paralleles.mjs voies.ts 13,27,45,63 600`. `tune.mts` est l'ancien réglage des classes, remplacé par `regler-classes.mjs`.
+
+## Logo et typographie
+
+- **`npx tsx tools/logo.ts`** redessine le logo, les icônes et le favicon dans `public/`, à partir de `src/components/logoArt.ts`.
+- **`tools/typographie.mjs`** est branché dans `vite.config.ts` : à la construction, il pose les espaces insécables du français. Dans le code, écrire des espaces ordinaires.
 
 ## Captures (`captures/`)
 
@@ -45,6 +80,32 @@ Ces scripts pilotent Chrome (`C:/Program Files/Google/Chrome/Application/chrome.
 | `montage.mjs` | Assemble des captures numérotées en une seule image | `node montage.mjs dossier sortie.png 2 1 4` |
 
 `bench.mjs` est la bibliothèque commune à tous ces scripts (lancer Chrome, cliquer, capturer). Il ne se lance pas seul.
+
+## Planche de combat (`planche-combat.html`)
+
+Une page de développement, hors du jeu, qui dessine les combattants avec le vrai moteur. Elle s'ouvre dans le navigateur : http://localhost:5180/planche-combat.html
+
+| Adresse | Ce qu'elle montre |
+|---|---|
+| `?vue=garde` | Les cinq classes en garde, en grand |
+| `?vue=film&type=attack&g=gladiateur&d=assassin` | Une action image par image |
+| `?vue=film&type=*&avec=isCounter` | La première action qui porte ce drapeau : `isBlocked`, `isCounter`, `isDodged`, `targetIsPet`, `isPostureBreak`… |
+| `?vue=betes` | Les trois familiers, à leurs quatre stades |
+| `?vue=mains` | Chaque bouclier ou objet de main gauche avec chaque famille d'arme (`&face=1` : de face) |
+| `?vue=eclats` | Les effets de coups, image par image |
+| `?vue=garde&d=boss_gorgon` | Un champion à la place d'une classe |
+
+Autres réglages de `film` : `graine` (le combat tiré), `niv`, `arene`, `n` (nombre de cases), `pas` (une image sur…), `saut` (images passées avant la première case), `rang` (la 2e, la 3e action de ce type), `cote=left` ou `right`, `l` et `h` (taille), `haut` (place des bandeaux de vie).
+
+## Planche des objets (`planche-objets.html`)
+
+Tous les objets dessinés par le vrai moteur : http://localhost:5180/planche-objets.html
+
+| Adresse | Ce qu'elle montre |
+|---|---|
+| `?vue=vitrine` | Les ensembles portés, de face et de côté |
+| `?vue=voies` | Les armes des 20 voies |
+| `?vue=rognees` | Les dessins qui dépassent de leur case : la page doit être vide |
 
 **Une page de test en mode développeur** : `http://localhost:5180/?niveau=70&autostart=1` monte le personnage actif au niveau 70, avec de l'or, des éclats et tout l'équipement de sa classe.
 

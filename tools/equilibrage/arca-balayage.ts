@@ -13,7 +13,7 @@ function build(level: number, seed: number): Brute {
   const ref = generateRivalBrute('Ref', level, seed, cls);
   let b = createStarterBrute('Valkor', seed, cls);
   while (b.level < level) { b = { ...b, xp: getXpForNextLevel(b.level) }; b = applyLevelUpChoice(b, autoPickLevelUp(b, generateLevelUpChoices(b))); }
-  return { ...b, equippedGear: ref.equippedGear, ownedGear: ref.ownedGear, gearUpgrades: ref.gearUpgrades, weaponUpgrades: { ...(b.weapons[0] ? { [b.weapons[0]]: Object.values(ref.weaponUpgrades)[0] ?? 0 } : {}) }, weaponMastery: ref.weaponMastery };
+  return { ...b, equippedGear: ref.equippedGear, ownedGear: ref.ownedGear, gearUpgrades: ref.gearUpgrades, weaponUpgrades: { ...(b.weapons[0] ? { [b.weapons[0]]: Object.values(ref.weaponUpgrades)[0] ?? 0 } : {}) }, masteryXp: ref.masteryXp };
 }
 const levels = (arg('niv') ?? '6,10,15,20,30,50').split(',').map(Number);
 const out: string[] = [];

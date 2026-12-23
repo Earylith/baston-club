@@ -3,10 +3,13 @@ import react from '@vitejs/plugin-react';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+import {typographieFrancaise} from './tools/typographie.mjs';
 
 export default defineConfig(() => {
   return {
     plugins: [
+      // Espaces insécables des textes français (« : », « ! », « % »…), voir tools/typographie.mjs.
+      typographieFrancaise(),
       react(),
       tailwindcss(),
       // Copies src/assets into dist/ so root-relative URLs like
