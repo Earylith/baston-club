@@ -7,7 +7,7 @@ import { CHEST_TIERS } from '../game/dailyChest';
 import { describeGearBonuses, slotLabel } from '../game/describe';
 import { getGearSetForItem } from '../game/gearSets';
 import { compareGearItems, StatDiffRow } from '../game/itemCompare';
-import { screenDpr } from '../game/renderQuality';
+import { pixelsDe, screenDpr } from '../game/renderQuality';
 import { soundEngine } from '../game/soundEngine';
 import { Brute, ChestReward, Rarity } from '../game/types';
 import { PropertyLines, WeaponAffinity, weaponBuildName } from './Affinity';
@@ -124,12 +124,12 @@ function useChestCanvas(tierHex: string, phase: ChestPhase) {
       const w = canvas.clientWidth;
       const h = canvas.clientHeight;
       const { phase: p, tierHex: hex, burstAt } = state.current;
-      const dpr = screenDpr();
-      if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
-        canvas.width = Math.round(w * dpr);
-        canvas.height = Math.round(h * dpr);
+      const [pw, ph] = pixelsDe(canvas, w, h, screenDpr());
+      if (canvas.width !== pw || canvas.height !== ph) {
+        canvas.width = pw;
+        canvas.height = ph;
       }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(pw / Math.max(1, w), 0, 0, ph / Math.max(1, h), 0, 0);
       ctx.clearRect(0, 0, w, h);
 
       if (p !== 'revealed') {

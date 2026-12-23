@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react';
 import { fermerLot, ouvrirLot } from '../../game/ink/finish';
 import { setInkScene } from '../../game/ink/palette';
-import { screenDpr } from '../../game/renderQuality';
+import { ajusterToile, screenDpr } from '../../game/renderQuality';
 import { SceneId, loadScene, paintScene } from './InkCanvas';
 import type { Stage } from './InkCanvas';
 
@@ -47,8 +47,7 @@ export const LiveCanvas: React.FC<LiveCanvasProps> = ({ draw, scenes = [], versi
     let gone = false;
     const paint = (now: number) => {
       if (!w || !h) return;
-      const dpr = screenDpr();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.setTransform(canvas.width / w, 0, 0, canvas.height / h, 0, 0);
       ctx.clearRect(0, 0, w, h);
       setInkScene('cour');
       // les figures d'une même image se finissent ensemble, comme dans un combat : bien plus léger
@@ -59,9 +58,8 @@ export const LiveCanvas: React.FC<LiveCanvasProps> = ({ draw, scenes = [], versi
     const resize = () => {
       w = canvas.clientWidth;
       h = canvas.clientHeight;
-      const dpr = screenDpr();
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
+      if (!w || !h) return;
+      ajusterToile(canvas, ctx, w, h, screenDpr());
       if (last) paint(performance.now());
     };
     // appareil lent : moins d'images pour la figurine, et la page reste réactive

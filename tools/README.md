@@ -15,7 +15,7 @@ Chaque script lance de vrais combats avec le moteur du jeu. Le bilan est dans `E
 ### Après un changement de règle, d'objet ou de technique
 
 1. `node tools/equilibrage/regler-tout.mjs` : règle la résistance, le rythme, les classes et les 20 voies, puis affiche le résultat (environ 5 minutes).
-2. `npm test` : 115 tests, dont l'équilibre des classes et la durée des duels.
+2. `npm test` : 131 tests, dont l'équilibre des classes, la durée des duels, le combat guidé et la variété des bots.
 3. Les contrôles ci-dessous, puis `npx tsx tools/equilibrage/fiches.ts note` pour remettre à jour les tableaux de `EQUILIBRAGE.md`.
 
 ### Contrôler
@@ -56,6 +56,10 @@ Chaque script lance de vrais combats avec le moteur du jeu. Le bilan est dans `E
 | `regler-rythme.ts` | Le rythme seul |
 
 `paralleles.mjs` lance un même outil sur plusieurs valeurs à la fois : `node tools/equilibrage/paralleles.mjs voies.ts 13,27,45,63 600`. `tune.mts` est l'ancien réglage des classes, remplacé par `regler-classes.mjs`.
+
+## Décors (`decors/`)
+
+`node tools/decors/affiner.mjs entrée.jpg sortie.webp` agrandit deux fois un décor peint, en gardant des traits francs (`ffmpeg` doit être installé). Les décors d'arène et de la cour (`src/assets/images/*_fin.webp`) en viennent. Pour un nouveau décor : le passer dans cet outil, puis changer son chemin dans `src/game/catalog.ts`.
 
 ## Logo et typographie
 

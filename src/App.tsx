@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useLayoutEffect, useRef, useState } from 'react';
 import { Coins, Gem, User, X } from 'lucide-react';
 import { AccountModal } from './components/AccountModal';
 import { ArenaLobby } from './components/ArenaLobby';
@@ -19,6 +19,7 @@ import { LostFightersModal } from './components/LostFightersModal';
 import { PreBattleModal } from './components/PreBattleModal';
 import { ShopView } from './components/ShopView';
 import { TitleScreen } from './components/TitleScreen';
+import { TrainingDone } from './components/Training';
 import { applyDevLevelParam, clearDevLevelParam } from './game/devTools';
 import { BOSSES, CONSUMABLE_LIST, GEAR, SKILL_LIST, STARTER_ORIGINS, WEAPON_LIST } from './game/catalog';
 import { canClassUseItem, COMBAT_CLASSES, getBruteCombatClass, MAX_LEVEL } from './game/balance';
@@ -27,6 +28,7 @@ import {
   applyLevelUpChoice,
   countPendingLevelUps,
   generateArenaOpponents,
+  getBoardSeed,
   generateLevelUpChoices,
   getXpForNextLevel,
   rerollArsenal,
@@ -52,6 +54,7 @@ import {
   syncFureur,
 } from './game/fureur';
 import { applyEloDelta, computeEloDelta, DEFAULT_ELO, ELO_REV } from './game/elo';
+import { asTrainee, createTrainingPartner, trainingReward } from './game/training';
 import {
   fetchFighterById,
   fetchMatchmakingOpponents,
@@ -105,6 +108,7 @@ import {
   syncActiveSlot,
 } from './game/storage';
 import { canFightOpponent, getRematchLockStatus, recordOpponentWin } from './game/antiFarm';
+import { getRematchPlayerId, opponentRef, rebuildOpponent } from './game/rematch';
 import { applyMasteryXpGains } from './game/weaponMastery';
 import {
   AppScreen,
@@ -171,6 +175,16 @@ export default function App() {
   const [battleSeed, setBattleSeed] = useState<number>(1);
   const [paused, setPaused] = useState(false);
   const [battleSummary, setBattleSummary] = useState<CombatSummary | null>(null);
+  /** combat guidé en cours : hors classement, sans Fureur ni journal ; seul le premier rapporte (`rewarded`) */
+  const [training, setTraining] = useState<{
+    hero: Brute;
+    partner: Brute;
+    rewarded: boolean;
+    over: boolean;
+    gain: { xp: number; gold: number } | null;
+  } | null>(null);
+  /** de retour du combat guidé : la Cellule montre où trouver le premier vrai adversaire */
+  const [firstFightHint, setFirstFightHint] = useState(false);
   const [levelUpChoices, setLevelUpChoices] = useState<LevelUpChoice[] | null>(null);
   /** niveaux pris d'affilée : « 2 sur 5 » */
   const [levelUpRun, setLevelUpRun] = useState<{ index: number; total: number }>({ index: 1, total: 1 });
@@ -232,6 +246,7 @@ export default function App() {
     setBattleSummary(null);
     setLevelUpChoices(null);
     setActiveChestReveal(null);
+    setTraining(null);
     setPaused(false);
     setShowAccountModal(false);
   }, []);
@@ -324,13 +339,13 @@ export default function App() {
   // Switch procedural soundtrack dynamically (Boss anthem vs Arena Battle vs Courtyard Hub)
   useEffect(() => {
     if (screen === 'battle') {
-      soundEngine.setMusicTheme(activeOpponent?.bossId ? 'boss' : 'battle');
+      soundEngine.setMusicTheme(!training && activeOpponent?.bossId ? 'boss' : 'battle');
     } else if (screen === 'title') {
       soundEngine.setMusicTheme('none');
     } else {
       soundEngine.setMusicTheme('hub');
     }
-  }, [screen, activeOpponent]);
+  }, [screen, activeOpponent, Boolean(training)]);
 
   // Unlock Web Audio on first user pointer/key gesture anywhere in the app
   useEffect(() => {
@@ -354,10 +369,22 @@ export default function App() {
   // Synchronise automatiquement le snapshot PvP du combattant actif (Firestore + cache local)
   useEffect(() => {
     if (save.onboarded === false || !account.owned) return;
-    const timer = window.setTimeout(() => {
+    // plusieurs changements de suite (équiper trois pièces) ne font qu'un envoi ; quitter la page envoie aussitôt
+    let done = false;
+    const publish = () => {
+      if (done) return;
+      done = true;
       void publishBruteSnapshot(save.player);
-    }, 900);
-    return () => window.clearTimeout(timer);
+    };
+    const timer = window.setTimeout(publish, 4000);
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') publish();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', onHide);
+    };
   }, [account.owned, save.onboarded, save.player]);
 
   // Résolution automatique des liens de défi direct (?defi=<fighterId>)
@@ -576,6 +603,7 @@ export default function App() {
       setBattleSeed((now % 10000000) + Math.floor(Math.random() * 9999));
       setPaused(false);
       setBattleSummary(null);
+      setFirstFightHint(false);
       setScreen('battle');
     },
     [save.fureur, save.player]
@@ -613,12 +641,35 @@ export default function App() {
     [pendingBattle, launchBattleNow]
   );
 
+  /** Revanche depuis le Journal : un vrai joueur est relu en ligne, un bot ou un champion est refait tel qu'il était. */
+  const handleJournalRematch = useCallback(
+    async (rec: FightRecord) => {
+      const playerId = getRematchPlayerId(rec);
+      if (!playerId) {
+        const { opponent, arenaId } = rebuildOpponent(rec, save.player);
+        startBattleAgainst(opponent, arenaId);
+        return;
+      }
+      setChallengeError(null);
+      const found = await fetchFighterById(playerId);
+      const opponent = found && snapshotToBrute(found);
+      const lock = opponent && getRematchLockStatus(save.player, opponent);
+      if (!opponent) setChallengeError(`${rec.opponentName} est introuvable pour le moment. Réessayez un peu plus tard.`);
+      else if (lock?.locked) setChallengeError(`${opponent.name} : ${lock.reason}.`);
+      else startBattleAgainst(opponent);
+    },
+    [save.player, startBattleAgainst]
+  );
+
+  /** noms des derniers adversaires, du plus récent au plus ancien : l'arène et le duel rapide évitent de les reproposer */
+  const recentOpponents = useMemo(() => save.history.map((h) => h.opponentName), [save.history]);
+
   const handleQuickFight = useCallback(() => {
     soundEngine.unlock();
     soundEngine.playClick();
-    const candidates = generateArenaOpponents(save.player.level, Math.floor(Date.now() / 1000) % 97);
+    const candidates = generateArenaOpponents(save.player.level, Date.now(), getBoardSeed(save.player), recentOpponents);
     startBattleAgainst(candidates[1]);
-  }, [save.player.level, startBattleAgainst]);
+  }, [recentOpponents, save.player, startBattleAgainst]);
 
   /** classe et voie choisies sur l'accueil, reprises par l'écran de création */
   const [startWith, setStartWith] = useState<{ classId: BuildClassId; build?: string }>();
@@ -628,6 +679,31 @@ export default function App() {
     soundEngine.playClick();
     setScreen(save.onboarded === false ? 'onboarding' : 'cell');
   }, [save.onboarded]);
+
+  /** Combat guidé : juste après la création (il rapporte un niveau), ou rejoué depuis le guide. */
+  const startTraining = useCallback((hero: Brute, rewarded: boolean) => {
+    soundEngine.unlock();
+    setTraining({ hero: asTrainee(hero), partner: createTrainingPartner(), rewarded, over: false, gain: null });
+    setScreen('battle');
+  }, []);
+
+  const handleTrainingWon = useCallback(() => {
+    if (!training || training.over) return;
+    const gain = training.rewarded ? trainingReward(saveRef.current.player) : null;
+    if (gain) {
+      setSave((prev) =>
+        syncActiveSlot({ ...prev, player: { ...prev.player, xp: prev.player.xp + gain.xp, gold: prev.player.gold + gain.gold } })
+      );
+    }
+    setTraining({ ...training, over: true, gain });
+  }, [setSave, training]);
+
+  const leaveTraining = useCallback(() => {
+    setFirstFightHint(Boolean(training?.rewarded));
+    setTraining(null);
+    setLevelUpChoices(null);
+    setScreen('cell');
+  }, [training]);
 
   const handleCompleteOnboarding = useCallback(
     (name: string, classId: BuildClassId, appearance: BruteAppearance, build: string) => {
@@ -661,9 +737,9 @@ export default function App() {
       void reservePseudo(fresh.player.name, fresh.player.id);
       saveGameData(fresh);
       setSave(fresh);
-      setScreen('cell');
+      startTraining(fresh.player, true);
     },
-    [save.combatMode, save.musicMuted, save.muted, save.speedMultiplier, sponsorMaster]
+    [save.combatMode, save.musicMuted, save.muted, save.speedMultiplier, sponsorMaster, startTraining]
   );
 
   const handleJoinMaster = useCallback((masterId: string, masterName: string) => {
@@ -846,6 +922,7 @@ export default function App() {
               timestamp: Date.now(),
               opponentName: opp.name,
               opponentLevel: opp.level,
+              ...opponentRef(opp),
               opponentAppearance: opp.appearance,
               arenaId: finalSummary.arenaId,
               won,
@@ -1308,12 +1385,13 @@ export default function App() {
         return;
       }
       setLevelUpChoices(null);
-      if (screen === 'battle') {
+      if (training) leaveTraining();
+      else if (screen === 'battle') {
         setBattleSummary(null);
         setScreen('cell');
       }
     },
-    [countAvailableLevels, screen, setSave]
+    [countAvailableLevels, leaveTraining, screen, setSave, training]
   );
 
   /** « Plus tard » : les niveaux restants attendent dans la Cellule. */
@@ -1350,17 +1428,17 @@ export default function App() {
     const player = saveRef.current.player;
     const lastId = activeOpponent?.id;
     const nonce = Math.floor(Date.now() / 1000) % 9973;
+    const recent = [activeOpponent?.name ?? '', ...saveRef.current.history.map((h) => h.opponentName)];
+    const lately = new Set(recent.slice(0, 4).map((name) => name.toLowerCase()));
+    // un vrai joueur d'abord, sauf s'il sort d'un des derniers combats : un bot inédit vaut mieux que toujours le même
+    const rank = (o: Brute) => (!o.isRealPlayer ? 1 : lately.has(o.name.toLowerCase()) ? 2 : 0);
     const pickFrom = (list: Brute[]) =>
       list
         .filter((o) => o.id !== lastId && o.name !== activeOpponent?.name && canFightOpponent(player, o))
-        .sort(
-          (a, b) =>
-            Number(Boolean(b.isRealPlayer)) - Number(Boolean(a.isRealPlayer)) ||
-            Math.abs(a.level - player.level) - Math.abs(b.level - player.level)
-        )[0] ?? null;
+        .sort((a, b) => rank(a) - rank(b) || Math.abs(a.level - player.level) - Math.abs(b.level - player.level))[0] ?? null;
     const fallback = () => {
       for (let i = 0; i < 12; i++) {
-        const found = pickFrom(generateArenaOpponents(player.level, nonce + i));
+        const found = pickFrom(generateArenaOpponents(player.level, nonce + i, getBoardSeed(player), recent));
         if (found) return found;
       }
       return null;
@@ -1369,7 +1447,7 @@ export default function App() {
     const timer = window.setTimeout(() => {
       if (!cancelled) setQuickOpponent((prev) => prev ?? fallback());
     }, 1500);
-    void fetchMatchmakingOpponents(player, nonce).then(
+    void fetchMatchmakingOpponents(player, nonce, { recent }).then(
       (res) => {
         if (!cancelled) setQuickOpponent((prev) => prev ?? pickFrom(res.opponents) ?? fallback());
       },
@@ -1490,6 +1568,8 @@ export default function App() {
             setScreen('onboarding');
             return;
           }
+          // la fenêtre d'avant-combat s'ouvre par-dessus la Cellule : l'accueil ne la montre pas
+          setScreen('cell');
           handleQuickFight();
         }}
       />
@@ -1521,6 +1601,68 @@ export default function App() {
           onOpenAuth={hasPermanentAccount(authUser) ? undefined : () => setAuthModalReason('login')}
         />
         {accountLayer}
+      </>
+    );
+  }
+
+  if (screen === 'battle' && training) {
+    return (
+      <>
+        <BattleView
+          player={training.hero}
+          opponent={training.partner}
+          arenaId="colosseum"
+          battleSeed={1}
+          paused={false}
+          isFinished={training.over}
+          muted={save.muted}
+          musicMuted={save.musicMuted}
+          combatMode="manual"
+          speedMultiplier={1}
+          onTogglePause={() => undefined}
+          onToggleMute={handleToggleMute}
+          onToggleMusic={handleToggleMusic}
+          onToggleCombatMode={() => undefined}
+          onToggleSpeed={() => undefined}
+          onConsumeItem={() => undefined}
+          onBattleComplete={handleTrainingWon}
+          training
+          onSkipTraining={leaveTraining}
+        />
+
+        {training.over && !levelUpChoices && (
+          <TrainingDone
+            player={training.hero}
+            reward={training.gain}
+            nextLevel={save.player.level + 1}
+            onContinue={() => {
+              if (training.gain) {
+                handleOpenLevelUp();
+                return;
+              }
+              soundEngine.playClick();
+              leaveTraining();
+            }}
+          />
+        )}
+
+        {accountLayer}
+
+        {levelUpChoices && (
+          <LevelUpModal
+            key={save.player.level}
+            brute={save.player}
+            nextLevel={save.player.level + 1}
+            run={levelUpRun}
+            choices={levelUpChoices}
+            onPick={handlePickLevelUp}
+            onReroll={handleRerollLevelUp}
+            onLater={() => {
+              soundEngine.playClick();
+              leaveTraining();
+            }}
+          />
+        )}
       </>
     );
   }
@@ -1780,6 +1922,9 @@ export default function App() {
             onOpenDailyChest={handleOpenDailyChest}
             onOpenVictoryChest={handleOpenVictoryChest}
             onOpenColoredChest={handleOpenColoredChest}
+            firstFightHint={firstFightHint}
+            onCloseFirstFightHint={() => setFirstFightHint(false)}
+            onReplayTraining={() => startTraining(save.player, false)}
             onOpenForge={() => setScreen('forge')}
             onOpenShop={() => setScreen('shop')}
             onGoArena={() => {
@@ -1841,6 +1986,7 @@ export default function App() {
             selectedArena={save.selectedArena}
             initialTab={arenaInitialTab}
             fureur={save.fureur}
+            recentOpponents={recentOpponents}
             nowTick={nowTick}
             onSelectArena={handleSelectArena}
             onUpdatePlayer={handleUpdateBrute}
@@ -1864,7 +2010,8 @@ export default function App() {
           <HistoryView
             player={save.player}
             history={save.history}
-            onRematchRival={startBattleAgainst}
+            canFight={save.fureur.current >= FUREUR_CONFIG.fightCost}
+            onRematch={handleJournalRematch}
             onGoArena={() => {
               soundEngine.playClick();
               setArenaInitialTab('rivals');

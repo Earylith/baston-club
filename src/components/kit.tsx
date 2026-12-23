@@ -3,14 +3,14 @@
  * Règles : surfaces à plat, filets fins, une seule couleur d'action (rouge), l'or pour la monnaie.
  * Sur ordinateur, un écran tient dans la fenêtre : seules les listes défilent, dans leur cadre.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useDeferredValue } from 'react';
 import { ChevronDown, Coins, Crosshair, FlaskConical, Lock, Shield, Sparkles, Swords, X } from 'lucide-react';
 import { CELL_COURTYARD_BG, CELL_COURTYARD_GROUND_RATIO } from '../game/catalog';
 import { getBruteCombatClass, RARITY_META } from '../game/balance';
 import type { FighterPose } from '../game/fighterArt';
 import { drawBruteFrontInk } from '../game/ink/front';
-import { computeStageGroundLayout } from '../game/stageLayout';
-import { screenDpr } from '../game/renderQuality';
+import { computeStageGroundLayout, poserDecor } from '../game/stageLayout';
+import { ajusterToile, screenDpr } from '../game/renderQuality';
 import { getSpellSpec } from '../game/spells';
 import { Brute, EquippedGear, Rarity, SkillDef, WeaponId } from '../game/types';
 
@@ -268,7 +268,8 @@ export const ItemTile: React.FC<{
       onClick={onClick}
       title={name}
       aria-pressed={selected}
-      className={`group relative rounded-lg bg-[#211813] border text-left p-2 pb-1.5 flex flex-col gap-1.5 transition-colors cursor-pointer ${
+      // content-visibility : une tuile hors de l'écran garde sa place sans être calculée (la boutique en a 131)
+      className={`group relative rounded-lg bg-[#211813] border text-left p-2 pb-1.5 flex flex-col gap-1.5 transition-colors cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_150px] ${
         selected ? 'border-[#F3E9D8]' : 'border-[#33261D] hover:border-[#5A4535]'
       } ${state === 'locked' ? 'opacity-55' : ''}`}
     >
@@ -292,13 +293,16 @@ export const ItemTile: React.FC<{
   );
 };
 
-/** Grille de tuiles qui remplit la largeur. */
+/** Grille de tuiles qui remplit la largeur. Les tuiles visibles d'abord ; celles du dessous suivent sans faire attendre l'écran. */
 export const TileGrid: React.FC<{ children: React.ReactNode; min?: number }> = ({ children, min = 96 }) => {
   const desktop = useIsDesktop();
+  const all = useDeferredValue(true, false);
+  const tiles = React.Children.toArray(children);
+  const first = Math.ceil((window.innerWidth * window.innerHeight) / 14000);
   const m = desktop ? min : Math.max(80, Math.round(min * 0.74));
   return (
     <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${m}px, 1fr))` }}>
-      {children}
+      {all ? tiles : tiles.slice(0, first)}
     </div>
   );
 };
@@ -441,10 +445,7 @@ export const FighterPreview: React.FC<{
       const r = canvas.getBoundingClientRect();
       W = Math.max(160, r.width || 320);
       H = Math.max(120, r.height || 220);
-      const dpr = screenDpr();
-      canvas.width = Math.floor(W * dpr);
-      canvas.height = Math.floor(H * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ajusterToile(canvas, ctx, W, H, screenDpr());
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -468,7 +469,7 @@ export const FighterPreview: React.FC<{
       });
       ctx.clearRect(0, 0, W, H);
       if (bgOk) {
-        ctx.drawImage(bg, layout.bgLeft, layout.bgTop, layout.bgWidth, layout.bgHeight);
+        poserDecor(ctx, bg, layout.bgLeft, layout.bgTop, layout.bgWidth, layout.bgHeight);
         if (layout.foregroundFloorTop < H) {
           ctx.fillStyle = '#B87A3F';
           ctx.fillRect(0, layout.foregroundFloorTop - 1, W, H - layout.foregroundFloorTop + 2);

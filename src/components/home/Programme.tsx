@@ -9,7 +9,8 @@ import { GEAR_SET_LIST } from '../../game/gearSets';
 import { weaponIconUrl } from '../../game/ink/icons';
 import { BrutePortraitSvg } from '../BrutePortraitSvg';
 import { ChestArt } from '../ChestModal';
-import { InkCanvas, Painter, whenFree } from './InkCanvas';
+import { whenFree } from '../../game/ink/file';
+import { InkCanvas, Painter } from './InkCanvas';
 import { beast, freeze, shadow, voie } from './scenes';
 
 /** Le même loup à quatre âges. Le dernier se devine. */

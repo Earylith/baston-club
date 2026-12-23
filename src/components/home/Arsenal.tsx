@@ -3,7 +3,7 @@ import { GEAR_LIST, WEAPON_LIST } from '../../game/catalog';
 import { gearIconUrl, weaponIconUrl } from '../../game/ink/icons';
 import type { BruteAppearance, WeaponId } from '../../game/types';
 import { useMedia } from '../kit';
-import { whenFree } from './InkCanvas';
+import { whenFree } from '../../game/ink/file';
 import { LiveCanvas, LivePainter } from './LiveCanvas';
 import { figure } from './scenes';
 import { gearOfSet } from './showcase';

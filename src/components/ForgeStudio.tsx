@@ -53,7 +53,7 @@ import {
 } from '../game/fighterArt';
 import { drawBruteFrontInk } from '../game/ink/front';
 import { soundEngine } from '../game/soundEngine';
-import { computeStageGroundLayout } from '../game/stageLayout';
+import { computeStageGroundLayout, poserDecor } from '../game/stageLayout';
 import {
   describeMasteryPerRank,
   drillMastery,
@@ -76,7 +76,7 @@ import { TalentTreePanel } from './TalentTreePanel';
 import { TrainingCamp } from './TrainingCamp';
 import { EquipmentTab } from './EquipmentTab';
 import { Gold, ScreenHeader, Tabs, Toast } from './kit';
-import { screenDpr } from '../game/renderQuality';
+import { ajusterToile, screenDpr } from '../game/renderQuality';
 import { pointLines } from '../game/points';
 
 type AtelierTab = 'equip' | 'talents' | 'renfort' | 'mastery' | 'pets' | 'look' | 'camp';
@@ -164,10 +164,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
       const rect = canvas.getBoundingClientRect();
       cachedW = Math.max(1, Math.round(rect.width || 360));
       cachedH = Math.max(1, Math.round(rect.height || 220));
-      const dpr = screenDpr();
-      canvas.width = Math.max(1, Math.floor(cachedW * dpr));
-      canvas.height = Math.max(1, Math.floor(cachedH * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ajusterToile(canvas, ctx, cachedW, cachedH, screenDpr());
       lastDraw = 0;
     };
 
@@ -201,7 +198,7 @@ export const ForgeStudio: React.FC<ForgeStudioProps> = ({
       });
 
       if (bgLoaded) {
-        ctx.drawImage(bgImg, layout.bgLeft, layout.bgTop, layout.bgWidth, layout.bgHeight);
+        poserDecor(ctx, bgImg, layout.bgLeft, layout.bgTop, layout.bgWidth, layout.bgHeight);
         if (layout.foregroundFloorTop < h + 2) {
           const sy = Math.floor(bgImg.naturalHeight * 0.88);
           const sh = Math.max(2, bgImg.naturalHeight - sy);

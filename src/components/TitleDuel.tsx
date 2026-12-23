@@ -3,7 +3,7 @@ import { getBruteCombatClass } from '../game/balance';
 import { BattleDirector } from '../game/battleDirector';
 import { generateRivalBrute } from '../game/bruteGenerator';
 import { buildOf } from '../game/builds';
-import { AdaptiveQuality, screenDpr } from '../game/renderQuality';
+import { AdaptiveQuality, ajusterToile } from '../game/renderQuality';
 import type { ArenaId, Brute, BuildClassId } from '../game/types';
 
 /** Les affiches qui tournent : deux classes et une arène. */
@@ -102,10 +102,7 @@ export const TitleDuel: React.FC<TitleDuelProps> = ({ hero = null, inset = 0, on
     const resize = () => {
       w = Math.max(1, box.clientWidth);
       h = Math.max(1, box.clientHeight);
-      const dpr = screenDpr(quality.cap);
-      canvas.width = Math.floor(w * dpr);
-      canvas.height = Math.floor(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ajusterToile(canvas, ctx, w, h, quality.densite());
       paint();
     };
     resize();

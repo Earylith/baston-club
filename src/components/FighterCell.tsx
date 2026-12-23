@@ -67,7 +67,7 @@ import {
   isQuestClaimable,
 } from '../game/quests';
 import { soundEngine } from '../game/soundEngine';
-import { computeStageGroundLayout } from '../game/stageLayout';
+import { computeStageGroundLayout, poserDecor } from '../game/stageLayout';
 import {
   CharacterSlot,
   getUnlockedRosterSlots,
@@ -89,12 +89,13 @@ import { BrutePortraitSvg, GearIconSvg, PetIconSvg, WeaponIconSvg } from './Brut
 import { FullCombatStatsPanel } from './FullCombatStatsPanel';
 import { FureurBadge } from './FureurBadge';
 import { GameGuideModal, GuideTab } from './GameGuideModal';
+import { FirstFightHint } from './Training';
 import { PetKennel, PetLevelTrack } from './PetKennel';
 import { computeFullCombatStats } from '../game/combatStats';
 import { buildChallengeUrl, checkPseudoAvailability, DEFAULT_ELO, formatPseudo, formatPseudoLive, getLadderTier, publishBruteSnapshot } from '../game/pvpService';
 import { STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import { getMaxPetLevelForBrute, getPetLevel, getPetStage, getPetUpgradeCost, MAX_PET_LEVEL, PET_STAGE_LABELS } from '../game/pets';
-import { screenDpr } from '../game/renderQuality';
+import { ajusterToile, screenDpr } from '../game/renderQuality';
 import { Btn, Panel, PanelTitle } from './kit';
 
 interface FighterCellProps {
@@ -119,6 +120,10 @@ interface FighterCellProps {
   onOpenLadder?: () => void;
   onQuickFight: () => void;
   onOpenLevelUp?: () => void;
+  /** il sort du combat guidé : on lui montre où trouver son premier adversaire */
+  firstFightHint?: boolean;
+  onCloseFirstFightHint?: () => void;
+  onReplayTraining?: () => void;
   /** niveaux gagnés et pas encore pris : on peut tous les rattraper d'ici */
   pendingLevels?: number;
 }
@@ -159,6 +164,9 @@ export const FighterCell: React.FC<FighterCellProps> = ({
   onOpenLadder,
   onQuickFight,
   onOpenLevelUp,
+  firstFightHint = false,
+  onCloseFirstFightHint,
+  onReplayTraining,
   pendingLevels = 0,
 }) => {
   const [previewWeaponIdx, setPreviewWeaponIdx] = useState(0);
@@ -268,10 +276,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
       const rect = canvas.getBoundingClientRect();
       cachedW = Math.max(1, Math.round(rect.width || 360));
       cachedH = Math.max(1, Math.round(rect.height || 260));
-      const dpr = screenDpr();
-      canvas.width = Math.max(1, Math.floor(cachedW * dpr));
-      canvas.height = Math.max(1, Math.floor(cachedH * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ajusterToile(canvas, ctx, cachedW, cachedH, screenDpr());
       lastDraw = 0;
     };
 
@@ -305,7 +310,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
       });
 
       if (bgLoaded) {
-        ctx.drawImage(bgImg, layout.bgLeft, layout.bgTop, layout.bgWidth, layout.bgHeight);
+        poserDecor(ctx, bgImg, layout.bgLeft, layout.bgTop, layout.bgWidth, layout.bgHeight);
         if (layout.foregroundFloorTop < h + 2) {
           const sy = Math.floor(bgImg.naturalHeight * 0.88);
           const sh = Math.max(2, bgImg.naturalHeight - sy);
@@ -823,8 +828,10 @@ export const FighterCell: React.FC<FighterCellProps> = ({
             </div>
           )}
 
+          {firstFightHint && onCloseFirstFightHint && <FirstFightHint onClose={onCloseFirstFightHint} />}
+
           <div className="grid grid-cols-[1fr_auto] gap-2 shrink-0">
-            <Btn kind="primary" size="lg" block onClick={onGoArena} data-testid="cell-fight">
+            <Btn kind="primary" size="lg" block onClick={onGoArena} data-testid="cell-fight" className={firstFightHint ? 'lesson-go' : ''}>
               <Swords className="w-5 h-5" />
               Combattre
             </Btn>
@@ -1540,6 +1547,7 @@ export const FighterCell: React.FC<FighterCellProps> = ({
           initialTab={guideTab}
           highlightClassId={combatClass.id}
           level={brute.level}
+          onReplayTraining={onReplayTraining}
           onClose={() => setGuideTab(null)}
         />
       )}

@@ -2,6 +2,8 @@
 
 /* Téléphone couché : assez large, mais très peu de hauteur. */
 @custom-variant short (@media (max-height: 30rem) and (min-width: 40rem));
+/* Très petit téléphone tenu droit, barres du navigateur comprises. */
+@custom-variant squat (@media (max-height: 37.5rem) and (max-width: 39.99rem));
 
 @layer base {
   :root {
@@ -233,6 +235,12 @@ button:focus-visible {
 }
 @keyframes toast-in { from { transform: translate(-50%, 8px); opacity: 0; } to { transform: translate(-50%, 0); opacity: 1; } }
 .toast-in { animation: toast-in 180ms ease-out; }
+
+/* Combat guidé : le bouton à toucher respire, la flèche ou la main bouge à peine. */
+@keyframes lesson-go { from { transform: scale(1); } to { transform: scale(1.03); } }
+.lesson-go { animation: lesson-go 620ms ease-in-out infinite alternate; }
+@keyframes lesson-hand { from { transform: translateY(-2px); } to { transform: translateY(3px); } }
+.lesson-hand { animation: lesson-hand 620ms ease-in-out infinite alternate; }
 
 /* Barres de défilement discrètes dans les cadres. */
 * { scrollbar-width: thin; scrollbar-color: #3A2C22 transparent; }

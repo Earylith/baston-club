@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity,
   BarChart3,
@@ -37,6 +37,7 @@ import {
   adminUpdateFighter,
   DEFAULT_ADMIN_CONFIG,
   fetchAdminDashboardData,
+  fetchBattlesSince,
   GlobalBattleLog,
   LocalGodAction,
   saveAdminGlobalConfig,
@@ -102,6 +103,8 @@ export const ControlCenterView: React.FC<ControlCenterViewProps> = ({
   const [data, setData] = useState<AdminDashboardSnapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [autoLive, setAutoLive] = useState(false);
+  const dataRef = useRef(data);
+  dataRef.current = data;
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -177,13 +180,27 @@ export const ControlCenterView: React.FC<ControlCenterViewProps> = ({
     void refresh();
   }, [refresh]);
 
+  // Suivi en direct : seulement les nouveaux combats. Tout relire toutes les 15 s viderait le quota de la base en un quart d'heure.
   useEffect(() => {
     if (!autoLive) return;
     const id = window.setInterval(() => {
-      void refresh();
+      if (document.visibilityState === 'hidden') return;
+      const known = dataRef.current?.battles ?? [];
+      void fetchBattlesSince(known[0]?.timestamp ?? Date.now() - 60 * 60 * 1000)
+        .then((fresh) => {
+          if (!fresh.length) return;
+          setData((prev) => {
+            if (!prev) return prev;
+            const ids = new Set(prev.battles.map((b) => b.id));
+            return { ...prev, battles: [...fresh.filter((b) => !ids.has(b.id)), ...prev.battles].slice(0, 400) };
+          });
+        })
+        .catch(() => {
+          // coupure passagère : le prochain passage réessaie
+        });
     }, 15000);
     return () => window.clearInterval(id);
-  }, [autoLive, refresh]);
+  }, [autoLive]);
 
   const accounts = data?.accounts ?? [];
   const fighters = data?.fighters ?? [];
@@ -619,7 +636,7 @@ export const ControlCenterView: React.FC<ControlCenterViewProps> = ({
               }`}
             >
               <Radio className={`w-3.5 h-3.5 ${autoLive ? 'animate-pulse' : ''}`} />
-              <span>{autoLive ? 'Live 15s ON' : 'Live 15s'}</span>
+              <span>{autoLive ? 'Combats en direct : oui' : 'Combats en direct'}</span>
             </button>
             <Btn kind="gold" size="sm" onClick={() => void refresh()} disabled={loading}>
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />

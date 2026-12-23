@@ -38,6 +38,7 @@ import {
   createBossBrute,
   rollBossLoot,
   generateArenaOpponents,
+  getBoardSeed,
   generateRivalBrute,
   getEquippedActiveSpells,
   getLeagueForLevel,
@@ -63,13 +64,15 @@ import {
 import { BrutePortraitSvg, PetIconSvg, WeaponIconSvg } from './BrutePortraitSvg';
 import { FighterProfileModal } from './FighterProfileModal';
 import { FureurBadge } from './FureurBadge';
-import { Btn, PanelTitle, Screen, ScreenHeader, SpellGlyph, TabDef, Tabs, useIsDesktop } from './kit';
+import { Btn, PanelTitle, Screen, ScreenHeader, SpellGlyph, TabDef, Tabs } from './kit';
 
 interface ArenaLobbyProps {
   player: Brute;
   selectedArena: ArenaId;
   initialTab?: 'rivals' | 'ladder' | 'defenses';
   fureur?: FureurState;
+  /** noms des derniers adversaires, du plus récent au plus ancien : on évite de les reproposer */
+  recentOpponents: readonly string[];
   nowTick?: number;
   onSelectArena: (arenaId: ArenaId) => void;
   onUpdatePlayer: (updated: Brute) => void;
@@ -93,7 +96,7 @@ const RewardLine: React.FC<{ xp: number; gold: number; mult: number }> = ({ xp, 
       Victoire : <span className="text-[#E8B54A]">+{xp}&nbsp;XP · +{gold}&nbsp;or</span>
       {pct !== 0 && (
         <span className={pct > 0 ? 'text-[#4ADE80]' : 'text-[#F2876A]'}>
-          {' '}·&nbsp;{`${pct > 0 ? '+' : '−'}${Math.abs(pct)}\u00A0%`}
+          &nbsp;· {`${pct > 0 ? '+' : '−'}${Math.abs(pct)}\u00A0%`}
         </span>
       )}
     </p>
@@ -108,11 +111,16 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
   selectedArena,
   initialTab = 'rivals',
   fureur,
+  recentOpponents,
   nowTick = Date.now(),
   onSelectArena,
   onUpdatePlayer,
   onChallenge,
 }) => {
+  const [view, setView] = useState<'rivals' | 'ladder' | 'defenses' | 'champions' | 'name'>(initialTab);
+  useEffect(() => {
+    setView(initialTab);
+  }, [initialTab]);
   const [refreshNonce, setRefreshNonce] = useState(0);
   const [customName, setCustomName] = useState('');
   const [customError, setCustomError] = useState('');
@@ -126,8 +134,14 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
 
   const fallbackOpponents = useMemo(
     () =>
-      generateArenaOpponents(player.level, refreshNonce).map((b) => ({ ...b, onlineElo: b.elo, isRealPlayer: false })),
-    [player.level, refreshNonce]
+      generateArenaOpponents(player.level, refreshNonce, getBoardSeed(player), recentOpponents).map((b) => ({
+        ...b,
+        onlineElo: b.elo,
+        isRealPlayer: false,
+      })),
+    // les bots changent après chaque combat, pas quand on s'équipe
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [player.id, player.level, player.wins, player.losses, refreshNonce, recentOpponents]
   );
   const [opponents, setOpponents] = useState<Brute[]>(fallbackOpponents);
   const [realPlayerCount, setRealPlayerCount] = useState(0);
@@ -152,7 +166,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
   useEffect(() => {
     let cancelled = false;
     setLoadingDefenses(true);
-    void fetchDefenseLog(player.id, 20).then((rows) => {
+    void fetchDefenseLog(player.id, 20, refreshNonce).then((rows) => {
       if (cancelled) return;
       setDefenses(rows);
       setLoadingDefenses(false);
@@ -203,7 +217,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     let cancelled = false;
     setLoadingMatchmaking(true);
     setOpponents(fallbackOpponents);
-    void fetchMatchmakingOpponents(player, refreshNonce).then((res) => {
+    void fetchMatchmakingOpponents(player, refreshNonce, { recent: recentOpponents, reread: refreshNonce > 0 }).then((res) => {
       if (cancelled) return;
       setOpponents(res.opponents);
       setRealPlayerCount(res.realPlayerCount);
@@ -215,10 +229,13 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     };
   }, [player.id, player.level, playerElo, refreshNonce, fallbackOpponents]);
 
+  // le classement n'est lu que si on l'ouvre : c'est la plus grosse lecture de l'arène
+  const ladderOpen = view === 'ladder';
   useEffect(() => {
+    if (!ladderOpen) return;
     let cancelled = false;
     setLoadingLadder(true);
-    void fetchLeaderboard(player, 50).then((res) => {
+    void fetchLeaderboard(player, 50, refreshNonce).then((res) => {
       if (cancelled) return;
       setLadderEntries(res.entries);
       setPlayerRank(res.playerRank);
@@ -228,7 +245,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [player.id, player.level, playerElo, player.wins, player.losses, refreshNonce]);
+  }, [ladderOpen, player.id, player.level, playerElo, player.wins, player.losses, refreshNonce]);
 
   const currentLeague = useMemo(() => getLeagueForLevel(player.level), [player.level]);
   const nextLeague = useMemo(
@@ -330,11 +347,6 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     onUpdatePlayer({ ...player, favoriteWeapon: weaponId });
   };
 
-  const [view, setView] = useState<'rivals' | 'ladder' | 'defenses' | 'champions' | 'name'>(initialTab);
-  useEffect(() => {
-    setView(initialTab);
-  }, [initialTab]);
-  const desktop = useIsDesktop();
   const MATCH_HEX: Record<string, string> = { Favorable: '#4ADE80', 'Équilibré': '#E8B54A', 'Défi': '#F2876A', Redoutable: '#F87171' };
   const canFight = !fureur || fureur.current >= FUREUR_CONFIG.fightCost;
   const nextFureurMs = fureur ? getMsUntilNextFureur(fureur, nowTick) : 0;
@@ -464,7 +476,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
             ? realPlayerCount > 0
               ? `En ligne · ${realPlayerCount}/${opponents.length} vrais joueurs`
               : 'En ligne · bots en attente d’autres joueurs de votre niveau'
-            : 'Mode local · configurez Firebase (.env) pour affronter les vrais joueurs'}
+            : 'Les autres joueurs sont injoignables pour le moment : des bots les remplacent'}
         </span>
         <span className="font-mono-num font-bold" style={{ color: playerTier.color }}>
           {playerTier.label} · {playerElo} ELO
@@ -506,7 +518,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
                   </span>
                 </div>
                 <p className="text-xs text-[#A8957D] leading-snug font-mono-num">
-                  {getBruteCombatClass(rival).name} · niveau&nbsp;{rival.level} · IP&nbsp;{rp} · {rivalElo}&nbsp;ELO
+                  {getBruteCombatClass(rival).name}&nbsp;· niveau&nbsp;{rival.level}&nbsp;· IP&nbsp;{rp}&nbsp;· {rivalElo}&nbsp;ELO
                 </p>
                 <RewardLine xp={gain.xp} gold={gain.gold} mult={gain.mult} />
                 <p className="hidden sm:block text-[11px] text-[#958169] font-mono-num break-words leading-snug">
@@ -823,7 +835,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
     <div className="max-w-xl space-y-3" data-testid="arena-search-players">
       <form onSubmit={handleCustomChallenge} className="space-y-2.5">
         <p className="text-xs sm:text-sm text-[#A8957D]">
-          Recherchez un <strong className="text-[#FAF1E2]">vrai joueur</strong> par son pseudo ou collez un{' '}
+          Recherchez un <strong className="text-[#FAF1E2]">vrai joueur</strong> par son pseudo (le début suffit) ou collez un{' '}
           <strong className="text-[#FEF08A]">lien de défi (?defi=…)</strong>.
         </p>
         <div className="flex gap-2">
@@ -933,7 +945,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
         </div>
         <span className="inline-flex items-center gap-1.5 rounded-lg bg-[#18120E] border border-[#33261D] px-2.5 py-1 text-[11px] text-[#C8B092]">
           <Globe className={`w-3.5 h-3.5 ${isOnline ? 'text-[#4ADE80]' : 'text-[#A8957D]'}`} />
-          {isOnline ? 'Classement en ligne' : 'Classement local'}
+          {isOnline ? 'Classement en ligne' : 'Classement injoignable pour le moment'}
         </span>
       </div>
 
@@ -1167,7 +1179,7 @@ export const ArenaLobby: React.FC<ArenaLobbyProps> = ({
   );
 
   const tabs: TabDef<'rivals' | 'ladder' | 'defenses' | 'champions' | 'name'>[] = [
-    { id: 'rivals', label: desktop ? 'Rivaux du jour' : 'Rivaux' },
+    { id: 'rivals', label: 'Rivaux' },
     { id: 'ladder', label: 'Classement' },
     { id: 'defenses', label: defenses.length > 0 ? `Défenses (${defenses.length})` : 'Défenses' },
     { id: 'champions', label: `Champions ${defeatedCount}/${BOSSES.length}` },

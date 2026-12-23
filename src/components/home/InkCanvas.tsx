@@ -1,8 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { ARENAS, CELL_COURTYARD_BG, CELL_COURTYARD_GROUND_RATIO } from '../../game/catalog';
+import { enqueue, type Job } from '../../game/ink/file';
 import { setInkScene } from '../../game/ink/palette';
-import { screenDpr } from '../../game/renderQuality';
+import { pixelsDe, screenDpr } from '../../game/renderQuality';
 import type { ArenaId } from '../../game/types';
+import { poserDecor } from '../../game/stageLayout';
 
 /**
  * Scènes dessinées de l'accueil. Chacune se peint une seule fois, quand on s'en approche, sur une toile cachée
@@ -58,64 +60,9 @@ export function paintScene(ctx: CanvasRenderingContext2D, w: number, h: number, 
   const k = Math.max(w / iw, ground / foot) * zoom;
   const x = Math.min(0, Math.max(w - iw * k, w / 2 - at * iw * k));
   const y = ground - foot * k;
-  ctx.drawImage(img, x, y, iw * k, ih * k);
+  poserDecor(ctx, img, x, y, iw * k, ih * k);
   const end = y + ih * k;
   if (end < h) ctx.drawImage(img, 0, ih * 0.93, iw, ih * 0.07, x, end - 1, iw * k, h - end + 2);
-}
-
-/* ---------- la file commune ---------- */
-
-interface Job {
-  /** la lumière du décor en cours : reposée avant chaque étape, d'autres scènes ont pu passer entre-temps */
-  scene: SceneId;
-  steps: Iterator<void>;
-  dead: boolean;
-  done: () => void;
-}
-const BUDGET_MS = 6;
-const jobs: Job[] = [];
-let ticking = false;
-
-function tick(): void {
-  const t0 = performance.now();
-  while (jobs.length && performance.now() - t0 < BUDGET_MS) {
-    const job = jobs[0];
-    if (job.dead) {
-      jobs.shift();
-      continue;
-    }
-    setInkScene(job.scene);
-    if (job.steps.next().done) {
-      jobs.shift();
-      job.done();
-    }
-  }
-  ticking = jobs.length > 0;
-  if (ticking) requestAnimationFrame(tick);
-}
-
-function enqueue(steps: Iterator<void>, done: () => void): Job {
-  const job: Job = { steps, done, dead: false, scene: 'cour' };
-  jobs.push(job);
-  if (!ticking) {
-    ticking = true;
-    requestAnimationFrame(tick);
-  }
-  return job;
-}
-
-/** Un petit travail de dessin (une icône) rangé dans la file commune. */
-export function whenFree(work: () => void): () => void {
-  const job = enqueue(
-    (function* () {
-      work();
-      yield;
-    })(),
-    () => {}
-  );
-  return () => {
-    job.dead = true;
-  };
 }
 
 interface InkCanvasProps {
@@ -154,13 +101,11 @@ export const InkCanvas: React.FC<InkCanvasProps> = ({ paint, scenes = [], versio
       await Promise.all(latest.current.scenes.map(loadScene));
       if (gone || size !== key) return;
       if (job) job.dead = true;
-      const dpr = screenDpr();
       const hidden = document.createElement('canvas');
-      hidden.width = Math.round(w * dpr);
-      hidden.height = Math.round(h * dpr);
+      [hidden.width, hidden.height] = pixelsDe(canvas, w, h, screenDpr());
       const ctx = hidden.getContext('2d');
       if (!ctx) return;
-      ctx.scale(dpr, dpr);
+      ctx.scale(hidden.width / w, hidden.height / h);
       const stage: Stage = {
         ctx,
         w,

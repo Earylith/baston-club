@@ -16,6 +16,7 @@ import {
   Music,
   Pause,
   PawPrint,
+  Pointer,
   RefreshCw,
   ScrollText,
   Shield,
@@ -40,6 +41,7 @@ import { STANCE_GUIDE } from '../game/gameGuide';
 import { ARENAS, CONSUMABLES, CONSUMABLE_LIST, PETS, SKILLS, WEAPONS } from '../game/catalog';
 import { BattleDirector, BattleHudSnapshot } from '../game/battleDirector';
 import { soundEngine } from '../game/soundEngine';
+import { fightTip, getLesson, TrainingSession } from '../game/training';
 import { RESOURCE, RESOURCE_META, reservePower, resourceKindOf } from '../game/spells';
 import {
   ArenaId,
@@ -56,7 +58,8 @@ import {
 } from '../game/types';
 import { BrutePortraitSvg, FlaskIcon, WeaponIconSvg } from './BrutePortraitSvg';
 import { useIsDesktop, useMedia } from './kit';
-import { AdaptiveQuality, screenDpr } from '../game/renderQuality';
+import { LessonPanel } from './Training';
+import { AdaptiveQuality, ajusterToile } from '../game/renderQuality';
 
 interface BattleViewProps {
   player: Brute;
@@ -76,6 +79,9 @@ interface BattleViewProps {
   onToggleSpeed: () => void;
   onConsumeItem: (id: ConsumableId) => void;
   onBattleComplete: (summary: CombatSummary) => void;
+  /** combat guidé, juste après la création : une consigne à la fois, un seul bouton allumé */
+  training?: boolean;
+  onSkipTraining?: () => void;
 }
 
 const EMPTY_STATUS: StatusSnapshot = {
@@ -247,6 +253,8 @@ interface FighterHudProps {
   statuses: StatusChip[];
   /** place pour écrire les états en toutes lettres et nommer l'arme */
   roomy: boolean;
+  /** combat guidé : ni Furie ni Posture, on ne montre que ce que la leçon explique */
+  simple?: boolean;
   children?: React.ReactNode;
 }
 
@@ -318,7 +326,7 @@ const FighterHud: React.FC<FighterHudProps> = (p) => {
             )}
           </div>
 
-          <div className="mt-1 grid grid-cols-2 gap-x-2.5 gap-y-1 sm:mt-1.5 sm:grid-cols-3 sm:gap-x-3 short:mt-1 short:grid-cols-2">
+          <div className={`mt-1 grid grid-cols-2 gap-x-2.5 gap-y-1 sm:mt-1.5 sm:gap-x-3 short:mt-1 short:grid-cols-2 ${p.simple ? 'sm:grid-cols-1' : 'sm:grid-cols-3'}`}>
             {/* Mana (arcaniste) ou Énergie : ce que coûtent les sorts et les techniques. */}
             <Gauge
               testId={`${p.side}-resource`}
@@ -331,8 +339,10 @@ const FighterHud: React.FC<FighterHudProps> = (p) => {
               mirrored={right}
               title={`${res.label} : paie les ${p.resourceKind === 'mana' ? 'sorts' : 'techniques'} et remonte à chaque tour. Plus il en reste au moment du lancer, plus ils frappent fort : −20 % à sec, +20 % au maximum.`}
               valueText={`${Math.round(p.resource)}`}
-              note={reserveNote(p.resource)}
+              note={p.simple ? undefined : reserveNote(p.resource)}
             />
+            {!p.simple && (
+              <>
             <Gauge
               label="Furie"
               Icon={Flame}
@@ -358,6 +368,8 @@ const FighterHud: React.FC<FighterHudProps> = (p) => {
               title="Posture : à zéro, le combattant est étourdi un tour"
               valueText={`${Math.round(p.posture)}`}
             />
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -453,6 +465,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
   onToggleSpeed,
   onConsumeItem,
   onBattleComplete,
+  training = false,
+  onSkipTraining,
 }) => {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -543,7 +557,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
       (snap) => setHud(snap),
       () => {
         onCompleteRef.current(director.session.getSummary());
-      }
+      },
+      training ? new TrainingSession(playerRef.current) : undefined
     );
     directorRef.current = director;
 
@@ -564,10 +579,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
       cachedW = Math.max(1, stageEl.clientWidth);
       cachedH = Math.max(1, stageEl.clientHeight);
       measureInset();
-      const dpr = screenDpr(quality.cap);
-      canvas.width = Math.max(1, Math.floor(cachedW * dpr));
-      canvas.height = Math.max(1, Math.floor(cachedH * dpr));
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ajusterToile(canvas, ctx, cachedW, cachedH, quality.densite());
       // Redimensionner vide le canevas : on redessine tout de suite, sinon une image noire passe à l'écran.
       director.render(ctx, cachedW, cachedH, topInset);
       dirtyWhileIdle = true;
@@ -617,7 +629,13 @@ export const BattleView: React.FC<BattleViewProps> = ({
       window.removeEventListener('resize', resize);
       directorRef.current = null;
     };
-  }, [arenaId, battleSeed]);
+  }, [arenaId, battleSeed, training]);
+
+  /** Dans le combat guidé, appuyer trop tôt ne verrouille pas la parade. */
+  const parry = () => {
+    if (training && !hudRef.current.parryWindowOpen) return;
+    directorRef.current?.attemptActiveParry();
+  };
 
   const [showLog, setShowLog] = useState(false);
   const [showIntentTip, setShowIntentTip] = useState(false);
@@ -635,11 +653,11 @@ export const BattleView: React.FC<BattleViewProps> = ({
         onToggleMute();
       } else if (e.code === 'KeyR') {
         e.preventDefault();
-        directorRef.current?.attemptActiveParry();
+        parry();
       } else if (e.code === 'Space') {
         e.preventDefault();
         if (hudRef.current.parryWindowOpen) {
-          directorRef.current?.attemptActiveParry();
+          parry();
         } else {
           directorRef.current?.triggerFurieNow();
         }
@@ -711,7 +729,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const handleParryClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     e.currentTarget.blur();
     soundEngine.unlock();
-    directorRef.current?.attemptActiveParry();
+    parry();
   };
 
   const handleFurieClick = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -736,7 +754,25 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const rightClassDef = COMBAT_CLASSES[hud.rightClassId];
   const manual = combatMode === 'manual';
   const myTurn = manual && hud.awaitingManualInput && !isFinished;
-  const isNewPlayer = player.wins + player.losses < 3;
+  /** trois premiers vrais combats : un conseil à chaque tour, à la place de « Choisissez votre action ! » */
+  const isNewPlayer = !training && player.wins + player.losses < 3;
+  const tip =
+    myTurn && isNewPlayer
+      ? fightTip({
+          firstTurn: hud.turn <= 1,
+          hpPct: (hud.leftHp / Math.max(1, hud.leftMaxHp)) * 100,
+          canHeal: (hud.consumables.potion_soin ?? 0) > 0 && !hud.itemUsedThisTurn,
+          actions: hud.manualActions,
+          foeGuarding: hud.rightStatus.guardActive,
+          intent: hud.rightIntent,
+        })
+      : null;
+  /* Combat guidé : la leçon suit les gestes déjà faits. */
+  const guided = training ? (directorRef.current?.session as TrainingSession | undefined) : undefined;
+  const lessonId = !guided || isFinished ? null : hud.parryWindowOpen ? 'parry' : hud.awaitingManualInput ? guided.move : null;
+  const lessonsDone = guided ? guided.step + (guided.parried ? 1 : 0) : 0;
+  const showIntent = training ? (guided?.step ?? 0) >= 2 : true;
+  const pointAtIntent = lessonId === 'guard';
   /** en Auto, le combattant choisit sa posture tant qu'on ne lui en impose pas une */
   const freeStance = !manual && hud.playerConduct === 'ia';
   const shownStance = manual || freeStance ? hud.playerStance : (hud.playerConduct as CombatStance);
@@ -748,6 +784,25 @@ export const BattleView: React.FC<BattleViewProps> = ({
   const wide = useMedia('(min-width: 40rem)');
   const roomy = useIsDesktop();
   wideRef.current = wide;
+  /*
+   * Hors ordinateur, tout doit tenir sans défiler : la première technique passe avant le coup spécial,
+   * et l'arme (ou la relique à saisir) rejoint les potions tant qu'il y reste de la place.
+   */
+  const isPickup = (a: ManualAction) => a.kind === 'swap_weapon' || a.kind === 'grab_relic';
+  const compactDeck = manual && !training && !roomy;
+  const besidePotions =
+    compactDeck && availableConsumables.length > 0 && availableConsumables.length < 3 ? hud.manualActions.find(isPickup) : undefined;
+  const firstSpellId = hud.manualActions.find((a) => a.kind === 'spell')?.id;
+  const deckRank = (a: ManualAction): number => {
+    if (a.kind === 'spell') return a.id === firstSpellId ? 1 : 4;
+    if (a.kind === 'class_special') return 2;
+    // une relique ne reste pas toujours là : elle passe devant les autres techniques
+    if (a.kind === 'grab_relic') return 3;
+    return a.kind === 'swap_weapon' ? 5 : 0;
+  };
+  const deck = compactDeck
+    ? hud.manualActions.filter((a) => a !== besidePotions).sort((a, b) => deckRank(a) - deckRank(b))
+    : hud.manualActions;
   const toolBtn =
     'inline-flex min-h-[34px] min-w-[34px] items-center justify-center gap-1 rounded-lg bg-[#2A1E17] px-2 text-[#FAF1E2] transition-colors hover:bg-[#3A2A20] cursor-pointer';
 
@@ -785,6 +840,41 @@ export const BattleView: React.FC<BattleViewProps> = ({
     </button>
   );
 
+  const soundBtn = (
+    <button
+      type="button"
+      tabIndex={-1}
+      onClick={(e) => {
+        e.currentTarget.blur();
+        onToggleMute();
+      }}
+      aria-label={muted ? 'Activer le son' : 'Couper le son'}
+      title={muted ? 'Activer le son' : 'Couper le son'}
+      className={toolBtn}
+    >
+      {muted ? <VolumeX className="h-4 w-4 text-[#F87171]" /> : <Volume2 className="h-4 w-4" />}
+    </button>
+  );
+
+  const lessonTools = (
+    <div className="flex shrink-0 items-center gap-1.5">
+      {soundBtn}
+      <button
+        type="button"
+        data-testid="training-skip"
+        onClick={(e) => {
+          e.currentTarget.blur();
+          soundEngine.playClick();
+          onSkipTraining?.();
+        }}
+        className={`${toolBtn} px-3 font-display text-xs font-bold`}
+      >
+        <SkipForward className="h-3.5 w-3.5" />
+        Passer le tuto
+      </button>
+    </div>
+  );
+
   const tools = (
     <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
       <button
@@ -817,19 +907,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
           <Music className={`h-4 w-4 ${musicMuted || muted ? 'text-[#7A624B]' : 'text-[#FACC15]'}`} />
         </button>
       )}
-      <button
-        type="button"
-        tabIndex={-1}
-        onClick={(e) => {
-          e.currentTarget.blur();
-          onToggleMute();
-        }}
-        aria-label={muted ? 'Activer le son' : 'Couper le son'}
-        title={muted ? 'Activer le son' : 'Couper le son'}
-        className={toolBtn}
-      >
-        {muted ? <VolumeX className="h-4 w-4 text-[#F87171]" /> : <Volume2 className="h-4 w-4" />}
-      </button>
+      {soundBtn}
       <button
         type="button"
         tabIndex={-1}
@@ -857,6 +935,77 @@ export const BattleView: React.FC<BattleViewProps> = ({
     </div>
   );
 
+  /** Un bouton d'action, dans la grille ou à côté des potions. */
+  const actionButton = (action: ManualAction) => {
+    const isReady = hud.awaitingManualInput && !action.disabled && !paused;
+    const special = action.kind === 'class_special';
+    const lit = training && isReady;
+    const filled = isReady && (lit || special || action.kind === 'attack');
+    const fill = lit ? '#FACC15' : special ? leftClassDef.accentColor : '#D94126';
+    const { Icon, color } = ACTION_META[action.kind] ?? ACTION_META.spell;
+    const spellDef = action.kind === 'spell' && action.skillId ? SKILLS[action.skillId] : undefined;
+    const label = special ? leftClassDef.specialName : spellDef?.name ?? action.label;
+    const sub = action.sublabel;
+    // Coût du sort : pastille à la couleur de la ressource, rouge s'il en manque.
+    const cost = action.kind === 'spell' ? action.cost ?? 0 : 0;
+    const short = cost > 0 && action.affordable === false;
+    const myRes = RESOURCE_META[hud.leftStatus.resourceKind];
+    const costChip = (where: string) => (
+      <span
+        data-testid="spell-cost"
+        title={`Coûte ${cost} ${myRes.label}`}
+        className={`shrink-0 rounded px-1 font-mono-num text-[10px] font-bold leading-[15px] ${where}`}
+        style={costStyle}
+      >
+        {cost}
+      </span>
+    );
+    const costStyle: React.CSSProperties = short
+      ? { backgroundColor: '#3A1512', color: '#FCA5A5' }
+      : isReady
+      ? { backgroundColor: myRes.color, color: hud.leftStatus.resourceKind === 'mana' ? '#FFFFFF' : '#1E130D' }
+      : { backgroundColor: '#2A1E17', color: '#8B7663' };
+    return (
+      <button
+        key={action.id}
+        type="button"
+        tabIndex={-1}
+        disabled={!isReady}
+        title={spellDef?.description ?? (special ? leftClassDef.specialDesc : undefined)}
+        onClick={(e) => handleManualAction(action, e)}
+        data-lit={lit || undefined}
+        className={`relative flex min-h-[42px] min-w-0 flex-col justify-center gap-0.5 rounded-lg px-2 py-1 text-left transition-[transform,background-color] duration-100 active:translate-y-px sm:min-h-[44px] ${
+          training && special ? 'col-span-2 sm:col-span-1 short:col-span-2' : ''
+        } ${lit ? 'lesson-go' : ''} ${
+          !isReady
+            ? 'cursor-not-allowed bg-[#1F1611] text-[#7A6552]'
+            : filled
+            ? 'cursor-pointer'
+            : 'cursor-pointer bg-[#33251C] text-[#FAF1E2] hover:bg-[#443125]'
+        }`}
+        style={filled ? { backgroundColor: fill, color: readableTextOn(fill) } : undefined}
+      >
+        {lit && <Pointer aria-hidden className={`lesson-hand absolute bottom-1 right-2 h-[18px] w-[18px] ${cost > 0 ? 'short:bottom-auto short:top-1.5' : ''}`} />}
+        <span className="flex w-full items-start gap-1.5 font-display text-[12px] font-extrabold leading-tight sm:text-[13px]">
+          <Icon className="mt-px h-3.5 w-3.5 shrink-0" style={isReady && !filled ? { color } : undefined} />
+          <span className="min-w-0 break-words">{label}</span>
+          {cost > 0 && costChip('ml-auto short:hidden')}
+          <kbd
+            className={`hidden shrink-0 font-mono-num text-[10px] font-bold opacity-70 lg:inline ${cost > 0 ? '' : 'ml-auto'}`}
+          >
+            {action.hotkey}
+          </kbd>
+        </span>
+        <span className="flex w-full items-end justify-between gap-1.5">
+          <span className={`min-w-0 text-[10px] font-semibold leading-tight sm:text-[11px] ${short ? 'text-[#FCA5A5]' : 'opacity-85'}`}>
+            {sub}
+          </span>
+          {cost > 0 && costChip('hidden short:inline')}
+        </span>
+      </button>
+    );
+  };
+
   /** Sa posture, quand elle change quelque chose : elle tient jusqu'à son prochain tour. */
   const foeStanceChip = !isFinished && foeStanceDef && (
     <span
@@ -871,8 +1020,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
   );
 
   /** Ce que l'adversaire prépare : dans son bandeau, ou en haut de la scène sur téléphone. */
-  const intentChip = !isFinished && (
-    <div className="pointer-events-auto relative inline-block shrink-0">
+  const intentChip = !isFinished && showIntent && (
+    <div className={`pointer-events-auto relative inline-block shrink-0 ${pointAtIntent ? 'lesson-go' : ''}`}>
       <button
         type="button"
         tabIndex={-1}
@@ -883,8 +1032,10 @@ export const BattleView: React.FC<BattleViewProps> = ({
         }}
         aria-expanded={showIntentTip}
         aria-label={`L’adversaire prépare : ${hud.rightIntent.label}`}
-        className="inline-flex h-[22px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-md bg-[#140D09]/90 px-1.5 text-[11px] font-bold sm:h-5 sm:px-2"
-        style={{ color: intentMeta.color }}
+        className={`inline-flex h-[22px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[11px] font-bold sm:h-5 sm:px-2 ${
+          pointAtIntent ? 'bg-[#FACC15]' : 'bg-[#140D09]/90'
+        }`}
+        style={{ color: pointAtIntent ? '#1E130D' : intentMeta.color }}
       >
         <IntentIcon className="h-3 w-3 shrink-0" />
         {roomy && <span>Prépare :</span>}
@@ -929,6 +1080,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
               petMaxHp={hud.leftPetMaxHp}
               statuses={leftStatuses}
               roomy={roomy}
+              simple={training}
             >
               {wide && hud.comboStreak >= 2 && <span className={`${CHIP} text-[#FACC15]`}>Combo ×{hud.comboStreak}</span>}
             </FighterHud>
@@ -952,6 +1104,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
               petMaxHp={hud.rightPetMaxHp}
               statuses={rightStatuses}
               roomy={roomy}
+              simple={training}
             >
               {wide && intentChip}
               {wide && foeStanceChip}
@@ -960,8 +1113,8 @@ export const BattleView: React.FC<BattleViewProps> = ({
 
           {!wide && (
             <div className="mt-1 flex items-center justify-between gap-1.5">
-              {modeSwitch}
-              {tools}
+              {training ? <span className="px-1 font-display text-[13px] font-extrabold text-[#E8B54A]">Combat d’entraînement</span> : modeSwitch}
+              {training ? lessonTools : tools}
             </div>
           )}
         </div>
@@ -971,7 +1124,7 @@ export const BattleView: React.FC<BattleViewProps> = ({
       <div
         ref={stageRef}
         data-testid="battle-stage"
-        className="relative min-h-[clamp(9.5rem,32dvh,13rem)] w-full flex-1 overflow-hidden short:h-full short:min-h-0 short:w-auto"
+        className="relative min-h-[clamp(9.5rem,26dvh,13rem)] w-full flex-1 overflow-hidden short:h-full short:min-h-0 short:w-auto"
       >
         <canvas ref={canvasRef} data-testid="battle-canvas" className="block h-full w-full" />
 
@@ -990,16 +1143,20 @@ export const BattleView: React.FC<BattleViewProps> = ({
               tabIndex={-1}
               data-testid="active-parry-btn"
               onClick={handleParryClick}
-              className="pointer-events-auto comic-btn relative flex min-h-[46px] cursor-pointer items-center gap-2 overflow-hidden rounded-xl bg-[#FACC15] px-6 font-display text-sm font-extrabold text-[#1E130D] hover:bg-[#FDE047] sm:text-base"
+              className={`pointer-events-auto comic-btn relative flex min-h-[46px] cursor-pointer items-center gap-2 overflow-hidden rounded-xl bg-[#FACC15] px-6 font-display text-sm font-extrabold text-[#1E130D] hover:bg-[#FDE047] sm:text-base ${
+                training ? 'lesson-go' : ''
+              }`}
             >
               <Shield className="h-5 w-5 shrink-0" />
               <span>Parade parfaite !</span>
-              <span className="hidden font-mono-num text-xs opacity-80 sm:inline">[Espace / R]</span>
-              <span
-                aria-hidden="true"
-                className="absolute bottom-0 left-0 h-1.5 bg-[#1E130D]/75 transition-[width] duration-75"
-                style={{ width: `${Math.round(hud.parryWindowProgress * 100)}%` }}
-              />
+              <span className="hidden font-mono-num text-xs opacity-80 sm:inline short:hidden">[Espace / R]</span>
+              {!training && (
+                <span
+                  aria-hidden="true"
+                  className="absolute bottom-0 left-0 h-1.5 bg-[#1E130D]/75 transition-[width] duration-75"
+                  style={{ width: `${Math.round(hud.parryWindowProgress * 100)}%` }}
+                />
+              )}
             </button>
           </div>
         )}
@@ -1059,18 +1216,33 @@ export const BattleView: React.FC<BattleViewProps> = ({
         data-testid="battle-command-console"
         className="flex min-h-0 shrink flex-col border-t-2 border-[#4A372B] bg-[#1B120D] px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-3 sm:pt-2 short:h-full short:w-[19rem] short:shrink-0 short:overflow-y-auto short:border-l-2 short:border-t-0 short:px-2"
       >
-        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-col gap-1.5 sm:gap-2 short:gap-1.5">
-          <div className="flex shrink-0 flex-wrap items-center gap-1.5 lg:flex-nowrap lg:gap-2">
+        <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-col gap-1.5 sm:gap-2 short:gap-1 squat:gap-1">
+          {training ? (
+          <div className="flex shrink-0 items-start gap-2 short:flex-col-reverse short:items-stretch">
+            <LessonPanel lesson={lessonId ? getLesson(lessonId, player) : null} done={lessonsDone} message={hud.lastMessage === 'Choisissez votre action !' ? '' : hud.lastMessage} />
+            {wide && (
+              <div className="flex shrink-0 items-center justify-between">
+                <span className="hidden font-display text-[13px] font-extrabold text-[#E8B54A] short:inline">Entraînement</span>
+                {lessonTools}
+              </div>
+            )}
+          </div>
+          ) : (
+          <div className="flex shrink-0 flex-wrap items-center gap-1.5 lg:flex-nowrap lg:gap-2 short:gap-1">
             {wide && <div className="order-1">{modeSwitch}</div>}
             {wide && <div className="order-2 ml-auto lg:order-3 lg:ml-0 short:ml-0">{tools}</div>}
-            <div className="order-3 flex min-h-[34px] min-w-0 basis-full items-center gap-2 rounded-lg bg-[#241913] px-2.5 py-1 lg:order-2 lg:flex-1 lg:basis-0">
+            <div
+              className={`order-3 flex min-w-0 basis-full items-center gap-2 rounded-lg bg-[#241913] px-2.5 py-1 lg:order-2 lg:flex-1 lg:basis-0 ${
+                isNewPlayer && manual ? 'min-h-[42px]' : 'min-h-[34px]'
+              }`}
+            >
               {myTurn && (
                 <span className="shrink-0 rounded bg-[#FACC15] px-1.5 py-0.5 font-display text-[11px] font-extrabold text-[#1E130D]">
                   À vous
                 </span>
               )}
               <p aria-live="polite" className="min-w-0 flex-1 text-xs font-semibold leading-snug text-[#FAF1E2] sm:text-[13px] short:text-[11px]">
-                {hud.lastMessage}
+                {tip ? tip.text : hud.lastMessage}
               </p>
               <button
                 type="button"
@@ -1087,19 +1259,14 @@ export const BattleView: React.FC<BattleViewProps> = ({
                 }`}
               >
                 <ScrollText className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Journal</span>
+                <span className="hidden sm:inline short:hidden">Journal</span>
               </button>
             </div>
           </div>
-
-          {myTurn && isNewPlayer && (
-            <p className="shrink-0 px-1 text-[11px] leading-snug text-[#C8B092] [@media(max-height:42rem)]:hidden">
-              Choisissez une action ci-dessous pour jouer votre tour. Le bouton {'«\u00A0Auto\u00A0»'} laisse votre
-              combattant se battre seul.
-            </p>
           )}
 
-          <div className="flex shrink-0 flex-wrap items-stretch gap-1.5 sm:gap-2 lg:flex-nowrap">
+          {!training && (
+          <div className="flex shrink-0 flex-wrap items-stretch gap-1.5 sm:gap-2 lg:flex-nowrap short:gap-1 squat:gap-1">
             <div
               role="radiogroup"
               aria-label="Posture de combat"
@@ -1175,7 +1342,9 @@ export const BattleView: React.FC<BattleViewProps> = ({
             {availableConsumables.length > 0 && (
               <div
                 data-testid="manual-consumables-bar"
-                className="order-3 flex basis-full items-stretch gap-1.5 lg:order-2 lg:basis-auto short:flex-wrap"
+                className={`order-3 basis-full items-stretch gap-1.5 lg:order-2 lg:basis-auto ${
+                  besidePotions ? `grid ${availableConsumables.length === 1 ? 'grid-cols-2' : 'grid-cols-3'}` : 'flex short:flex-wrap'
+                }`}
               >
                 {availableConsumables.map((item) => {
                   const qty = hud.consumables[item.id] ?? 0;
@@ -1205,11 +1374,14 @@ export const BattleView: React.FC<BattleViewProps> = ({
                     </button>
                   );
                 })}
+                {besidePotions && actionButton(besidePotions)}
               </div>
             )}
           </div>
+          )}
 
           {/* Ce que font la posture choisie et l'arène */}
+          {!training && (
           <div className="hidden shrink-0 flex-wrap justify-between gap-x-8 px-1 text-[11px] leading-snug text-[#C8B092] sm:flex short:hidden">
             <p>
               <strong className="text-[#FAF1E2]">Posture {stanceDef.label.toLowerCase()} :</strong> {stanceDef.effect}
@@ -1218,78 +1390,18 @@ export const BattleView: React.FC<BattleViewProps> = ({
               <strong className="text-[#FDE68A]">{arenaDef.effectName} :</strong> {arenaDef.effectDesc}
             </p>
           </div>
+          )}
 
           {manual ? (
             <div
               data-testid="manual-command-deck"
-              className={`grid min-h-[88px] flex-1 auto-rows-min grid-cols-2 gap-1.5 overflow-y-auto overscroll-contain pb-1 transition-opacity duration-150 sm:min-h-0 sm:grid-cols-4 sm:overflow-visible sm:pb-0 lg:grid-cols-6 short:grid-cols-2 short:overflow-visible ${
+              className={`grid min-h-[88px] flex-1 auto-rows-min grid-cols-2 gap-1.5 pb-1 transition-opacity duration-150 sm:min-h-0 sm:pb-0 short:grid-cols-2 short:gap-y-1 squat:gap-y-1 squat:pb-0 ${
+                training ? 'sm:grid-cols-5' : 'overflow-y-auto overscroll-contain sm:grid-cols-4 sm:overflow-visible lg:grid-cols-6 short:overflow-visible'
+              } ${
                 hud.awaitingManualInput ? 'opacity-100' : 'opacity-60'
               }`}
             >
-              {hud.manualActions.map((action) => {
-                const isReady = hud.awaitingManualInput && !action.disabled && !paused;
-                const special = action.kind === 'class_special';
-                const filled = isReady && (special || action.kind === 'attack');
-                const fill = special ? leftClassDef.accentColor : '#D94126';
-                const { Icon, color } = ACTION_META[action.kind] ?? ACTION_META.spell;
-                const spellDef = action.kind === 'spell' && action.skillId ? SKILLS[action.skillId] : undefined;
-                const label = special ? leftClassDef.specialName : spellDef?.name ?? action.label;
-                const sub = action.sublabel;
-                // Coût du sort : pastille à la couleur de la ressource, rouge s'il en manque.
-                const cost = action.kind === 'spell' ? action.cost ?? 0 : 0;
-                const short = cost > 0 && action.affordable === false;
-                const myRes = RESOURCE_META[hud.leftStatus.resourceKind];
-                const costChip = (where: string) => (
-                  <span
-                    data-testid="spell-cost"
-                    title={`Coûte ${cost} ${myRes.label}`}
-                    className={`shrink-0 rounded px-1 font-mono-num text-[10px] font-bold leading-[15px] ${where}`}
-                    style={costStyle}
-                  >
-                    {cost}
-                  </span>
-                );
-                const costStyle: React.CSSProperties = short
-                  ? { backgroundColor: '#3A1512', color: '#FCA5A5' }
-                  : isReady
-                  ? { backgroundColor: myRes.color, color: hud.leftStatus.resourceKind === 'mana' ? '#FFFFFF' : '#1E130D' }
-                  : { backgroundColor: '#2A1E17', color: '#8B7663' };
-                return (
-                  <button
-                    key={action.id}
-                    type="button"
-                    tabIndex={-1}
-                    disabled={!isReady}
-                    title={spellDef?.description ?? (special ? leftClassDef.specialDesc : undefined)}
-                    onClick={(e) => handleManualAction(action, e)}
-                    className={`flex min-h-[42px] min-w-0 flex-col justify-center gap-0.5 rounded-lg px-2 py-1 text-left transition-[transform,background-color] duration-100 active:translate-y-px sm:min-h-[44px] ${
-                      !isReady
-                        ? 'cursor-not-allowed bg-[#1F1611] text-[#7A6552]'
-                        : filled
-                        ? 'cursor-pointer'
-                        : 'cursor-pointer bg-[#33251C] text-[#FAF1E2] hover:bg-[#443125]'
-                    }`}
-                    style={filled ? { backgroundColor: fill, color: readableTextOn(fill) } : undefined}
-                  >
-                    <span className="flex w-full items-start gap-1.5 font-display text-[12px] font-extrabold leading-tight sm:text-[13px]">
-                      <Icon className="mt-px h-3.5 w-3.5 shrink-0" style={isReady && !filled ? { color } : undefined} />
-                      <span className="min-w-0 break-words">{label}</span>
-                      {cost > 0 && costChip('ml-auto short:hidden')}
-                      <kbd
-                        className={`hidden shrink-0 font-mono-num text-[10px] font-bold opacity-70 lg:inline ${cost > 0 ? '' : 'ml-auto'}`}
-                      >
-                        {action.hotkey}
-                      </kbd>
-                    </span>
-                    <span className="flex w-full items-end justify-between gap-1.5">
-                      <span className={`min-w-0 text-[10px] font-semibold leading-tight sm:text-[11px] ${short ? 'text-[#FCA5A5]' : 'opacity-85'}`}>
-                        {sub}
-                      </span>
-                      {cost > 0 && costChip('hidden short:inline')}
-                    </span>
-                  </button>
-                );
-              })}
+              {deck.map(actionButton)}
             </div>
           ) : (
             <p className="shrink-0 px-1 pb-0.5 text-[11px] leading-snug text-[#C8B092]">

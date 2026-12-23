@@ -20,9 +20,9 @@ import {
   setActivePet,
   upgradePet,
 } from '../game/pets';
-import { screenDpr } from '../game/renderQuality';
+import { ajusterToile, screenDpr } from '../game/renderQuality';
 import { soundEngine } from '../game/soundEngine';
-import { computeStageGroundLayout } from '../game/stageLayout';
+import { computeStageGroundLayout, poserDecor } from '../game/stageLayout';
 import { Brute, PetId } from '../game/types';
 import { PetIconSvg } from './BrutePortraitSvg';
 import { Btn } from './kit';
@@ -51,10 +51,7 @@ const PetStage: React.FC<{ petId: PetId; petLevel: number; gain: { n: number; le
     const measure = () => {
       w = Math.max(1, canvas.clientWidth);
       h = Math.max(1, canvas.clientHeight);
-      const dpr = screenDpr();
-      canvas.width = Math.round(w * dpr);
-      canvas.height = Math.round(h * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ajusterToile(canvas, ctx, w, h, screenDpr());
     };
     const ro = new ResizeObserver(measure);
     ro.observe(canvas);
@@ -93,7 +90,7 @@ const PetStage: React.FC<{ petId: PetId; petLevel: number; gain: { n: number; le
       ctx.fillStyle = '#C79A62';
       ctx.fillRect(0, 0, w, h);
       // le décor descend toujours jusqu'au bord bas
-      if (ready) ctx.drawImage(bg, layout.bgLeft, Math.max(layout.bgTop, h - layout.bgHeight), layout.bgWidth, layout.bgHeight);
+      if (ready) poserDecor(ctx, bg, layout.bgLeft, Math.max(layout.bgTop, h - layout.bgHeight), layout.bgWidth, layout.bgHeight);
 
       const groundY = h * 0.86;
       const k = Math.min(w / 400, h / 260) * 1.95;

@@ -1,8 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { RotateCcw, Swords } from 'lucide-react';
 import { getRematchLockStatus } from '../game/antiFarm';
 import { ARENAS } from '../game/catalog';
-import { generateRivalBrute } from '../game/bruteGenerator';
+import { getRematchPlayerId, rebuildOpponent } from '../game/rematch';
 import { soundEngine } from '../game/soundEngine';
 import { Brute, FightRecord } from '../game/types';
 import { BrutePortraitSvg } from './BrutePortraitSvg';
@@ -11,15 +11,23 @@ import { Btn, Screen, ScreenHeader, Tabs } from './kit';
 interface HistoryViewProps {
   player: Brute;
   history: FightRecord[];
-  onRematchRival: (opponent: Brute) => void;
+  /** assez de Fureur pour un combat */
+  canFight: boolean;
+  onRematch: (record: FightRecord) => Promise<void>;
   onGoArena: () => void;
 }
 
 type Filter = 'all' | 'won' | 'lost';
 
 /** Journal : le bilan en une ligne, puis les duels, du plus récent au plus ancien. */
-export const HistoryView: React.FC<HistoryViewProps> = ({ player, history, onRematchRival, onGoArena }) => {
+export const HistoryView: React.FC<HistoryViewProps> = ({ player, history, canFight, onRematch, onGoArena }) => {
   const [filter, setFilter] = useState<Filter>('all');
+  const [busyId, setBusyId] = useState<string | null>(null);
+  // un vrai joueur a pu progresser depuis : on ne le saura qu'en relisant sa fiche, au moment de la revanche
+  const closed = useMemo(
+    () => new Map(history.map((r) => [r.id, getRematchPlayerId(r) ? undefined : getRematchLockStatus(player, rebuildOpponent(r, player).opponent).reason])),
+    [history, player]
+  );
   const total = player.wins + player.losses;
   const ratio = total ? Math.round((player.wins / total) * 100) : 0;
   const shown = history.filter((r) => filter === 'all' || (filter === 'won' ? r.won : !r.won));
@@ -70,8 +78,7 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ player, history, onRem
           <div className="rounded-xl bg-[#211813] border border-[#33261D] overflow-hidden lg:flex-1 lg:min-h-0 lg:overflow-y-auto">
             {shown.map((rec, idx) => {
               const arenaName = ARENAS[rec.arenaId]?.name ?? 'Arène';
-              const rivalPreview = generateRivalBrute(rec.opponentName, rec.opponentLevel, 0);
-              const lock = rec.wasBoss ? { locked: false, reason: undefined } : getRematchLockStatus(player, rivalPreview);
+              const reason = canFight ? closed.get(rec.id) : 'Plus assez de Fureur';
               return (
                 <div key={rec.id} className={`flex items-center gap-3 px-3 py-2.5 ${idx % 2 ? 'bg-[#1C1511]' : ''}`}>
                   <span className="w-1 self-stretch rounded-full shrink-0" style={{ backgroundColor: rec.won ? '#4CC38A' : '#E2553B' }} />
@@ -94,12 +101,13 @@ export const HistoryView: React.FC<HistoryViewProps> = ({ player, history, onRem
                   <Btn
                     size="sm"
                     kind="ghost"
-                    disabled={lock.locked}
-                    title={lock.reason}
+                    disabled={Boolean(reason) || busyId === rec.id}
+                    title={reason}
                     aria-label={`Revanche contre ${rec.opponentName}`}
                     onClick={() => {
                       soundEngine.playClick();
-                      onRematchRival(generateRivalBrute(rec.opponentName, rec.opponentLevel, 0));
+                      setBusyId(rec.id);
+                      void onRematch(rec).finally(() => setBusyId(null));
                     }}
                   >
                     <RotateCcw className="w-3.5 h-3.5" />

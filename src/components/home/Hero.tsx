@@ -16,11 +16,19 @@ interface HeroProps {
   onQuickFight: () => void;
 }
 
+/** Un combattant de l'affiche. Sans « min-w-0 » : un nom long passe à la ligne entre deux mots, jamais par-dessus son voisin. */
 const BillFighter: React.FC<{ side: BillSide; right?: boolean }> = ({ side, right = false }) => (
-  <span className={`flex min-w-0 items-center gap-2 ${right ? 'flex-row-reverse text-right' : ''}`}>
-    <BrutePortraitSvg appearance={side.brute.appearance} equippedGear={side.brute.equippedGear} size={48} className="shrink-0" />
-    <span className="min-w-0 leading-tight">
-      <span className="block font-display text-[15px] font-extrabold text-[#FAF1E2]">{side.build}</span>
+  <span className={`flex items-center gap-1.5 @min-[386px]:gap-2 ${right ? 'flex-row-reverse text-right' : ''}`}>
+    <BrutePortraitSvg
+      appearance={side.brute.appearance}
+      equippedGear={side.brute.equippedGear}
+      size={48}
+      className="!h-[34px] !w-[34px] shrink-0 @min-[326px]:!h-10 @min-[326px]:!w-10 @min-[386px]:!h-12 @min-[386px]:!w-12"
+    />
+    <span className="leading-tight">
+      <span className="block font-display text-[13px] font-extrabold text-[#FAF1E2] @min-[345px]:text-[14px] @min-[386px]:text-[15px]">
+        {side.build}
+      </span>
       <span className="block text-xs font-bold" style={{ color: side.color }}>
         {side.className}
       </span>
@@ -59,7 +67,7 @@ export const Hero: React.FC<HeroProps> = ({ playerBrute, hasProgress, isFirstVis
       {/* Le bandeau : une bande rouge bien droite, puis l'encre */}
       <div className="relative z-10 shrink-0 border-t-[6px] border-[#D94126] bg-[#18120E] px-4 pb-6 pt-5 sm:px-8 lg:pb-7 lg:pt-7 short:order-1 short:flex short:w-[46%] short:flex-col short:justify-center short:border-r-[6px] short:border-t-0 short:px-5 short:py-2">
 
-        <div className="relative mx-auto grid w-full max-w-[1200px] items-center gap-x-10 gap-y-4 lg:grid-cols-[1fr_340px_1fr] short:gap-y-1.5">
+        <div className="relative mx-auto grid w-full max-w-[1200px] items-center gap-x-6 gap-y-4 lg:grid-cols-[1fr_260px_1fr] xl:gap-x-10 xl:grid-cols-[1fr_340px_1fr] short:gap-y-1.5">
           <div className="hidden short:block">
             <Logo big className="h-auto w-[164px]" />
           </div>
@@ -107,13 +115,14 @@ export const Hero: React.FC<HeroProps> = ({ playerBrute, hasProgress, isFirstVis
             )}
           </div>
 
-          <div className="flex items-center justify-center gap-3 lg:justify-end short:hidden" aria-hidden={bill.length < 2}>
+          {/* L'affiche : hauteur réservée, pour que le combat ne bouge pas quand les noms changent */}
+          <div className="@container min-h-[54px] short:hidden" aria-hidden={bill.length < 2}>
             {bill.length === 2 && (
-              <>
+              <div className="flex min-h-[54px] items-center justify-center gap-2.5 @min-[326px]:gap-2 @min-[386px]:gap-3 lg:justify-end">
                 <BillFighter side={bill[0]} />
-                <span className="shrink-0 text-xs font-bold text-[#A8957D]">contre</span>
+                <span className="hidden shrink-0 text-[11px] font-bold text-[#A8957D] @min-[326px]:block @min-[386px]:text-xs">contre</span>
                 <BillFighter side={bill[1]} right />
-              </>
+              </div>
             )}
           </div>
         </div>

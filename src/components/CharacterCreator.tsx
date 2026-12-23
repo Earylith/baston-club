@@ -35,9 +35,9 @@ import { createStarterBrute, randomAppearance } from '../game/bruteGenerator';
 import { checkPseudoAvailability, formatPseudo, formatPseudoLive } from '../game/pvpService';
 import { drawSlashArc, FighterPose } from '../game/fighterArt';
 import { drawBruteFrontInk } from '../game/ink/front';
-import { screenDpr } from '../game/renderQuality';
+import { ajusterToile, screenDpr } from '../game/renderQuality';
 import { soundEngine } from '../game/soundEngine';
-import { computeStageGroundLayout } from '../game/stageLayout';
+import { computeStageGroundLayout, poserDecor } from '../game/stageLayout';
 import { Brute, BruteAppearance, BruteStats, BuildClassId } from '../game/types';
 import { WeaponIconSvg } from './BrutePortraitSvg';
 import { GameGuideModal, GuideTab } from './GameGuideModal';
@@ -247,10 +247,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
       const rect = canvas.getBoundingClientRect();
       cachedW = Math.max(1, Math.round(rect.width || 360));
       cachedH = Math.max(1, Math.round(rect.height || 220));
-      const dpr = screenDpr();
-      canvas.width = Math.floor(cachedW * dpr);
-      canvas.height = Math.floor(cachedH * dpr);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ajusterToile(canvas, ctx, cachedW, cachedH, screenDpr());
     };
     resize();
     const ro = new ResizeObserver(resize);
@@ -276,7 +273,7 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
 
       ctx.clearRect(0, 0, w, h);
       if (bgLoaded) {
-        ctx.drawImage(bgImg, layout.bgLeft, layout.bgTop, layout.bgWidth, layout.bgHeight);
+        poserDecor(ctx, bgImg, layout.bgLeft, layout.bgTop, layout.bgWidth, layout.bgHeight);
       } else {
         ctx.fillStyle = '#2A1D14';
         ctx.fillRect(0, 0, w, h);
@@ -672,6 +669,9 @@ export const CharacterCreator: React.FC<CharacterCreatorProps> = ({
             ) : pseudoStatus === 'available' ? (
               <p className="text-[11px] font-bold text-[#4ADE80]">Pseudo disponible</p>
             ) : null}
+            <p className="text-xs leading-snug text-[#C8B092]">
+              Un pseudo et une classe suffisent. La voie et l’apparence se changent plus tard, gratuitement.
+            </p>
           </form>
 
           {/* Main Tabs: Classe vs Look */}

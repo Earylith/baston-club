@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown, X } from 'lucide-react';
+import { ChevronDown, Swords, X } from 'lucide-react';
 import { GEAR, WEAPON_LIST } from '../game/catalog';
 import { CLASS_GUIDE, COMBAT_GUIDE, ITEM_RULES, POINT_SCALE, RuleEntry, STANCE_GUIDE, STANCE_RULES, STAT_GUIDE, STAT_GUIDE_BY_KEY } from '../game/gameGuide';
 import type { ClassGuideEntry } from '../game/gameGuide';
@@ -18,6 +18,8 @@ interface GameGuideModalProps {
   highlightClassId?: BuildClassId;
   /** niveau du combattant : les ensembles sont montrés à l'âge qui lui va */
   level?: number;
+  /** rejouer le combat guidé du début (absent tant que le personnage n'est pas créé) */
+  onReplayTraining?: () => void;
   onClose: () => void;
 }
 
@@ -275,7 +277,7 @@ const StatsTab: React.FC = () => (
 
 /* ---------- fenêtre ---------- */
 
-export const GameGuideModal: React.FC<GameGuideModalProps> = ({ initialTab = 'classes', highlightClassId, level = 1, onClose }) => {
+export const GameGuideModal: React.FC<GameGuideModalProps> = ({ initialTab = 'classes', highlightClassId, level = 1, onReplayTraining, onClose }) => {
   const [tab, setTab] = useState<GuideTab>(initialTab);
   const [open, setOpen] = useState<BuildClassId | null>(highlightClassId ?? 'gladiateur');
 
@@ -292,8 +294,20 @@ export const GameGuideModal: React.FC<GameGuideModalProps> = ({ initialTab = 'cl
         className="flex h-[92dvh] w-full max-w-4xl flex-col overflow-hidden rounded-xl border border-[#4A3525] bg-[#18120E] text-[#F3E9D8]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between gap-3 px-4 pb-2 pt-3.5">
-          <h2 className="font-display text-xl font-extrabold">Guide du jeu</h2>
+        <div className="flex items-center gap-2 px-4 pb-2 pt-3.5">
+          <h2 className="mr-auto font-display text-xl font-extrabold">Guide du jeu</h2>
+          {onReplayTraining && (
+            <button
+              type="button"
+              data-testid="guide-replay-training"
+              onClick={onReplayTraining}
+              title="Rejouer le combat guidé du début"
+              className="flex min-h-10 cursor-pointer items-center gap-1.5 rounded-lg bg-[#E6A229] px-3 font-display text-[13px] font-extrabold text-[#1E130D] hover:bg-[#F3B43D]"
+            >
+              <Swords className="h-4 w-4 shrink-0" aria-hidden />
+              Combat guidé
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
