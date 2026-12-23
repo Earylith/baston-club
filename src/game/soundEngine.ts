@@ -960,7 +960,28 @@ class SoundEngine {
     osc.stop(now + 0.13);
   }
 
-  /** Gémissement bref d'un compagnon touché. */
+  /** Deux battements de cœur : un combattant ne tient plus qu'à un fil. */
+  public playHeartbeat(strength = 1): void {
+    const ctx = this.sfxCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    for (const [at, level] of [[0, 0.3], [0.17, 0.2]] as const) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(74, now + at);
+      osc.frequency.exponentialRampToValueAtTime(42, now + at + 0.13);
+      gain.gain.setValueAtTime(0.0001, now + at);
+      gain.gain.exponentialRampToValueAtTime(level * strength, now + at + 0.018);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + at + 0.17);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + at);
+      osc.stop(now + at + 0.19);
+    }
+  }
+
+  /** Gémissement bref d'un familier touché. */
   public playWhine(): void {
     const ctx = this.sfxCtx();
     if (!ctx) return;

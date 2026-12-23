@@ -2,7 +2,7 @@
 import type { BruteAppearance, OutfitStyle } from '../types';
 import { circ, ink, INK_SOFT, Mat, MatRaw, P, shp, solid } from './core';
 import type { DC } from './dc';
-import { RAW, rawShade } from './palette';
+import { RAW } from './palette';
 
 export const B = {
   // buste (pivot à la taille)
@@ -56,9 +56,13 @@ export const B = {
   sleeveUp: P('M-13 -4 C-14 -13 14 -13 13 -4 C14 10 13 24 12 36 C6 41 -6 41 -11 36 C-13 24 -15 10 -13 -4 Z'),
   forearm: P('M-9 -2 C-10 -8 9 -8 9 -2 C10 8 8 20 6 34 C4 38 -5 38 -6 34 C-8 22 -10 10 -9 -2 Z'),
   sleeveFo: P('M-11 -4 C-12 -10 11 -10 11 -4 C13 8 14 20 15 30 C8 35 -8 35 -14 30 C-12 20 -12 8 -11 -4 Z'),
-  sleeveCuff: P('M-14 26 C-8 30 8 30 15 26 L15 32 C8 36 -8 36 -14 32 Z'),
+  sleeveCuff: P('M-13.4 26 C-8 30 8 30 14.4 26 L15 31 C8 36 -8 36 -14 31 Z'),
+  sleeveNarrow: P('M-10.4 -4 C-11.6 -10 10.6 -10 10.4 -4 C12 8 11 20 9.4 33 C5 36.6 -5 36.6 -9 33 C-10.6 20 -11.6 8 -10.4 -4 Z'),
+  sleeveNarrowCuff: P('M-9.8 26 C-4 29 5 29 10.2 25.6 L9.4 33 C5 36.6 -5 36.6 -9 33 Z'),
   bracer: P('M-8.5 17 L7.6 17 L6.6 33 L-6.4 33 Z'),
   bracerLines: P('M-8 22 L7 22 M-7.5 28 L6.8 28'),
+  bracerLong: P('M-12 12 C-5 14.6 5 14.6 12.4 11.4 L7.4 35.4 C3 37.4 -3 37.4 -6.8 35.4 Z'),
+  bracerLongLines: P('M-10.4 18.6 C-4 20.6 4 20.6 10.6 17.8 M-8.6 26.4 C-3 28 4 28 8.8 25.8 M-7.4 31.4 C-3 32.8 3 32.8 7.8 31'),
   fist: P('M-8 1 C-8 -2 8 -2 9 1 L10 12 C10 18 -8 18 -9 12 Z'),
   fistLines: P('M-6 7 L8 7 M-2 7 L-2 12 M3 7 L3 12'),
   thumb: P('M5 2 C11 1 13 7 9 10 C7 11 5 9 5 7 Z'),
@@ -98,22 +102,10 @@ export function drawShin(dc: DC, far: boolean, wear: LegWear, pantsRaw: MatRaw) 
   }
   shp(ctx, B.shin, m(dc.look.skin), { d: 4, rim: far ? 0 : 1.6 });
   if (wear === 'greaves' || wear === 'goldGreaves') {
-    if (!dc.flash) {
-      shp(ctx, B.greave, m(wear === 'goldGreaves' ? RAW.gold : RAW.bronze), { d: 3, rim: far ? 0 : 1.4, lw: 2 });
-      ink(ctx, B.greaveLine, 1.1, INK_SOFT);
-    }
+    shp(ctx, B.greave, m(wear === 'goldGreaves' ? RAW.gold : RAW.bronze), { d: 3, rim: far ? 0 : 1.4, lw: 2 });
+    ink(ctx, B.greaveLine, 1.1, INK_SOFT);
   } else ink(ctx, B.wraps, 1.3);
 }
-export function drawBoot(dc: DC, far: boolean) {
-  const m = far ? dc.mf : dc.m;
-  const ctx = dc.ctx;
-  const c = m(RAW.boot);
-  shp(ctx, B.boot, c, { d: 3.5, rim: far ? 0 : 1.2 });
-  shp(ctx, B.sole, { b: c.s, s: c.s, l: c.s }, { d: 0, lw: 1.8 });
-  shp(ctx, B.bootCuff, c, { d: 2, rim: 1, lw: 1.8 });
-  ink(ctx, B.bootLines, 1.2);
-}
-
 /* ---------- bras ---------- */
 export function drawUpperArm(dc: DC, far: boolean, sleeve: MatRaw | null) {
   const m = far ? dc.mf : dc.m;
@@ -125,12 +117,13 @@ export function drawUpperArm(dc: DC, far: boolean, sleeve: MatRaw | null) {
   shp(ctx, B.upperArm, m(dc.look.skin), { d: 4, rim: far ? 0 : 2 });
   if (!far) ink(ctx, B.deltLine, 1.3);
 }
-export function drawForearm(dc: DC, far: boolean, sleeve: MatRaw | null, bracer: boolean) {
+export function drawForearm(dc: DC, far: boolean, sleeve: { raw: MatRaw; bord: MatRaw | null; large: boolean } | null, bracer: boolean) {
   const m = far ? dc.mf : dc.m;
   const ctx = dc.ctx;
   shp(ctx, B.forearm, m(dc.look.skin), { d: 4, rim: far ? 0 : 2 });
   if (sleeve) {
-    shp(ctx, B.sleeveFo, m(sleeve), { d: 4, rim: far ? 0 : 1.4 });
+    shp(ctx, sleeve.large ? B.sleeveFo : B.sleeveNarrow, m(sleeve.raw), { d: 4, rim: far ? 0 : 1.4 });
+    if (sleeve.bord) shp(ctx, sleeve.large ? B.sleeveCuff : B.sleeveNarrowCuff, m(sleeve.bord), { d: 1.4, rim: far ? 0 : 0.9, lw: 1.7, wo: 0.7 });
     return;
   }
   if (bracer) {
@@ -138,12 +131,18 @@ export function drawForearm(dc: DC, far: boolean, sleeve: MatRaw | null, bracer:
     if (!far) ink(ctx, B.bracerLines, 1.2);
   }
 }
+/** Brassard de cuir seul (repère de l'avant-bras). */
+export function drawBracer(dc: DC, far: boolean) {
+  const m = far ? dc.mf : dc.m;
+  shp(dc.ctx, B.bracerLong, m(RAW.leather), { d: 2.6, rim: far ? 0 : 1.1, lw: 1.9 });
+  if (!far) ink(dc.ctx, B.bracerLongLines, 1.2);
+}
 export function drawFist(dc: DC, far: boolean, wraps: boolean) {
   const m = far ? dc.mf : dc.m;
   const ctx = dc.ctx;
   const skin = m(dc.look.skin);
   shp(ctx, B.fist, skin, { d: 3, rim: far ? 0 : 1.6, lw: 2 });
-  if (wraps && !dc.flash) {
+  if (wraps) {
     ctx.save();
     ctx.clip(B.fist);
     ink(ctx, B.handWrap, 3.2, m(RAW.cloth).b);
@@ -161,9 +160,10 @@ interface OutfitMats {
   sec: Mat;
   skin: Mat;
 }
-export function drawNeck(dc: DC) {
-  const skin = dc.m(dc.look.skin);
-  shp(dc.ctx, B.neck, skin, { d: 4, extra: (c) => solid(c, B.neckShade, skin.s) });
+/** Buste nu, sous un harnais (repère du buste, de profil). */
+export function drawBareTorso(dc: DC) {
+  shp(dc.ctx, B.torso, dc.m(dc.look.skin), { d: 7, rim: 1.8 });
+  ink(dc.ctx, B.chestLines, 1.3, INK_SOFT);
 }
 export function drawOutfitTorso(dc: DC, style: OutfitStyle) {
   const ctx = dc.ctx;
@@ -174,7 +174,7 @@ export function drawOutfitTorso(dc: DC, style: OutfitStyle) {
       ink(ctx, B.chestLines, 1.3, INK_SOFT);
       shp(ctx, B.strap, dc.m(RAW.leather), { d: 2.5, clip: B.torso, lw: 1.8 });
       ink(ctx, B.strapLine, 1, 'rgba(42,24,16,.5)');
-      if (!dc.flash) shp(ctx, B.stud, dc.m(RAW.bronze), { d: 1.5, rim: 1, lw: 1.4 });
+      shp(ctx, B.stud, dc.m(RAW.bronze), { d: 1.5, rim: 1, lw: 1.4 });
       return;
     }
     case 'brawler': {
@@ -200,12 +200,10 @@ export function drawOutfitTorso(dc: DC, style: OutfitStyle) {
     case 'champion': {
       shp(ctx, B.torso, o.prim, { d: 7, rim: 1.8 });
       ink(ctx, B.torsoLines, 1.4);
-      if (!dc.flash) {
-        shp(ctx, B.hem, dc.m(RAW.gold), { d: 1, clip: B.torso, lw: 1.4, wo: 0 });
-        shp(ctx, B.collarV, dc.m(RAW.gold), { d: 1.2, clip: B.torso, lw: 1.4, wo: 0 });
-        shp(ctx, B.emblem, dc.m(RAW.gold), { d: 1.5, rim: 1, lw: 1.6 });
-        shp(ctx, B.emblemIn, o.sec, { d: 1, lw: 1.2 });
-      }
+      shp(ctx, B.hem, dc.m(RAW.gold), { d: 1, clip: B.torso, lw: 1.4, wo: 0 });
+      shp(ctx, B.collarV, dc.m(RAW.gold), { d: 1.2, clip: B.torso, lw: 1.4, wo: 0 });
+      shp(ctx, B.emblem, dc.m(RAW.gold), { d: 1.5, rim: 1, lw: 1.6 });
+      shp(ctx, B.emblemIn, o.sec, { d: 1, lw: 1.2 });
       return;
     }
     default: {
@@ -214,7 +212,7 @@ export function drawOutfitTorso(dc: DC, style: OutfitStyle) {
       ink(ctx, B.torsoLines, 1.4);
       shp(ctx, B.strap, o.sec, { d: 2.5, clip: B.torso, lw: 1.8 });
       ink(ctx, B.strapLine, 1, 'rgba(42,24,16,.5)');
-      if (!dc.flash) shp(ctx, B.stud, dc.m(RAW.brass), { d: 1.5, rim: 1, lw: 1.4 });
+      shp(ctx, B.stud, dc.m(RAW.brass), { d: 1.5, rim: 1, lw: 1.4 });
     }
   }
 }
@@ -223,31 +221,6 @@ export function drawScarf(dc: DC, raw: MatRaw) {
   ink(dc.ctx, B.scarfLines, 1.1, INK_SOFT);
 }
 
-/* ---------- bassin selon la tenue ---------- */
-export function drawPelvisWear(dc: DC, style: OutfitStyle, skirt: MatRaw | null) {
-  const ctx = dc.ctx;
-  const prim = dc.m(dc.look.prim);
-  const sec = dc.m(dc.look.sec);
-  if (skirt) {
-    const s = dc.m(skirt);
-    shp(ctx, B.skirt, s, { d: 6, rim: 1.4 });
-    ink(ctx, B.skirtLines, 1.2, INK_SOFT);
-    return;
-  }
-  if (style === 'gladiator') {
-    shp(ctx, B.loin, prim, { d: 4 });
-    shp(ctx, B.loinFlap, prim, { d: 3, rim: 1, lw: 2 });
-    return;
-  }
-  if (style === 'brawler') {
-    shp(ctx, B.shorts, sec, { d: 5 });
-    ink(ctx, B.shortsLine, 1.3);
-    return;
-  }
-  const pants = style === 'nomad' || style === 'ronin' ? dc.m(rawShade(hexOfRaw(dc.look.prim), 0.72)) : dc.m(rawShade(hexOfRaw(dc.look.prim), 0.64));
-  shp(ctx, B.shorts, pants, { d: 5 });
-  ink(ctx, B.shortsLine, 1.3);
-}
 export function drawBelt(dc: DC, style: OutfitStyle, tab: number) {
   const ctx = dc.ctx;
   if (style === 'ronin') {
@@ -263,17 +236,15 @@ export function drawBelt(dc: DC, style: OutfitStyle, tab: number) {
   }
   const leather = dc.m(RAW.leather);
   shp(ctx, B.belt, leather, { d: 3 });
-  if (!dc.flash) {
-    shp(ctx, B.buckle, dc.m(RAW.brass), { d: 2, rim: 1.2, lw: 1.6 });
-    solid(ctx, B.buckleHole, leather.s);
-  }
+  shp(ctx, B.buckle, dc.m(RAW.brass), { d: 2, rim: 1.2, lw: 1.6 });
+  solid(ctx, B.buckleHole, leather.s);
   if (style === 'gladiator' || style === 'champion' || style === 'tunic') {
     TABS.forEach((t, i) => {
       ctx.save();
       ctx.translate(t.x, t.y);
       ctx.rotate(tab * (1 + i * 0.2));
       shp(ctx, B.tab, leather, { d: 2, lw: 1.8 });
-      if (!dc.flash) shp(ctx, B.tabStud, dc.m(RAW.brass), { d: 0, lw: 1 });
+      shp(ctx, B.tabStud, dc.m(RAW.brass), { d: 0, lw: 1 });
       ctx.restore();
     });
   }
@@ -281,38 +252,4 @@ export function drawBelt(dc: DC, style: OutfitStyle, tab: number) {
 /** Couleur de base (hex) d'une matière brute. */
 export function hexOfRaw(r: MatRaw) {
   return '#' + r[0].map((x) => Math.max(0, Math.min(255, Math.round(x))).toString(16).padStart(2, '0')).join('');
-}
-
-/* ---------- cape ---------- */
-/** Cape accrochée aux épaules, dessinée derrière tout le corps (repère du buste). sway de -1 à 1. */
-export function drawCape(dc: DC, raw: MatRaw, sway: number, wave: number, trim?: MatRaw) {
-  const ctx = dc.ctx;
-  const s = sway * 16;
-  const w = Math.sin(wave) * 4;
-  const p = new Path2D();
-  p.moveTo(-6, -66);
-  p.bezierCurveTo(4, -72, 16, -70, 22, -63);
-  p.bezierCurveTo(16, -30, 14, 10, 14, 52);
-  p.quadraticCurveTo(-4 + w, 60, -24 + s, 56);
-  p.quadraticCurveTo(-38 + s, 54, -46 + s * 1.3, 46 + w);
-  p.bezierCurveTo(-44 + s * 0.6, 12, -36, -32, -26, -58);
-  p.closePath();
-  const c = dc.m(raw);
-  shp(ctx, p, c, { d: 7, rim: 1.4 });
-  const folds = new Path2D();
-  folds.moveTo(-18, -52);
-  folds.quadraticCurveTo(-30 + s * 0.4, 0, -32 + s * 0.9, 48 + w * 0.5);
-  folds.moveTo(-4, -50);
-  folds.quadraticCurveTo(-10 + s * 0.3, 0, -12 + s * 0.6, 52);
-  ink(ctx, folds, 1.3, INK_SOFT);
-  if (trim && !dc.flash) {
-    const hemP = new Path2D();
-    hemP.moveTo(14, 46);
-    hemP.quadraticCurveTo(-4 + w, 54, -24 + s, 50);
-    hemP.quadraticCurveTo(-38 + s, 48, -46 + s * 1.3, 40 + w);
-    ctx.save();
-    ctx.clip(p);
-    ink(ctx, hemP, 7, dc.m(trim).b);
-    ctx.restore();
-  }
 }

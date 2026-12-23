@@ -10,6 +10,8 @@ export interface Look {
   prim: MatRaw;
   sec: MatRaw;
   eyeHex: string;
+  /** résume l'apparence en un mot, pour retrouver ses calques */
+  cle: string;
   build: 'agile' | 'balanced' | 'heavy';
 }
 
@@ -27,9 +29,9 @@ export interface DC {
   crest: number;
   /** éclats figés (planches de validation) */
   fixedSpark?: boolean;
-  /** éclair blanc du coup reçu : on n'ajoute pas de détails colorés */
-  flash: boolean;
   look: Look;
-  /** matières d'un casque remplacées par les couleurs de son rang (clé de palette → matière) */
-  remap?: Partial<Record<string, MatRaw>>;
+  /** présent quand le dessin se répète d'image en image : les pièces rigides sont gardées en calques, un par variante */
+  variante?: string;
+  /** dessine les yeux dans la vue en cours (à travers la visière d'un casque fermé) */
+  yeux?: () => void;
 }

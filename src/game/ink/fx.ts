@@ -5,17 +5,7 @@ import { circ, clamp, css, E, hexRgb, INK, lerp, makeRng, Mat, mixRgb, P, shp, s
 import type { DC, Look } from './dc';
 import { flamePath } from './fighter';
 import { grade, RAW, rawOf } from './palette';
-import { modelOf, weaponAccent } from './weapons';
-
-export type SlashStyle =
-  | 'sweep'
-  | 'overhead'
-  | 'thrust'
-  | 'x_cross'
-  | 'blunt_slam'
-  | 'whip_lash'
-  | 'arcane_crescent'
-  | 'fist_punch';
+import { modelOf } from './weapons';
 
 const PAPER = '#FFF8E8';
 const light = (hex: string, k = 0.55) => css(mixRgb(hexRgb(hex), WHITE, k));
@@ -47,7 +37,7 @@ export function drawInkFlame(ctx: CanvasRenderingContext2D, R: number, L: number
   ctx.fill();
 }
 
-/* ---------- coups d'arme ---------- */
+/* ---------- coup d'essai (atelier, création du personnage) ---------- */
 export function drawSlashArc(
   ctx: CanvasRenderingContext2D,
   x: number,
@@ -56,8 +46,7 @@ export function drawSlashArc(
   radius: number,
   progress: number,
   color: string,
-  isCrit: boolean,
-  style: SlashStyle = 'sweep'
+  isCrit: boolean
 ): void {
   if (progress <= 0 || progress >= 1) return;
   ctx.save();
@@ -68,223 +57,8 @@ export function drawSlashArc(
   ctx.lineCap = 'round';
   const accent = isCrit ? '#FF8A3D' : color;
   const lw = isCrit ? 4 : 3.2;
-  if (style === 'thrust') {
-    const len = radius * (1.28 + progress * 0.72);
-    const h = (isCrit ? 16 : 11) * (1 - progress * 0.42);
-    const p = new Path2D();
-    p.moveTo(-radius * 0.34, 0);
-    p.quadraticCurveTo(len * 0.3, -h, len, 0);
-    p.quadraticCurveTo(len * 0.3, h, -radius * 0.34, 0);
-    p.closePath();
-    ctx.lineWidth = lw;
-    ctx.strokeStyle = INK;
-    ctx.stroke(p);
-    ctx.fillStyle = PAPER;
-    ctx.fill(p);
-    ctx.beginPath();
-    ctx.moveTo(len * 0.04, -h * 0.32);
-    ctx.quadraticCurveTo(len * 0.42, -h * 0.58, len * 0.94, -1);
-    ctx.lineWidth = isCrit ? 3.2 : 2.6;
-    ctx.strokeStyle = accent;
-    ctx.stroke();
-    // Sonic thrust shock-rings along the spear/lance axis
-    for (let i = 0; i < 2; i++) {
-      const rx = len * (0.34 + i * 0.32);
-      const ry = (h * 1.45 + progress * 14) * (1 - i * 0.2);
-      ctx.beginPath();
-      ctx.ellipse(rx, 0, Math.max(3, ry * 0.28), ry, 0, 0, TAU);
-      ctx.lineWidth = 3.4;
-      ctx.strokeStyle = INK;
-      ctx.stroke();
-      ctx.lineWidth = 1.6;
-      ctx.strokeStyle = i === 0 ? accent : PAPER;
-      ctx.stroke();
-    }
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = INK;
-    for (const [yy, a, b] of [
-      [-h - 8, 0.14, 0.58],
-      [h + 8, 0.26, 0.74],
-    ]) {
-      ctx.beginPath();
-      ctx.moveTo(len * a, yy);
-      ctx.lineTo(len * b, yy);
-      ctx.stroke();
-    }
-    ctx.restore();
-    return;
-  }
-  if (style === 'blunt_slam') {
-    // Heavy overhead crushing wedge + impact shock-cone arcs (hammers, clubs, flails)
-    const reach = radius * (0.85 + progress * 0.36);
-    const sweepAng = -1.65 + progress * 1.85;
-    const cone = new Path2D();
-    cone.moveTo(-reach * 0.25, -reach * 0.78);
-    cone.quadraticCurveTo(reach * 0.92, -reach * 0.5, reach * 0.85, reach * 0.32);
-    cone.quadraticCurveTo(reach * 0.38, -reach * 0.05, -reach * 0.25, -reach * 0.78);
-    cone.closePath();
-    ctx.lineWidth = lw + 0.6;
-    ctx.strokeStyle = INK;
-    ctx.stroke(cone);
-    ctx.fillStyle = PAPER;
-    ctx.fill(cone);
-    ctx.fillStyle = accent;
-    ctx.globalAlpha *= 0.85;
-    ctx.beginPath();
-    ctx.arc(reach * 0.45, reach * 0.06, reach * 0.22 * (1 - progress * 0.35), 0, TAU);
-    ctx.fill();
-    ctx.stroke();
-    // Radial crushing shock-rings at impact point
-    ctx.globalAlpha = 1 - progress * 0.75;
-    for (let i = 0; i < 2; i++) {
-      const rr = reach * (0.42 + i * 0.24 + progress * 0.45);
-      ctx.beginPath();
-      ctx.arc(reach * 0.42, reach * 0.1, rr, sweepAng - 0.75, sweepAng + 0.75);
-      ctx.lineWidth = 4.5 - i;
-      ctx.strokeStyle = INK;
-      ctx.stroke();
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = i === 0 ? accent : '#FFD54A';
-      ctx.stroke();
-    }
-    ctx.restore();
-    return;
-  }
-  if (style === 'whip_lash') {
-    // Sinuous inked whip crack + supersonic star snap at the tip
-    const len = radius * (1.25 + progress * 0.45);
-    const amp = 22 * (1 - progress * 0.5);
-    const wave = new Path2D();
-    wave.moveTo(-radius * 0.25, 6);
-    wave.bezierCurveTo(len * 0.22, -amp * 1.35, len * 0.56, amp * 1.2, len, -amp * 0.25);
-    ctx.lineWidth = isCrit ? 8 : 6.4;
-    ctx.strokeStyle = INK;
-    ctx.stroke(wave);
-    ctx.lineWidth = isCrit ? 4.2 : 3.2;
-    ctx.strokeStyle = PAPER;
-    ctx.stroke(wave);
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = accent;
-    ctx.stroke(wave);
-    // Supersonic snap starburst at the whip tip
-    const snapR = (isCrit ? 24 : 17) * (1 - progress * 0.4);
-    const snap = fourPoint(snapR, 0.24);
-    ctx.save();
-    ctx.translate(len, -amp * 0.25);
-    ctx.rotate(progress * 2.2);
-    ctx.lineWidth = 2.6;
-    ctx.strokeStyle = INK;
-    ctx.stroke(snap);
-    ctx.fillStyle = accent;
-    ctx.fill(snap);
-    ctx.restore();
-    ctx.restore();
-    return;
-  }
-  if (style === 'arcane_crescent') {
-    // Runic glowing energy crescent with trailing diamond glyphs
-    const start = -1.9 + progress * 1.15;
-    const span = (isCrit ? 2.45 : 1.95) * (1 - progress * 0.15);
-    const n = 22;
-    const thick = isCrit ? 0.5 : 0.38;
-    const outer: V2[] = [];
-    const inner: V2[] = [];
-    for (let i = 0; i <= n; i++) {
-      const t = i / n;
-      const a = start + span * t;
-      const w = thick * Math.sin(t * Math.PI);
-      outer.push({ x: Math.cos(a) * radius, y: Math.sin(a) * radius });
-      inner.push({ x: Math.cos(a) * radius * (1 - w), y: Math.sin(a) * radius * (1 - w) });
-    }
-    const path = new Path2D();
-    smoothThrough(path, outer, true);
-    smoothThrough(path, inner.slice().reverse(), false);
-    path.closePath();
-    ctx.lineWidth = lw;
-    ctx.strokeStyle = INK;
-    ctx.stroke(path);
-    ctx.fillStyle = accent;
-    ctx.fill(path);
-    // Inner paper core
-    ctx.beginPath();
-    for (let i = 3; i <= n - 3; i++) {
-      const t = i / n;
-      const a = start + span * t;
-      const rr = radius * (1 - thick * 0.45 * Math.sin(t * Math.PI));
-      if (i === 3) ctx.moveTo(Math.cos(a) * rr, Math.sin(a) * rr);
-      else ctx.lineTo(Math.cos(a) * rr, Math.sin(a) * rr);
-    }
-    ctx.lineWidth = 2.8;
-    ctx.strokeStyle = PAPER;
-    ctx.stroke();
-    // 3 orbiting rune diamonds along the arc
-    for (let k = 0; k < 3; k++) {
-      const a = start + span * (0.25 + k * 0.28);
-      const rr = radius * (1.08 + progress * 0.14);
-      ctx.save();
-      ctx.translate(Math.cos(a) * rr, Math.sin(a) * rr);
-      ctx.rotate(a + progress * 4);
-      const dm = fourPoint(isCrit ? 11 : 8, 0.38);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = INK;
-      ctx.stroke(dm);
-      ctx.fillStyle = PAPER;
-      ctx.fill(dm);
-      ctx.restore();
-    }
-    ctx.restore();
-    return;
-  }
-  if (style === 'fist_punch') {
-    // Martial punch impact shock-rings + burst cone (gauntlets & unarmed)
-    const reach = radius * (0.72 + progress * 0.55);
-    for (let i = 0; i < 3; i++) {
-      const rx = reach * (0.38 + i * 0.28);
-      const ry = (12 + i * 7 + progress * 16) * (isCrit ? 1.2 : 1);
-      ctx.beginPath();
-      ctx.ellipse(rx, 0, Math.max(4, ry * 0.32), ry, 0, 0, TAU);
-      ctx.lineWidth = 4 - i * 0.6;
-      ctx.strokeStyle = INK;
-      ctx.stroke();
-      ctx.lineWidth = 2.2 - i * 0.3;
-      ctx.strokeStyle = i === 2 ? accent : PAPER;
-      ctx.stroke();
-    }
-    ctx.restore();
-    return;
-  }
-  if (style === 'x_cross') {
-    const reach = radius * (0.9 + progress * 0.35);
-    const band = (ang: number, col: string) => {
-      ctx.save();
-      ctx.rotate(ang);
-      const w = isCrit ? 10 : 7;
-      const p = new Path2D();
-      p.moveTo(-reach, 0);
-      p.quadraticCurveTo(0, -w * 1.4, reach, 0);
-      p.quadraticCurveTo(0, w * 0.3, -reach, 0);
-      p.closePath();
-      ctx.lineWidth = lw;
-      ctx.strokeStyle = INK;
-      ctx.stroke(p);
-      ctx.fillStyle = PAPER;
-      ctx.fill(p);
-      ctx.beginPath();
-      ctx.moveTo(-reach * 0.7, -w * 0.3);
-      ctx.quadraticCurveTo(0, -w * 1.05, reach * 0.8, -1);
-      ctx.lineWidth = 2.2;
-      ctx.strokeStyle = col;
-      ctx.stroke();
-      ctx.restore();
-    };
-    band(-0.72, accent);
-    band(0.72, isCrit ? '#FFD54A' : accent);
-    ctx.restore();
-    return;
-  }
   // croissant effilé : fin à l'arrière, épais vers la lame
-  const over = style === 'overhead';
-  const start = over ? -2.35 + progress * 0.95 : -1.75 + progress * 1.15;
+  const start = -1.75 + progress * 1.15;
   const span = (isCrit ? 2.35 : 1.75) * (1 - progress * 0.18);
   const n = 24;
   const thick = isCrit ? 0.48 : 0.36;
@@ -428,17 +202,15 @@ export function drawLightningBolt(ctx: CanvasRenderingContext2D, targetX: number
       strokeBolt(ctx, br, 0.62);
       strokeBolt(ctx, pts, 1);
     }
-    // anneau au sol
-    const s = E.out(clamp(after / 0.7, 0, 1));
-    ctx.globalAlpha = Math.max(0, 1 - after);
-    ctx.beginPath();
-    ctx.ellipse(targetX, groundY, 18 + 70 * s, 4 + 11 * s, 0, 0, TAU);
-    ctx.lineWidth = 5;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = '#7FE6FF';
-    ctx.stroke();
+    // elle court ensuite au ras du sol, de part et d'autre du point de chute
+    const far = 24 + 66 * E.out(clamp(after / 0.4, 0, 1));
+    ctx.globalAlpha = clamp(1.25 - after * 1.6, 0, 1);
+    if (ctx.globalAlpha > 0.02) {
+      for (const d of [-1, 1]) {
+        strokeBolt(ctx, jagged(targetX + d * 5, groundY - 2, targetX + d * far * 0.62, groundY + 12, 4, 4, rng), 0.36);
+        strokeBolt(ctx, jagged(targetX + d * 6, groundY - 5, targetX + d * far, groundY + 1, 6, 6, rng), 0.5);
+      }
+    }
   }
   ctx.restore();
 }
@@ -524,15 +296,12 @@ export function drawArcaneBolt(
   core.closePath();
   ctx.fillStyle = PAPER;
   ctx.fill(core);
-  // Two tiny orbiting rune shards
-  for (let i = 0; i < 2; i++) {
-    const a = t * 9 + i * Math.PI;
-    const ox = -radius * 0.5 + Math.cos(a) * radius * 0.55;
-    const oy = Math.sin(a) * radius * 0.78;
+  // éclats semés derrière le trait
+  for (let i = 0; i < 3; i++) {
+    const u = (t * 2.8 + i / 3) % 1;
     ctx.save();
-    ctx.translate(ox, oy);
-    ctx.rotate(a);
-    const sh = fourPoint(6, 0.36);
+    ctx.translate(-radius * (0.9 + u * 2.2), (i - 1) * radius * (0.34 + 0.34 * u) + (i === 1 ? -radius * 0.5 * u : 0));
+    const sh = fourPoint(7.6 * (1 - u * 0.8), 0.36);
     ctx.lineWidth = 1.6;
     ctx.strokeStyle = INK;
     ctx.stroke(sh);
@@ -592,27 +361,45 @@ export function drawCannonBlast(
   ctx.restore();
 }
 
-const FACETS = P('M-6 -14 L2 -4 L12 -8 M2 -4 L-2 8 M-12 2 L-2 8 L8 12');
-export function drawFrostOrb(ctx: CanvasRenderingContext2D, x: number, y: number, radius = 20): void {
+/** Éclat de givre : un cristal taillé lancé pointe en avant, qui sème des esquilles derrière lui. */
+export function drawIceShard(ctx: CanvasRenderingContext2D, x: number, y: number, facing: 1 | -1, radius = 20): void {
   const t = performance.now() / 1000;
+  const r = radius;
   ctx.save();
   ctx.translate(x, y);
-  // éclats qui tournent autour
-  for (let i = 0; i < 3; i++) {
-    const a = t * 5 + (i * TAU) / 3;
+  ctx.scale(facing, 1);
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < 4; i++) {
+    const u = (t * 2.6 + i / 4) % 1;
     ctx.save();
-    ctx.translate(Math.cos(a) * radius * 1.25, Math.sin(a) * radius * 0.55);
-    ctx.rotate(a);
-    shp(ctx, P('M0 -6 L3 0 L0 6 L-3 0 Z'), grade(RAW.ice), { d: 0.8, rim: 0, lw: 1.4, wo: 0 });
+    ctx.translate(-r * (1.1 + u * 2.1), (i % 2 ? 1 : -1) * r * (0.12 + 0.4 * u + i * 0.05));
+    ctx.rotate(i + u * 2.4);
+    const sh = fourPoint(r * 0.42 * (1 - u * 0.8), 0.42);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = INK;
+    ctx.stroke(sh);
+    ctx.fillStyle = i % 2 ? '#F4FCFF' : '#9BD6F0';
+    ctx.fill(sh);
     ctx.restore();
   }
-  const k = radius / 16;
-  ctx.scale(k, k);
-  ctx.rotate(t * 2);
-  shp(ctx, circ(0, 0, 16), grade(RAW.ice), { d: 3, rim: 1.4, lw: 2.4 / k });
-  ctx.lineWidth = 1.4 / k;
-  ctx.strokeStyle = 'rgba(42,24,16,.45)';
-  ctx.stroke(FACETS);
+  const face = (pts: number[][], fill: string) => {
+    const p = new Path2D();
+    pts.forEach(([a, b], i) => (i ? p.lineTo(a * r, b * r) : p.moveTo(a * r, b * r)));
+    p.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill(p);
+    return p;
+  };
+  const o = new Path2D();
+  [[1.7, 0], [0.42, -0.6], [-1.15, -0.34], [-0.86, -0.02], [-1.35, 0.3], [0.34, 0.54]].forEach(([a, b], i) => (i ? o.lineTo(a * r, b * r) : o.moveTo(a * r, b * r)));
+  o.closePath();
+  ctx.lineWidth = 5.4;
+  ctx.strokeStyle = INK;
+  ctx.stroke(o);
+  ctx.fillStyle = '#BFE8FA';
+  ctx.fill(o);
+  face([[1.7, 0], [0.42, -0.6], [-1.15, -0.34], [0.16, -0.12]], '#F4FCFF');
+  face([[1.7, 0], [0.16, -0.12], [-0.1, 0.18], [-1.35, 0.3], [0.34, 0.54]], '#6FB2D6');
   ctx.restore();
 }
 
@@ -664,37 +451,58 @@ export function drawFallingBlade(ctx: CanvasRenderingContext2D, x: number, y: nu
 
 /* ---------- givre au sol ---------- */
 const SPIKES = [
-  { dx: -54, h: 48, w: 14, a: -0.28 },
-  { dx: -26, h: 74, w: 17, a: -0.12 },
-  { dx: 0, h: 92, w: 20, a: 0 },
-  { dx: 28, h: 70, w: 17, a: 0.14 },
-  { dx: 54, h: 44, w: 14, a: 0.3 },
+  // rang du fond, puis rang de devant
+  { dx: -42, h: 60, w: 18, a: -0.24, y: -4 },
+  { dx: 12, h: 100, w: 24, a: 0.05, y: -5 },
+  { dx: 46, h: 58, w: 17, a: 0.3, y: -4 },
+  { dx: -62, h: 30, w: 15, a: -0.55, y: 4 },
+  { dx: -20, h: 80, w: 23, a: -0.13, y: 3 },
+  { dx: 30, h: 48, w: 18, a: 0.2, y: 6 },
+  { dx: 64, h: 26, w: 13, a: 0.6, y: 3 },
 ];
 export function drawFrostSpikes(ctx: CanvasRenderingContext2D, centerX: number, groundY: number, progress: number): void {
   if (progress <= 0 || progress >= 1) return;
-  const rise = E.out(clamp(progress / 0.28, 0, 1));
   ctx.save();
   ctx.globalAlpha = fadeOut(progress, 0.65);
-  const ice = grade(RAW.ice);
+  ctx.lineJoin = 'round';
   for (const sp of SPIKES) {
-    const h = sp.h * rise;
+    // les cristaux percent du centre vers les bords
+    const wait = (Math.abs(sp.dx) / 64) * 0.09;
+    const h = sp.h * E.out(clamp((progress - wait) / 0.24, 0, 1));
     if (h < 2) continue;
+    const w = sp.w;
     ctx.save();
-    ctx.translate(centerX + sp.dx, groundY + 4);
+    ctx.translate(centerX + sp.dx, groundY + sp.y);
     ctx.rotate(sp.a);
-    const p = new Path2D();
-    p.moveTo(-sp.w / 2, 0);
-    p.lineTo(-sp.w * 0.22, -h * 0.72);
-    p.lineTo(0, -h);
-    p.lineTo(sp.w * 0.3, -h * 0.66);
-    p.lineTo(sp.w / 2, 0);
-    p.closePath();
-    shp(ctx, p, ice, { d: 2.4, rim: 1.2, lw: 2.2 });
+    const o = new Path2D();
+    o.moveTo(-w * 0.5, 0);
+    o.lineTo(-w * 0.44, -h * 0.6);
+    o.lineTo(w * 0.04, -h);
+    o.lineTo(w * 0.5, -h * 0.5);
+    o.lineTo(w * 0.42, 1);
+    o.lineTo(w * 0.02, 5);
+    o.closePath();
+    ctx.lineWidth = 4.6;
+    ctx.strokeStyle = INK;
+    ctx.stroke(o);
+    ctx.fillStyle = '#BFE8FA';
+    ctx.fill(o);
+    // la face à l'ombre, puis l'arête et un reflet
+    const dim = new Path2D();
+    dim.moveTo(w * 0.04, -h);
+    dim.lineTo(w * 0.5, -h * 0.5);
+    dim.lineTo(w * 0.42, 1);
+    dim.lineTo(w * 0.02, 5);
+    dim.lineTo(w * 0.1, -h * 0.44);
+    dim.closePath();
+    ctx.fillStyle = '#6FB2D6';
+    ctx.fill(dim);
     ctx.beginPath();
-    ctx.moveTo(-sp.w * 0.05, -2);
-    ctx.lineTo(0, -h * 0.92);
-    ctx.lineWidth = 1.3;
-    ctx.strokeStyle = 'rgba(42,24,16,.4)';
+    ctx.moveTo(-w * 0.26, -h * 0.16);
+    ctx.lineTo(-w * 0.24, -h * 0.58);
+    ctx.lineTo(-w * 0.04, -h * 0.8);
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = '#FFFFFF';
     ctx.stroke();
     ctx.restore();
   }
@@ -724,16 +532,26 @@ export function drawGroundDecal(ctx: CanvasRenderingContext2D, x: number, ground
     ctx.strokeStyle = 'rgba(42,24,16,.7)';
     ctx.stroke(P('M-30 0 L-14 -2 L-4 2 M6 -1 L20 1 L32 -2'));
   } else if (kind === 'frost') {
-    ctx.beginPath();
-    ctx.ellipse(0, 0, 56, 13, 0, 0, TAU);
-    ctx.fillStyle = 'rgba(214,240,252,.75)';
-    ctx.fill();
-    ctx.lineWidth = 2.2;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = 'rgba(255,255,255,.9)';
-    ctx.stroke(P('M-38 -3 L-24 -6 M-8 -8 L10 -8 M24 -5 L40 -2'));
+    // une plaque aux bords cassés, fendue de part en part
+    const jit = jitFor(x, 11, 26);
+    const plate = new Path2D();
+    for (let i = 0; i < 13; i++) {
+      const a = ((i + (jit[i] - 0.5) * 0.7) / 13) * TAU;
+      const r = 62 * (i % 2 ? 0.7 + 0.12 * jit[i + 13] : 0.9 + 0.2 * jit[i + 13]);
+      if (i) plate.lineTo(Math.cos(a) * r, Math.sin(a) * r * 0.25);
+      else plate.moveTo(Math.cos(a) * r, Math.sin(a) * r * 0.25);
+    }
+    plate.closePath();
+    ctx.lineWidth = 3.6;
+    ctx.strokeStyle = 'rgba(42,24,16,.8)';
+    ctx.stroke(plate);
+    ctx.fillStyle = '#CDEBF8';
+    ctx.fill(plate);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = '#6FB2D6';
+    ctx.stroke(P('M-44 1 L-20 -3 L-2 2 L22 -2 L46 1 M-20 -3 L-26 -9 M-2 2 L6 9 M22 -2 L30 -8'));
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.stroke(P('M-36 -5 L-26 -7 M-8 -9 L8 -9 M30 3 L40 2'));
   } else {
     ctx.lineWidth = 2.8;
     ctx.strokeStyle = INK;
@@ -769,228 +587,143 @@ export function drawSpeedLines(ctx: CanvasRenderingContext2D, canvasW: number, c
 }
 
 /* ---------- réticule de Marque du Chasseur (Rôdeur) ---------- */
-export function drawHunterReticle(ctx: CanvasRenderingContext2D, x: number, y: number, marks: number, time: number): void {
-  if (marks <= 0) return;
-  const pulse = 1 + Math.sin(time * 7.5) * 0.08;
-  const r = (22 + Math.min(3, marks) * 4) * pulse;
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(time * (marks >= 3 ? 2.1 : 1.1));
-  ctx.globalAlpha = 0.88;
-  // Outer inked ring
-  ctx.beginPath();
-  ctx.arc(0, 0, r, 0, TAU);
-  ctx.lineWidth = 4.6;
-  ctx.strokeStyle = INK;
-  ctx.stroke();
-  ctx.lineWidth = 2.2;
-  ctx.strokeStyle = marks >= 3 ? '#FACC15' : '#22C55E';
-  ctx.stroke();
-  // 4 crosshair ticks
-  for (let i = 0; i < 4; i++) {
-    const a = (i * Math.PI) / 2;
-    ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * (r - 8), Math.sin(a) * (r - 8));
-    ctx.lineTo(Math.cos(a) * (r + 7), Math.sin(a) * (r + 7));
-    ctx.lineWidth = 4.4;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = marks >= 3 ? '#FEF08A' : '#4ADE80';
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-/* ---------- aura de classe diégétique (charges actives) ---------- */
-export function drawClassAmbientAura(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  groundY: number,
-  classId: string,
-  charges: number,
-  maxCharges: number,
-  time: number
-): void {
-  if (charges <= 0) return;
-  const ratio = Math.min(1, charges / Math.max(1, maxCharges));
-  ctx.save();
-  if (classId === 'berserker') {
-    // Rising crimson rage sparks from boots (scales with Frénésie 1..5)
-    const count = 2 + Math.min(5, charges);
-    for (let i = 0; i < count; i++) {
-      const cycle = (time * (1.8 + ratio * 0.9) + i / count) % 1;
-      const sx = x + Math.sin(i * 2.4 + time * 3) * (24 + ratio * 12);
-      const sy = groundY - 8 - cycle * (76 + ratio * 42);
-      const sz = (5 + ratio * 4) * (1 - cycle * 0.7);
-      ctx.save();
-      ctx.globalAlpha = (1 - cycle) * (0.55 + ratio * 0.4);
-      ctx.translate(sx, sy);
-      ctx.rotate(-Math.PI / 2);
-      drawInkSpark(ctx, sz * 1.4, sz * 0.55, ratio >= 0.8 ? '#FACC15' : '#EF4444');
-      ctx.restore();
-    }
-  } else if (classId === 'arcaniste') {
-    // Orbiting inked diamond mana runes
-    const count = Math.min(4, charges + 1);
-    for (let i = 0; i < count; i++) {
-      const a = time * 2.4 + (i / count) * TAU;
-      const rx = x + Math.cos(a) * 44;
-      const ry = groundY - 76 + Math.sin(a) * 14 + Math.sin(time * 4 + i) * 4;
-      ctx.save();
-      ctx.globalAlpha = Math.sin(a) > 0 ? 0.92 : 0.45;
-      ctx.translate(rx, ry);
-      ctx.rotate(time * 3 + i);
-      const dm = fourPoint(7 + ratio * 3, 0.36);
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = INK;
-      ctx.stroke(dm);
-      ctx.fillStyle = ratio >= 1 ? '#F0ABFC' : '#A855F7';
-      ctx.fill(dm);
-      ctx.restore();
-    }
-  } else if (classId === 'gladiateur') {
-    // Golden Bastion chevron segments orbiting ground ring
-    const segs = Math.min(4, charges + 1);
-    ctx.translate(x, groundY + 1);
-    ctx.globalAlpha = 0.65 + ratio * 0.3;
-    for (let i = 0; i < segs; i++) {
-      const a = time * 1.6 + (i / segs) * TAU;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, 44, 9.5, 0, a, a + 0.58);
-      ctx.lineWidth = 5;
-      ctx.strokeStyle = INK;
-      ctx.stroke();
-      ctx.lineWidth = 2.4;
-      ctx.strokeStyle = ratio >= 1 ? '#FEF08A' : '#F59E0B';
-      ctx.stroke();
-    }
-  } else if (classId === 'assassin') {
-    // Shadow-cyan phantom motes darting around waist
-    const count = Math.min(4, charges + 1);
-    for (let i = 0; i < count; i++) {
-      const a = time * 3.4 + (i / count) * TAU;
-      const rx = x + Math.cos(a) * 38;
-      const ry = groundY - 58 + Math.sin(a * 2) * 16;
-      ctx.save();
-      ctx.globalAlpha = 0.78;
-      ctx.translate(rx, ry);
-      ctx.rotate(a);
-      drawInkSpark(ctx, 9 + ratio * 3, 3.6, i % 2 === 0 ? '#22D3EE' : '#A855F7');
-      ctx.restore();
-    }
-  } else if (classId === 'archer') {
-    // Emerald wind-draft arcs behind the ranger
-    const count = Math.min(3, charges);
-    ctx.lineCap = 'round';
-    for (let i = 0; i < count; i++) {
-      const ph = (time * 2.2 + i * 0.33) % 1;
-      const ry = groundY - 26 - i * 24;
-      const ox = x - 26 + ph * 52;
-      ctx.globalAlpha = Math.sin(ph * Math.PI) * 0.85;
-      ctx.beginPath();
-      ctx.moveTo(ox - 16, ry);
-      ctx.quadraticCurveTo(ox, ry - 6, ox + 16, ry);
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = INK;
-      ctx.stroke();
-      ctx.lineWidth = 2;
-      ctx.strokeStyle = '#4ADE80';
-      ctx.stroke();
-    }
-  }
-  ctx.restore();
-}
 
 /* ---------- orbe de vol de vie (vole de la cible vers l'attaquant) ---------- */
-export function drawDrainOrb(ctx: CanvasRenderingContext2D, x: number, y: number, color = '#34D399', radius = 8): void {
+/** Goutte lancée (vol de vie) : une tête ronde et une queue effilée dans le sens du vol. */
+export function drawDrop(ctx: CanvasRenderingContext2D, x: number, y: number, angle: number, color = '#34D399', radius = 6): void {
+  const r = radius;
+  const p = new Path2D();
+  p.moveTo(-r * 4.2, 0);
+  p.quadraticCurveTo(-r * 1.4, -r * 0.35, -r * 0.35, -r * 0.92);
+  p.arc(0, 0, r, -Math.PI * 0.62, Math.PI * 0.62);
+  p.quadraticCurveTo(-r * 1.4, r * 0.35, -r * 4.2, 0);
+  p.closePath();
   ctx.save();
   ctx.translate(x, y);
-  ctx.beginPath();
-  ctx.arc(0, 0, radius, 0, TAU);
+  ctx.rotate(angle);
+  ctx.lineJoin = 'round';
   ctx.lineWidth = 2.6;
   ctx.strokeStyle = INK;
-  ctx.stroke();
+  ctx.stroke(p);
   ctx.fillStyle = color;
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(-radius * 0.28, -radius * 0.28, radius * 0.34, 0, TAU);
-  ctx.fillStyle = PAPER;
-  ctx.fill();
+  ctx.fill(p);
   ctx.restore();
 }
 
-/* ---------- colonne de puissance Phase 2 des Champions ---------- */
+/* ---------- seconde phase des champions ---------- */
+/** Brasier dressé derrière le champion : de hautes langues déchirées qui montent, vacillent et se détachent du sol. */
 export function drawPhase2Burst(ctx: CanvasRenderingContext2D, x: number, groundY: number, color: string, progress: number): void {
   if (progress <= 0 || progress >= 1) return;
   const ease = E.out(clamp(progress / 0.25, 0, 1));
-  const fade = fadeOut(progress, 0.55);
-  const w = (42 + ease * 34) * (1 - progress * 0.35);
-  const h = 340 * ease;
+  const fade = fadeOut(progress, 0.62);
+  const jit = jitFor(Math.round(x / 40) * 40, 19, 24);
+  const lift = E.in(clamp((progress - 0.5) / 0.5, 0, 1)) * 90;
+  // Un feu : pied étroit, flancs renflés, cinq langues couchées par le vent, la plus haute au milieu.
+  const tongues = (k: number, W: number, H: number) => {
+    const n = 5;
+    const q = new Path2D();
+    q.moveTo(-W * 0.5, 8);
+    for (let i = 0; i < n; i++) {
+      const u = (i / (n - 1)) * 2 - 1;
+      const sway = Math.sin(progress * 17 + i * 1.7 + k) * W * 0.09;
+      const tall = H * (1 - Math.abs(u) * 0.42) * (0.82 + 0.28 * jit[i + k]) * (1 + 0.06 * Math.sin(progress * 27 + i * 2.3 + k));
+      const x0 = (((i - 0.5) / (n - 1)) * 2 - 1) * W * 0.8;
+      const x1 = (((i + 0.5) / (n - 1)) * 2 - 1) * W * 0.8;
+      const tx = u * W * 0.86 + (jit[i + 9 + k] - 0.5) * W * 0.26 + sway;
+      const low = H * (0.3 + 0.16 * jit[(i + 5 + k) % 24]) * (1 - Math.abs(u) * 0.2);
+      if (i) q.bezierCurveTo(x0 - W * 0.12, -tall * 0.62, tx + W * 0.13, -tall * 0.66, tx, -tall);
+      else q.bezierCurveTo(-W * 1.5, -tall * 0.12, tx - W * 0.02, -tall * 0.6, tx, -tall);
+      if (i < n - 1) q.bezierCurveTo(tx + W * 0.24, -tall * 0.74, x1 + W * 0.02, -low * 1.5, x1, -low);
+      else q.bezierCurveTo(tx + W * 0.26, -tall * 0.72, W * 1.24, -H * 0.24, W * 0.5, 8);
+    }
+    q.quadraticCurveTo(0, 18, -W * 0.5, 8);
+    q.closePath();
+    return q;
+  };
+  drawGroundWave(ctx, x, groundY + 2, 30 + ease * 130 + progress * 40, color, fade);
   ctx.save();
-  ctx.globalAlpha = fade * 0.9;
-  // Vertical inked power pillar
-  const pillar = new Path2D();
-  pillar.moveTo(x - w * 0.5, groundY);
-  pillar.lineTo(x - w * 0.38, groundY - h);
-  pillar.lineTo(x + w * 0.38, groundY - h);
-  pillar.lineTo(x + w * 0.5, groundY);
-  pillar.closePath();
-  ctx.lineWidth = 4;
+  ctx.translate(x, groundY - lift);
+  ctx.globalAlpha = fade;
+  ctx.lineJoin = 'round';
+  const o = tongues(0, 58 + ease * 22, 226 * ease);
+  ctx.lineWidth = 7;
   ctx.strokeStyle = INK;
-  ctx.stroke(pillar);
+  ctx.stroke(o);
   ctx.fillStyle = color;
-  ctx.fill(pillar);
-  // Inner paper-bright core beam
-  const core = new Path2D();
-  core.moveTo(x - w * 0.2, groundY);
-  core.lineTo(x - w * 0.14, groundY - h * 0.92);
-  core.lineTo(x + w * 0.14, groundY - h * 0.92);
-  core.lineTo(x + w * 0.2, groundY);
-  core.closePath();
-  ctx.fillStyle = PAPER;
-  ctx.fill(core);
-  // Double expanding ground rings
-  drawInkRing(ctx, x, groundY + 2, 24 + progress * 155, 6 + progress * 32, color, 3.2);
-  drawInkRing(ctx, x, groundY + 2, 16 + progress * 105, 4 + progress * 21, PAPER, 2.2);
+  ctx.fill(o);
+  ctx.fillStyle = light(color, 0.45);
+  ctx.fill(tongues(4, 42 + ease * 16, 158 * ease));
+  ctx.fillStyle = light(color, 0.82);
+  ctx.fill(tongues(2, 26 + ease * 10, 92 * ease));
   ctx.restore();
 }
 
-/* ---------- cercle de runes au sol ---------- */
-export function drawCastRune(ctx: CanvasRenderingContext2D, x: number, groundY: number, radius: number, color: string, progress: number): void {
+/* ---------- énergie qui jaillit du sol ---------- */
+/** Traits de pinceau qui montent derrière celui qui lance un sort, se soigne ou lève sa garde. Rien ne l'encercle. */
+export function drawSurge(ctx: CanvasRenderingContext2D, x: number, groundY: number, color: string, progress: number, size = 1): void {
   if (progress <= 0 || progress >= 1) return;
-  const grow = E.out(clamp(progress / 0.26, 0, 1));
-  const R = radius * (0.5 + 0.5 * grow);
+  const jit = jitFor(Math.round(x / 40) * 40, size * 90 + 7, 24);
+  const n = 11;
+  const pale = light(color, 0.6);
   ctx.save();
-  ctx.translate(x, groundY + 1);
-  ctx.globalAlpha = fadeOut(progress, 0.66);
-  ctx.lineCap = 'round';
-  const ring = (rx: number, w1: number, w2: number, col: string) => {
-    ctx.beginPath();
-    ctx.ellipse(0, 0, rx, rx * 0.18, 0, 0, TAU);
-    ctx.lineWidth = w1;
+  ctx.translate(x, groundY + 5);
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < n; i++) {
+    const u = ((i + 0.5) / n) * 2 - 1;
+    const wait = jit[(i + 5) % 24] * 0.2;
+    const q = clamp((progress - wait) / (1 - wait), 0, 1);
+    if (q <= 0) continue;
+    const up = E.out(clamp(q / 0.42, 0, 1));
+    const H = (50 + 78 * jit[i + 9] + 34 * (1 - Math.abs(u))) * size * up;
+    // le trait décolle du sol en fin de course
+    const foot = E.in(clamp((q - 0.3) / 0.7, 0, 1)) * (70 + 50 * jit[i + 3]) * size;
+    const w = (3.8 + 4.2 * jit[i + 3]) * (1 - q * 0.6);
+    const bx = u * 52 * size + (jit[i] - 0.5) * 9;
+    const by = -foot + (1 - Math.abs(u)) * 5;
+    const tx = bx + u * 10;
+    const ty = by - H * (1 - clamp((q - 0.55) / 0.45, 0, 1) * 0.6);
+    const blade = new Path2D();
+    blade.moveTo(bx, by);
+    blade.bezierCurveTo(bx - w, by - H * 0.22, bx - w * 0.7, by - H * 0.6, tx, ty);
+    blade.bezierCurveTo(bx + w * 0.7, by - H * 0.6, bx + w, by - H * 0.22, bx, by);
+    blade.closePath();
+    ctx.globalAlpha = fadeOut(q, 0.72);
+    ctx.lineWidth = 3.2;
     ctx.strokeStyle = INK;
-    ctx.stroke();
-    ctx.lineWidth = w2;
-    ctx.strokeStyle = col;
-    ctx.stroke();
-  };
-  ring(R, 5.4, 2.6, color);
-  ring(R * 0.74, 3.6, 1.4, light(color));
-  const rot = progress * 3.2;
-  for (let i = 0; i < 12; i++) {
-    const th = rot + (i / 12) * TAU;
-    const c = Math.cos(th);
-    const s = Math.sin(th);
-    ctx.beginPath();
-    ctx.moveTo(c * R * 0.78, s * R * 0.14);
-    ctx.lineTo(c * R * 0.94, s * R * 0.17);
-    ctx.lineWidth = 3.4;
+    ctx.stroke(blade);
+    ctx.fillStyle = i % 3 === 1 ? pale : color;
+    ctx.fill(blade);
+  }
+  ctx.restore();
+}
+
+/** Onde de choc : des éclats de pinceau filent au ras du sol depuis le point d'impact. `k` : vie restante (1 à 0). */
+export function drawGroundWave(ctx: CanvasRenderingContext2D, x: number, y: number, r: number, color: string, k: number): void {
+  if (k <= 0) return;
+  const jit = jitFor(x, y, 34);
+  const n = 15;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.globalAlpha = Math.min(1, k * 1.7);
+  ctx.lineJoin = 'round';
+  for (let i = 0; i < n; i++) {
+    const a = ((i + (jit[i] - 0.5) * 0.7) / n) * TAU;
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    const far = r * (0.86 + 0.34 * jit[i + 15]);
+    const near = far * (0.62 + 0.2 * (1 - k));
+    const w = (2.2 + 3.2 * jit[(i + 7) % 34]) * (0.35 + 0.65 * k);
+    const dash = new Path2D();
+    dash.moveTo(c * far, s * far * 0.2);
+    dash.lineTo(c * near - s * w, s * near * 0.2 + c * w * 0.4);
+    dash.lineTo(c * near * 0.93, s * near * 0.186);
+    dash.lineTo(c * near + s * w, s * near * 0.2 - c * w * 0.4);
+    dash.closePath();
+    ctx.lineWidth = 2.6;
     ctx.strokeStyle = INK;
-    ctx.stroke();
-    ctx.lineWidth = 1.6;
-    ctx.strokeStyle = color;
-    ctx.stroke();
+    ctx.stroke(dash);
+    ctx.fillStyle = i % 4 === 0 ? PAPER : color;
+    ctx.fill(dash);
   }
   ctx.restore();
 }
@@ -1109,19 +842,20 @@ export function drawBloodWhirlwind(ctx: CanvasRenderingContext2D, x: number, gro
   ctx.globalAlpha = progress < 0.12 ? progress / 0.12 : fadeOut(progress, 0.5);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  for (let i = 0; i < 3; i++) {
-    const ry = -34 + i * 30;
-    const rx = 62 - Math.abs(i - 1) * 8;
-    const rot = progress * Math.PI * 8 + i * 2.1;
-    const n = 18;
+  // Coups de lame en croissant, jamais d'anneau fermé autour du combattant.
+  for (let i = 0; i < 2; i++) {
+    const ry = -22 + i * 40;
+    const rx = 66 - i * 6;
+    const rot = progress * Math.PI * 7 + i * 2.6;
+    const n = 14;
     const outer: V2[] = [];
     const inner: V2[] = [];
     for (let k = 0; k <= n; k++) {
       const t = k / n;
-      const a = rot + t * Math.PI * 1.3;
-      const w = 9 * E.out(t);
-      outer.push({ x: Math.cos(a) * rx, y: ry + Math.sin(a) * 14 });
-      inner.push({ x: Math.cos(a) * (rx - w), y: ry + Math.sin(a) * (14 - w * 0.35) - w * 0.4 });
+      const a = rot + t * Math.PI * 0.72;
+      const w = 12 * Math.sin(Math.PI * Math.min(1, t * 0.92 + 0.04));
+      outer.push({ x: Math.cos(a) * rx, y: ry + Math.sin(a) * 17 });
+      inner.push({ x: Math.cos(a) * (rx - w), y: ry + Math.sin(a) * (17 - w * 0.4) - w * 0.45 });
     }
     const p = new Path2D();
     smoothThrough(p, outer, true);
@@ -1130,13 +864,8 @@ export function drawBloodWhirlwind(ctx: CanvasRenderingContext2D, x: number, gro
     ctx.lineWidth = 3;
     ctx.strokeStyle = INK;
     ctx.stroke(p);
-    ctx.fillStyle = PAPER;
+    ctx.fillStyle = i ? '#D23B2C' : PAPER;
     ctx.fill(p);
-    const acc = new Path2D();
-    smoothThrough(acc, outer.slice(6), true);
-    ctx.lineWidth = 2.4;
-    ctx.strokeStyle = '#D23B2C';
-    ctx.stroke(acc);
   }
   ctx.restore();
 }
@@ -1206,79 +935,59 @@ export function drawClashFlare(ctx: CanvasRenderingContext2D, x: number, y: numb
 }
 
 /* ---------- bandeau de technique (écran) ---------- */
-export function drawCutInBanner(ctx: CanvasRenderingContext2D, canvasW: number, title: string, subtitle: string, accentColor: string, progress: number): void {
+/** Bandeau des grands moments, posé au pied de la scène, sous les combattants. */
+export function drawCutInBanner(
+  ctx: CanvasRenderingContext2D,
+  canvasW: number,
+  canvasH: number,
+  title: string,
+  subtitle: string,
+  accentColor: string,
+  progress: number
+): void {
   if (progress <= 0 || progress >= 1) return;
   const easeIn = progress < 0.16 ? 1 - Math.pow(1 - progress / 0.16, 3) : 1;
   const easeOut = progress > 0.78 ? 1 - (progress - 0.78) / 0.22 : 1;
   const alpha = Math.max(0, Math.min(1, easeIn * easeOut));
   const slideX = (1 - easeIn) * -120 + (1 - easeOut) * 90;
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  ctx.translate(canvasW * 0.5 + slideX, 114);
-  ctx.rotate(-0.025);
-  const w = Math.min(canvasW * 0.72, 520);
   const h = 50;
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = '900 21px "Bricolage Grotesque", sans-serif';
+  const wt = ctx.measureText(title).width;
+  ctx.font = '800 10px "Plus Jakarta Sans", sans-serif';
+  const w = Math.max(320, wt + 96, ctx.measureText(subtitle.toUpperCase()).width + 96);
+  // il tient dans la bande de sol sous les pieds, quelle que soit la taille de l'écran
+  const k = Math.min(1.25, Math.max(0.56, (canvasH * 0.125) / h), (canvasW - 16) / w);
+  ctx.globalAlpha = alpha;
+  ctx.translate(canvasW * 0.5 + slideX, canvasH - (h * k) / 2 - 5);
+  ctx.scale(k, k);
   const band = new Path2D();
   band.moveTo(-w * 0.5 + 14, -h * 0.5);
   band.lineTo(w * 0.5, -h * 0.5);
   band.lineTo(w * 0.5 - 14, h * 0.5);
   band.lineTo(-w * 0.5, h * 0.5);
   band.closePath();
-  ctx.save();
-  ctx.translate(5, 5);
-  ctx.fillStyle = 'rgba(20,12,8,.8)';
-  ctx.fill(band);
-  ctx.restore();
   ctx.fillStyle = '#241812';
   ctx.fill(band);
   ctx.lineWidth = 3;
-  ctx.strokeStyle = accentColor;
-  ctx.stroke(band);
-  ctx.fillStyle = accentColor;
-  ctx.beginPath();
-  ctx.moveTo(-w * 0.5 + 14, -h * 0.5);
-  ctx.lineTo(-w * 0.5 + 32, -h * 0.5);
-  ctx.lineTo(-w * 0.5 + 18, h * 0.5);
-  ctx.lineTo(-w * 0.5, h * 0.5);
-  ctx.closePath();
-  ctx.fill();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = '800 10px "Plus Jakarta Sans", sans-serif';
-  ctx.fillStyle = accentColor;
-  ctx.fillText(subtitle.toUpperCase(), 6, -12);
-  ctx.font = '900 20px "Bricolage Grotesque", sans-serif';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = INK;
-  ctx.lineWidth = 4;
-  ctx.strokeText(title, 6, 8);
+  ctx.stroke(band);
+  const edge = new Path2D();
+  edge.moveTo(-w * 0.5 + 14, -h * 0.5);
+  edge.lineTo(-w * 0.5 + 30, -h * 0.5);
+  edge.lineTo(-w * 0.5 + 16, h * 0.5);
+  edge.lineTo(-w * 0.5, h * 0.5);
+  edge.closePath();
+  ctx.fillStyle = accentColor;
+  ctx.fill(edge);
+  ctx.font = '800 10px "Plus Jakarta Sans", sans-serif';
+  ctx.fillText(subtitle.toUpperCase(), 6, -12);
+  ctx.font = '900 21px "Bricolage Grotesque", sans-serif';
   ctx.fillStyle = '#FFFBEB';
   ctx.fillText(title, 6, 8);
-  ctx.restore();
-}
-
-/* ---------- aura de panoplie (cercle au sol) ---------- */
-export function drawSetAura(ctx: CanvasRenderingContext2D, x: number, groundY: number, color: string, tier: number, time: number): void {
-  if (tier < 4) return;
-  const full = tier >= 6;
-  ctx.save();
-  ctx.translate(x, groundY + 1);
-  ctx.globalAlpha = full ? 0.85 : 0.6;
-  const R = full ? 48 : 40;
-  const n = full ? 10 : 8;
-  ctx.lineCap = 'round';
-  for (let i = 0; i < n; i++) {
-    const a0 = time * (full ? 1.2 : 0.8) + (i / n) * TAU;
-    const a1 = a0 + (TAU / n) * 0.55;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, R, R * 0.2, 0, a0, a1);
-    ctx.lineWidth = 4.6;
-    ctx.strokeStyle = INK;
-    ctx.stroke();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = color;
-    ctx.stroke();
-  }
   ctx.restore();
 }
 
@@ -1286,7 +995,7 @@ export function drawSetAura(ctx: CanvasRenderingContext2D, x: number, groundY: n
 const NEUTRAL: Look = (() => {
   const skin = rawOf('#E0A877');
   const hair = rawOf('#3B2416');
-  return { skin, hair, shaved: hair, prim: rawOf('#9A2F24'), sec: rawOf('#2E4A6B'), eyeHex: '#1B120C', build: 'balanced' } as Look;
+  return { skin, hair, shaved: hair, prim: rawOf('#9A2F24'), sec: rawOf('#2E4A6B'), eyeHex: '#1B120C', cle: 'fx', build: 'balanced' } as Look;
 })();
 /** L'arme pointe vers +x, centrée sur son milieu. Même signature que l'ancien dessin. */
 export function drawWeapon(ctx: CanvasRenderingContext2D, weaponId: WeaponId, scale = 1, furieGlow = 0, upgradeTier = 0, venomCoated = false): void {
@@ -1302,7 +1011,6 @@ export function drawWeapon(ctx: CanvasRenderingContext2D, weaponId: WeaponId, sc
     face: 'calm',
     blink: false,
     crest: 0,
-    flash: false,
     look: NEUTRAL,
   };
   ctx.save();
@@ -1312,7 +1020,7 @@ export function drawWeapon(ctx: CanvasRenderingContext2D, weaponId: WeaponId, sc
   ctx.translate(0, -model.tip * 0.45);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  model.draw(dc, weaponAccent(weaponId), upgradeTier);
+  model.draw(dc, upgradeTier);
   ctx.restore();
 }
 
@@ -1359,17 +1067,6 @@ export function drawInkSpark(ctx: CanvasRenderingContext2D, len: number, w: numb
   ctx.fillStyle = fill;
   ctx.fill(p);
 }
-/** Anneau au sol : encre + couleur. */
-export function drawInkRing(ctx: CanvasRenderingContext2D, x: number, y: number, rx: number, ry: number, color: string, w = 2.4) {
-  ctx.beginPath();
-  ctx.ellipse(x, y, rx, ry, 0, 0, TAU);
-  ctx.lineWidth = w + 3;
-  ctx.strokeStyle = INK;
-  ctx.stroke();
-  ctx.lineWidth = w;
-  ctx.strokeStyle = color;
-  ctx.stroke();
-}
 const GEM = P('M0 -18 L13 -4 L0 18 L-13 -4 Z');
 const GEM_FACETS = P('M-13 -4 L13 -4 M0 -18 L-5 -4 L0 18 M0 -18 L5 -4 L0 18');
 /** Relique de l'arène : gemme taillée. */
@@ -1399,26 +1096,38 @@ export function drawInkText(ctx: CanvasRenderingContext2D, text: string, color: 
  * Bulle d'annonce au-dessus d'un combattant (nom du coup qui arrive) : cartouche papier,
  * trait d'encre, petite pointe vers le bas. `k` de 0 à 1 pour l'apparition (et la disparition).
  */
-export function drawCallout(ctx: CanvasRenderingContext2D, text: string, color: string, k: number) {
-  const px = 17;
-  ctx.font = `800 ${px}px "Bricolage Grotesque", sans-serif`;
-  const w = ctx.measureText(text).width + 26;
-  const h = px + 14;
+const CALLOUT_PX = 17;
+/** Largeur de la bulle d'annonce. */
+export function calloutWidth(ctx: CanvasRenderingContext2D, text: string): number {
+  ctx.font = `800 ${CALLOUT_PX}px "Bricolage Grotesque", sans-serif`;
+  return ctx.measureText(text).width + 26;
+}
+/** Bulle d'annonce : `tail` place la pointe (−1 à gauche, 0 au milieu, 1 à droite). */
+export function drawCallout(ctx: CanvasRenderingContext2D, text: string, color: string, k: number, tail = 0) {
+  const w = calloutWidth(ctx, text);
+  const h = CALLOUT_PX + 14;
   const s = 0.7 + 0.3 * Math.min(1, k * 1.4);
+  const tx = tail * (w / 2 - 17);
   ctx.save();
   ctx.globalAlpha *= Math.min(1, k * 3);
+  // elle grandit depuis sa pointe
+  ctx.translate(tx + tail * 12, 8);
   ctx.scale(s, s);
+  ctx.translate(-tx - tail * 12, -8);
   ctx.beginPath();
   ctx.roundRect(-w / 2, -h, w, h, 7);
-  ctx.moveTo(-7, 0);
-  ctx.lineTo(0, 9);
-  ctx.lineTo(7, 0);
+  ctx.moveTo(tx - 7, 0);
+  ctx.lineTo(tx + tail * 12, tail ? 8 : 9);
+  ctx.lineTo(tx + 7, 0);
   ctx.lineJoin = 'round';
   ctx.fillStyle = '#FAF1E2';
   ctx.fill();
   ctx.lineWidth = 3;
   ctx.strokeStyle = INK;
   ctx.stroke();
+  // la base de la pointe ne garde pas le trait du cadre
+  ctx.fillStyle = '#FAF1E2';
+  ctx.fillRect(tx - 5.4, -2.4, 10.8, 3.4);
   // liseré de la couleur du coup sous le texte
   ctx.fillStyle = color;
   ctx.fillRect(-w / 2 + 9, -6, w - 18, 2.5);

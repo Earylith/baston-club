@@ -44,6 +44,11 @@ export function hashStr(s: string): number {
   return h >>> 0;
 }
 
+/** Les six nombres d'une transformation, lus une seule fois : bien plus rapide que de relire la matrice à chaque point. */
+export type M6 = readonly [number, number, number, number, number, number];
+export const m6 = (m: DOMMatrix): M6 => [m.a, m.b, m.c, m.d, m.e, m.f];
+export const porte = (m: M6, x: number, y: number): V2 => ({ x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] });
+
 /* ---------- couleurs ---------- */
 export type RGB = [number, number, number];
 export function hexRgb(h: string): RGB {
@@ -209,11 +214,6 @@ export const bez = (a: number[], b: number[], c: number[], d: number[], t: numbe
     x: u * u * u * a[0] + 3 * u * u * t * b[0] + 3 * u * t * t * c[0] + t * t * t * d[0],
     y: u * u * u * a[1] + 3 * u * u * t * b[1] + 3 * u * t * t * c[1] + t * t * t * d[1],
   };
-};
-export const bezAng = (a: number[], b: number[], c: number[], d: number[], t: number) => {
-  const p = bez(a, b, c, d, Math.max(0, t - 0.01));
-  const q = bez(a, b, c, d, Math.min(1, t + 0.01));
-  return Math.atan2(q.y - p.y, q.x - p.x);
 };
 /** Éclat de BD (étoile à quatre branches) pour les pièces légendaires. */
 export function sparkleAt(ctx: CanvasRenderingContext2D, x: number, y: number, s: number) {

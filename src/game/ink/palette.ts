@@ -1,6 +1,6 @@
 // Matières du style encré : une couleur de base donne trois tons (base, ombre, lumière),
 // puis l'arène les teinte (ambiance, couleur d'ombre, couleur de la lumière).
-import { css, hexRgb, Mat, matFrom, MatRaw, mixRgb, RGB, WHITE } from './core';
+import { css, hexRgb, Mat, matFrom, MatRaw, mixRgb, RGB } from './core';
 
 export type InkSceneId = 'colosseum' | 'canyon' | 'dojo' | 'cour' | 'neutre';
 
@@ -37,23 +37,15 @@ export function inkScene() {
   return SCENE;
 }
 
-/** Variante d'affichage : normale, éloignée (côté loin du corps), éclair blanc, suie, gel, poison. */
+/** Variante d'affichage : normale, ou éloignée (le côté loin du corps, un peu plus sombre). */
 export interface Variant {
   far?: boolean;
-  flash?: number;
-  soot?: number;
-  frost?: number;
-  venom?: number;
 }
-const SOOT: RGB = [66, 48, 40];
-const SOOT_S: RGB = [38, 27, 22];
-const FROST: RGB = [190, 228, 250];
-const FROST_S: RGB = [110, 160, 200];
 
 const CACHE = new Map<string, Mat>();
 /** Matière finale (chaînes CSS) d'une matière brute, teintée par l'arène et la variante. */
 export function grade(raw: MatRaw, v: Variant = {}): Mat {
-  const key = raw[0].join(',') + '|' + raw[1].join(',') + '|' + raw[2].join(',') + '|' + (v.far ? 1 : 0) + '|' + (v.flash ?? 0).toFixed(2) + '|' + (v.soot ?? 0).toFixed(2) + '|' + (v.frost ?? 0).toFixed(2);
+  const key = raw[0].join(',') + '|' + raw[1].join(',') + '|' + raw[2].join(',') + '|' + (v.far ? 1 : 0);
   const hit = CACHE.get(key);
   if (hit) return hit;
   const g = SCENE_RGB;
@@ -64,27 +56,27 @@ export function grade(raw: MatRaw, v: Variant = {}): Mat {
     b = mixRgb(b, s, 0.3);
     l = mixRgb(l, b, 0.4);
   }
-  if (v.frost && v.frost > 0) {
-    const q = v.frost * 0.45;
-    b = mixRgb(b, FROST, q);
-    s = mixRgb(s, FROST_S, q);
-    l = mixRgb(l, [240, 250, 255], q);
-  }
-  if (v.soot && v.soot > 0) {
-    const q = v.soot * 0.62;
-    b = mixRgb(b, SOOT, q);
-    s = mixRgb(s, SOOT_S, q);
-    l = mixRgb(l, SOOT, q * 0.8);
-  }
-  if (v.flash && v.flash > 0) {
-    b = mixRgb(b, WHITE, v.flash);
-    s = mixRgb(s, WHITE, v.flash);
-    l = mixRgb(l, WHITE, v.flash);
-  }
   const out = { b: css(b), s: css(s), l: css(l) };
   if (CACHE.size > 4000) CACHE.clear();
   CACHE.set(key, out);
   return out;
+}
+
+/** Les matières d'une variante : chacune n'est calculée qu'à sa première apparition. */
+const MEMO = new Map<string, WeakMap<MatRaw, Mat>>();
+export function matieres(v: Variant): (raw: MatRaw) => Mat {
+  const cle = `${SCENE}|${v.far ? 1 : 0}`;
+  let w = MEMO.get(cle);
+  if (!w) {
+    if (MEMO.size > 80) MEMO.clear();
+    MEMO.set(cle, (w = new WeakMap()));
+  }
+  const memo = w;
+  return (raw) => {
+    let m = memo.get(raw);
+    if (!m) memo.set(raw, (m = grade(raw, v)));
+    return m;
+  };
 }
 
 /* ---------- matières fixes (métaux, cuir, bois, gemmes…) ---------- */
